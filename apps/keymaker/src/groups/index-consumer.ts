@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import type { Planted } from '../planted/planted.ts'
 import type { Schema } from '../schema/schema.ts'
+import type { Listener } from '../store/listener.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import { GroupIndex } from './group-index.ts'
 
@@ -19,7 +20,7 @@ export class IndexConsumer {
   private failing = false
   private wake: () => void = () => undefined
   private running: Promise<void> = Promise.resolve()
-  private unlisten: () => Promise<void> = () => Promise.resolve()
+  private listener: Listener | undefined
 
   private constructor(
     private readonly store: TupleStore,
@@ -36,7 +37,7 @@ export class IndexConsumer {
   ): Promise<IndexConsumer> {
     const { tuples, at } = await store.readGroupLike(schema.groupLike, fullReadTimeoutMs)
     const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, pollMs)
-    consumer.unlisten = await store.onChanges(() => {
+    consumer.listener = await store.onChanges(() => {
       consumer.notified = true
       consumer.wake()
     })
@@ -61,7 +62,7 @@ export class IndexConsumer {
     this.stopped = true
     this.wake()
     await this.running
-    await this.unlisten()
+    await this.listener?.stop()
   }
 
   private async follow(): Promise<void> {

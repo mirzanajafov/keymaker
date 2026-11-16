@@ -3,6 +3,7 @@ import type { Planted } from '../planted/planted.ts'
 import type { TupleShape } from '../schema/conformance.ts'
 import type { RelationRef } from '../schema/schema.ts'
 import { type Database, noStatementTimeout, type Queryable } from './database.ts'
+import type { Listener } from './listener.ts'
 import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
 
@@ -202,7 +203,7 @@ export class TupleStore {
     )
   }
 
-  async onChanges(notify: () => void): Promise<() => Promise<void>> {
+  async onChanges(notify: () => void): Promise<Listener> {
     return this.database.listen('tuples_changed', notify)
   }
 

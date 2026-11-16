@@ -62,9 +62,8 @@ export class Database implements Queryable {
     }
   }
 
-  async listen(channel: string, onNotify: () => void): Promise<() => Promise<void>> {
-    const listener = await Listener.start(this.url, channel, onNotify)
-    return () => listener.stop()
+  async listen(channel: string, onNotify: () => void): Promise<Listener> {
+    return Listener.start(this.url, channel, onNotify)
   }
 
   private async run<Row extends pg.QueryResultRow>(

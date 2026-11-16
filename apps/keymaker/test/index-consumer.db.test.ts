@@ -4,6 +4,7 @@ import { IndexConsumer } from '../src/groups/index-consumer.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
 import { Database } from '../src/store/database.ts'
+import type { Listener } from '../src/store/listener.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Change, Revision, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
@@ -23,7 +24,7 @@ class StoreThatWritesDuringARead extends TupleStore {
     this.duringTheNextRead = updates
   }
 
-  override async onChanges(notify: () => void): Promise<() => Promise<void>> {
+  override async onChanges(notify: () => void): Promise<Listener> {
     return super.onChanges(() => {
       this.notifications += 1
       notify()
