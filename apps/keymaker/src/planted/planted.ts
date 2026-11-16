@@ -1,10 +1,18 @@
-export type PlantedBug = 'sequence-revision' | 'quantize-ignores-zookie' | 'cache-no-revision' | 'read-cache-no-revision' | 'cut-cached'
+export type PlantedBug =
+  | 'sequence-revision'
+  | 'quantize-ignores-zookie'
+  | 'cache-no-revision'
+  | 'read-cache-no-revision'
+  | 'cut-cached'
+  | 'dedup-across-revisions'
+  | 'dedup-any-check'
+  | 'cut-shared'
 
-export type DelayPoint = 'write-after-revision'
+export type DelayPoint = 'write-after-revision' | 'between-miss-and-fill'
 
 export interface Planted {
   bugs: ReadonlySet<PlantedBug>
-  pause(point: DelayPoint): Promise<void>
+  pause(point: DelayPoint, detail: string): Promise<void>
 }
 
 export const nothingPlanted: Planted = { bugs: new Set(), pause: () => Promise.resolve() }
