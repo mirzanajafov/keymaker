@@ -23,7 +23,7 @@ async function compileFile(file: string): Promise<Schema> {
 
 async function loadSchema(file: string, store: TupleStore): Promise<Schema> {
   const schema = await compileFile(file)
-  const problems = (await store.liveShapes()).flatMap((shape) => shapeProblem(schema, shape) ?? [])
+  const problems = (await store.storedShapes()).flatMap((shape) => shapeProblem(schema, shape) ?? [])
   if (problems.length > 0) throw new Error([`stored tuples that ${file} doesn't allow:`, ...problems].join('\n'))
   return schema
 }

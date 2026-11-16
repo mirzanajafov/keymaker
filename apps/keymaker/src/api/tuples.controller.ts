@@ -22,7 +22,7 @@ export class TuplesController {
   @HttpCode(200)
   async write(@Body() body: unknown): Promise<{ writtenAt: string }> {
     const { updates, preconditions } = parseWrite(body)
-    for (const { tuple } of updates) refuseOutsideSchema(this.schema, tuple, formatTuple(tuple))
+    for (const { tuple } of updates) refuseOutsideSchema(this.schema, tuple, () => formatTuple(tuple))
     const revision = await this.store.write(updates, preconditions)
     return { writtenAt: encodeZookie({ epoch: this.snapshots.epoch, revision }) }
   }

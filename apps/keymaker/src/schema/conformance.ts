@@ -19,7 +19,7 @@ export function shapeProblem(schema: Schema, { objectType, relation, subjectType
   return allowed ? undefined : `'${objectType}#${relation}' doesn't allow '${shown}' as a subject`
 }
 
-export function refuseOutsideSchema(schema: Schema, shape: TupleShape, shown: string): void {
+export function refuseOutsideSchema(schema: Schema, shape: TupleShape, describe: () => string): void {
   const problem = shapeProblem(schema, shape)
-  if (problem !== undefined) throw new KeymakerError('schema_violation', `${shown}: ${problem}`)
+  if (problem !== undefined) throw new KeymakerError('schema_violation', `${describe()}: ${problem}`)
 }

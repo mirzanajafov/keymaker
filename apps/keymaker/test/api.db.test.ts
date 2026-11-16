@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
 import { anApp, call, documentsSchemaFile, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
-import { aMigratedDatabase, aStore, create } from './support/stores.ts'
+import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
@@ -219,9 +219,13 @@ describe('starting the service', () => {
     await expect(anApp(url, { schemaFile })).rejects.toThrow(`${schemaFile}:3:20: unknown type 'usr'`)
   })
 
-  it('refuses to start when stored tuples use something the schema no longer allows', async () => {
+  it.each([
+    { state: 'live', updates: [[create('document:roadmap#banned@user:dana')]] },
+    { state: 'deleted but still in older snapshots', updates: [[create('document:roadmap#banned@user:dana')], [remove('document:roadmap#banned@user:dana')]] },
+  ])('refuses to start when a $state tuple uses something the schema no longer allows', async ({ updates }) => {
     const url = await aMigratedDatabase()
-    await aStore(url).write([create('document:roadmap#banned@user:dana')])
+    const store = aStore(url)
+    for (const write of updates) await store.write(write)
     const schemaFile = await aSchemaFile('definition user {}\ndefinition document {\n  relation viewer: user\n}\n')
     onTestFinished(() => disconnectEveryone(url))
 

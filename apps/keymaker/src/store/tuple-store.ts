@@ -1,5 +1,6 @@
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
+import type { TupleShape } from '../schema/conformance.ts'
 import type { Database, Queryable } from './database.ts'
 import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
@@ -185,11 +186,14 @@ export class TupleStore {
     })
   }
 
-  async liveShapes(): Promise<{ objectType: string; relation: string; subjectType: string; subjectRelation: string }[]> {
-    const rows = await this.database.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
-      `SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples WHERE ${alive} ORDER BY 1, 2, 3, 4`,
-    )
-    return rows.map((row) => ({ objectType: row.object_type, relation: row.relation, subjectType: row.subject_type, subjectRelation: row.subject_relation }))
+  async storedShapes(): Promise<TupleShape[]> {
+    return this.database.transaction('repeatable read, read only', async (transaction) => {
+      await transaction.query('SET LOCAL statement_timeout = 0')
+      const rows = await transaction.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
+        'SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples ORDER BY 1, 2, 3, 4',
+      )
+      return rows.map((row) => ({ objectType: row.object_type, relation: row.relation, subjectType: row.subject_type, subjectRelation: row.subject_relation }))
+    })
   }
 
   async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; now: Date; revision: Revision }> {
