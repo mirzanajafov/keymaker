@@ -188,22 +188,18 @@ export class TupleStore {
 
   async readGroupLike(relations: ReadonlySet<string>, timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
     const pairs = [...relations].map((key) => key.split('#'))
-    return this.database
-      .transaction('repeatable read, read only', async (transaction) => {
-        await transaction.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)])
+    return this.database.transaction(
+      'repeatable read, read only',
+      async (transaction) => {
         const at = await this.readHead(transaction)
         const rows = await transaction.query<TupleRow>(
           `SELECT ${columns} FROM tuples WHERE ${visibleAt('$1')} AND (object_type, relation) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
           [at, pairs.map(([type]) => type), pairs.map(([, relation]) => relation)],
         )
         return { tuples: rows.map(toTuple), at }
-      })
-      .catch((error: unknown) => {
-        if (error instanceof KeymakerError && error.code === 'deadline_exceeded') {
-          throw new Error(`the group index's full read ran past its ${String(timeoutMs)} ms timeout`, { cause: error })
-        }
-        throw error
-      })
+      },
+      timeoutMs,
+    )
   }
 
   async onChanges(notify: () => void): Promise<() => Promise<void>> {
@@ -211,13 +207,21 @@ export class TupleStore {
   }
 
   async storedShapes(): Promise<TupleShape[]> {
-    return this.database.transaction('repeatable read, read only', async (transaction) => {
-      await transaction.query('SET LOCAL statement_timeout = 0')
-      const rows = await transaction.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
-        'SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples ORDER BY 1, 2, 3, 4',
-      )
-      return rows.map((row) => ({ objectType: row.object_type, relation: row.relation, subjectType: row.subject_type, subjectRelation: row.subject_relation }))
-    })
+    return this.database.transaction(
+      'repeatable read, read only',
+      async (transaction) => {
+        const rows = await transaction.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
+          'SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples ORDER BY 1, 2, 3, 4',
+        )
+        return rows.map((row) => ({
+          objectType: row.object_type,
+          relation: row.relation,
+          subjectType: row.subject_type,
+          subjectRelation: row.subject_relation,
+        }))
+      },
+      0,
+    )
   }
 
   async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; now: Date; revision: Revision }> {

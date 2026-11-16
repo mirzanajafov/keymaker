@@ -12,4 +12,14 @@ describe('the database pool', () => {
       message: 'a query ran past the 200 ms statement timeout',
     })
   })
+
+  it('gives a transaction its own statement timeout when asked, and names that timeout when a query runs past it', async () => {
+    const database = new Database(await anEmptyDatabase(), 5000)
+    onTestFinished(() => database.close())
+
+    await expect(database.transaction('repeatable read, read only', (transaction) => transaction.query('SELECT pg_sleep(2)'), 200)).rejects.toMatchObject({
+      code: 'deadline_exceeded',
+      message: 'a query ran past the 200 ms statement timeout',
+    })
+  })
 })

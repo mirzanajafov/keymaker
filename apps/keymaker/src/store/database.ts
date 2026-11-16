@@ -39,13 +39,14 @@ export class Database implements Queryable {
     return this.run<Row>(this.pool, sql, params)
   }
 
-  async transaction<T>(mode: TransactionMode, work: (transaction: Queryable) => Promise<T>): Promise<T> {
+  async transaction<T>(mode: TransactionMode, work: (transaction: Queryable) => Promise<T>, statementTimeoutMs = this.statementTimeoutMs): Promise<T> {
     const client = await this.pool.connect()
     let broken = false
     try {
       await client.query(begin[mode])
+      if (statementTimeoutMs !== this.statementTimeoutMs) await client.query("SELECT set_config('statement_timeout', $1, true)", [String(statementTimeoutMs)])
       const result = await work({
-        query: async <Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []) => this.run<Row>(client, sql, params),
+        query: async <Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []) => this.run<Row>(client, sql, params, statementTimeoutMs),
       })
       await client.query('COMMIT')
       return result
@@ -65,12 +66,17 @@ export class Database implements Queryable {
     return () => listener.stop()
   }
 
-  private async run<Row extends pg.QueryResultRow>(queryable: pg.Pool | pg.PoolClient, sql: string, params: unknown[]): Promise<Row[]> {
+  private async run<Row extends pg.QueryResultRow>(
+    queryable: pg.Pool | pg.PoolClient,
+    sql: string,
+    params: unknown[],
+    statementTimeoutMs = this.statementTimeoutMs,
+  ): Promise<Row[]> {
     try {
       return (await queryable.query<Row>(sql, params)).rows
     } catch (error) {
       if (error instanceof pg.DatabaseError && error.code === queryCanceled) {
-        throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(this.statementTimeoutMs)} ms statement timeout`)
+        throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(statementTimeoutMs)} ms statement timeout`)
       }
       throw error
     }
