@@ -1,0 +1,186 @@
+import type { Planted } from '../planted/planted.ts'
+import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
+
+const nothing: ReadonlySet<string> = new Set()
+
+interface Version {
+  from: Revision
+  to: Revision
+  members: ReadonlySet<string>
+}
+
+class VersionedSets {
+  private readonly current = new Map<string, { from: Revision; members: ReadonlySet<string> }>()
+  private readonly history = new Map<string, Version[]>()
+
+  at(key: string, snapshot: Revision): ReadonlySet<string> {
+    const now = this.current.get(key)
+    if (now && now.from <= snapshot) return now.members
+    return this.history.get(key)?.find(({ from, to }) => from <= snapshot && snapshot < to)?.members ?? nothing
+  }
+
+  latest(key: string): ReadonlySet<string> {
+    return this.current.get(key)?.members ?? nothing
+  }
+
+  set(key: string, members: ReadonlySet<string>, revision: Revision): void {
+    const now = this.current.get(key)
+    if (now && now.from < revision) {
+      const versions = this.history.get(key) ?? []
+      versions.push({ from: now.from, to: revision, members: now.members })
+      this.history.set(key, versions)
+    }
+    if (members.size === 0) this.current.delete(key)
+    else this.current.set(key, { from: revision, members })
+  }
+
+  prune(below: Revision): void {
+    for (const [key, versions] of this.history) {
+      const kept = versions.filter(({ to }) => to > below)
+      if (kept.length === 0) this.history.delete(key)
+      else this.history.set(key, kept)
+    }
+  }
+}
+
+class NestedGroups {
+  private readonly memberOf = new VersionedSets()
+  private readonly descendants = new VersionedSets()
+  private readonly children = new Map<string, Set<string>>()
+  private readonly parents = new Map<string, Set<string>>()
+
+  constructor(private readonly deleteShortcut: boolean) {}
+
+  contains(group: string, subject: SubjectRef, snapshot: Revision): boolean {
+    const inside = this.descendants.at(group, snapshot)
+    if (subject.relation !== '') return inside.has(subject.id)
+    const direct = this.memberOf.at(`${subject.type}:${subject.id}`, snapshot)
+    if (direct.has(group)) return true
+    const [smaller, larger] = direct.size <= inside.size ? [direct, inside] : [inside, direct]
+    for (const member of smaller) if (larger.has(member)) return true
+    return false
+  }
+
+  addMember(group: string, member: string, revision: Revision): void {
+    this.memberOf.set(member, new Set([...this.memberOf.latest(member), group]), revision)
+  }
+
+  removeMember(group: string, member: string, revision: Revision): void {
+    this.memberOf.set(member, without(this.memberOf.latest(member), group), revision)
+  }
+
+  nest(outer: string, inner: string, revision: Revision): void {
+    link(this.children, outer, inner)
+    link(this.parents, inner, outer)
+    const gained = [inner, ...this.descendants.latest(inner)]
+    for (const ancestor of this.ancestorsOf(outer)) this.descendants.set(ancestor, new Set([...this.descendants.latest(ancestor), ...gained]), revision)
+  }
+
+  unnest(outer: string, inner: string, revision: Revision): void {
+    unlink(this.children, outer, inner)
+    unlink(this.parents, inner, outer)
+    for (const ancestor of this.ancestorsOf(outer)) {
+      const members = this.deleteShortcut ? without(this.descendants.latest(ancestor), inner) : this.reachableFrom(ancestor)
+      this.descendants.set(ancestor, members, revision)
+    }
+  }
+
+  prune(below: Revision): void {
+    this.memberOf.prune(below)
+    this.descendants.prune(below)
+  }
+
+  private ancestorsOf(group: string): Set<string> {
+    return breadthFirst(group, this.parents, true)
+  }
+
+  private reachableFrom(group: string): Set<string> {
+    return breadthFirst(group, this.children, false)
+  }
+}
+
+function without(members: ReadonlySet<string>, removed: string): Set<string> {
+  const left = new Set(members)
+  left.delete(removed)
+  return left
+}
+
+function link(edges: Map<string, Set<string>>, from: string, to: string): void {
+  const targets = edges.get(from)
+  if (targets) targets.add(to)
+  else edges.set(from, new Set([to]))
+}
+
+function unlink(edges: Map<string, Set<string>>, from: string, to: string): void {
+  const targets = edges.get(from)
+  targets?.delete(to)
+  if (targets?.size === 0) edges.delete(from)
+}
+
+function breadthFirst(start: string, edges: ReadonlyMap<string, ReadonlySet<string>>, includeStart: boolean): Set<string> {
+  const seen = new Set<string>(includeStart ? [start] : [])
+  const queue = [start]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const neighbour of edges.get(next) ?? nothing) {
+      if (seen.has(neighbour)) continue
+      seen.add(neighbour)
+      queue.push(neighbour)
+    }
+  }
+  return seen
+}
+
+export class GroupIndex {
+  private readonly relations = new Map<string, NestedGroups>()
+  private oldest: Revision
+  private appliedThrough: Revision
+
+  constructor(groupLike: ReadonlySet<string>, tuples: readonly Tuple[], at: Revision, planted: Planted) {
+    for (const key of groupLike) this.relations.set(key, new NestedGroups(planted.bugs.has('index-delete-shortcut')))
+    this.oldest = at
+    this.appliedThrough = at
+    for (const tuple of tuples) this.change('create', tuple, at)
+  }
+
+  get applied(): Revision {
+    return this.appliedThrough
+  }
+
+  indexes(type: string, relation: string): boolean {
+    return this.relations.has(`${type}#${relation}`)
+  }
+
+  covers(snapshot: Revision): boolean {
+    return this.oldest <= snapshot && snapshot <= this.appliedThrough
+  }
+
+  containing(type: string, relation: string, groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string> {
+    const nested = this.relations.get(`${type}#${relation}`)
+    if (!nested || (subject.relation !== '' && (subject.type !== type || subject.relation !== relation))) return new Set()
+    return new Set(groups.filter((group) => nested.contains(group, subject, snapshot)))
+  }
+
+  apply(changes: readonly Change[], through: Revision): void {
+    for (const { op, tuple, revision } of changes) this.change(op, tuple, revision)
+    this.appliedThrough = through
+  }
+
+  prune(below: Revision): void {
+    if (below <= this.oldest) return
+    for (const nested of this.relations.values()) nested.prune(below)
+    this.oldest = below
+  }
+
+  private change(op: Change['op'], { objectType, objectId, relation, subjectType, subjectId, subjectRelation }: Tuple, revision: Revision): void {
+    const nested = this.relations.get(`${objectType}#${relation}`)
+    if (!nested) return
+    if (subjectRelation === '') {
+      if (op === 'create') nested.addMember(objectId, `${subjectType}:${subjectId}`, revision)
+      else nested.removeMember(objectId, `${subjectType}:${subjectId}`, revision)
+    } else if (op === 'create') {
+      nested.nest(objectId, subjectId, revision)
+    } else {
+      nested.unnest(objectId, subjectId, revision)
+    }
+  }
+}

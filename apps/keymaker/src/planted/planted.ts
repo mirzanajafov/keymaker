@@ -7,6 +7,8 @@ export type PlantedBug =
   | 'dedup-across-revisions'
   | 'dedup-any-check'
   | 'cut-shared'
+  | 'stale-index'
+  | 'index-delete-shortcut'
 
 export type DelayPoint = 'write-after-revision' | 'between-miss-and-fill'
 
