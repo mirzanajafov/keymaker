@@ -1,0 +1,193 @@
+import { KeymakerError } from '../errors.ts'
+import type { Planted } from '../planted/planted.ts'
+import type { Database, Queryable } from './database.ts'
+import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
+
+const tupleColumns = [
+  ['objectType', 'object_type'],
+  ['objectId', 'object_id'],
+  ['relation', 'relation'],
+  ['subjectType', 'subject_type'],
+  ['subjectId', 'subject_id'],
+  ['subjectRelation', 'subject_relation'],
+] as const satisfies readonly (readonly [keyof Tuple, string])[]
+const columns = tupleColumns.map(([, column]) => column).join(', ')
+const alive = 'deleted_rev = 9223372036854775807'
+const givenTuples = `unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS given (${columns})`
+
+interface TupleRow {
+  object_type: string
+  object_id: string
+  relation: string
+  subject_type: string
+  subject_id: string
+  subject_relation: string
+}
+
+export interface Page {
+  after?: Tuple | undefined
+  limit: number
+}
+
+function toTuple(row: TupleRow): Tuple {
+  return {
+    objectType: row.object_type,
+    objectId: row.object_id,
+    relation: row.relation,
+    subjectType: row.subject_type,
+    subjectId: row.subject_id,
+    subjectRelation: row.subject_relation,
+  }
+}
+
+function values(tuple: Tuple): string[] {
+  return tupleColumns.map(([field]) => tuple[field])
+}
+
+function asColumns(tuples: readonly Tuple[]): string[][] {
+  return tupleColumns.map(([field]) => tuples.map((tuple) => tuple[field]))
+}
+
+function bind(params: unknown[], value: unknown): string {
+  params.push(value)
+  return `$${String(params.length)}`
+}
+
+function filterClause(filter: TupleFilter, params: unknown[]): string {
+  return tupleColumns
+    .flatMap(([field, column]) => {
+      const value = filter[field]
+      return value === undefined ? [] : [`${column} = ${bind(params, value)}`]
+    })
+    .join(' AND ')
+}
+
+function onlyRow<Row>(rows: Row[], what: string): Row {
+  const [row] = rows
+  if (!row) throw new Error(`${what} returned no row`)
+  return row
+}
+
+function revisionIn(rows: { rev: string }[], what: string): Revision {
+  return BigInt(onlyRow(rows, what).rev)
+}
+
+function refuseRepeatedTuples(updates: readonly Update[]): void {
+  const named = new Set<string>()
+  for (const { tuple } of updates) {
+    const key = formatTuple(tuple)
+    if (named.has(key)) throw new KeymakerError('invalid_argument', `tuple ${key} is named more than once in one write`)
+    named.add(key)
+  }
+}
+
+async function checkPrecondition(transaction: Queryable, { op, filter }: Precondition): Promise<void> {
+  const params: unknown[] = []
+  const rows = await transaction.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM tuples WHERE ${alive} AND ${filterClause(filter, params)}) AS found`,
+    params,
+  )
+  if (onlyRow(rows, 'a precondition').found !== (op === 'must_exist')) {
+    throw new KeymakerError('precondition_failed', `precondition ${op} ${JSON.stringify(filter)} failed`)
+  }
+}
+
+async function deleteTuples(transaction: Queryable, revision: Revision, tuples: readonly Tuple[]): Promise<void> {
+  await transaction.query(
+    `UPDATE tuples t SET deleted_rev = $1 FROM ${givenTuples}
+     WHERE (t.object_type, t.object_id, t.relation, t.subject_type, t.subject_id, t.subject_relation)
+       = (given.object_type, given.object_id, given.relation, given.subject_type, given.subject_id, given.subject_relation)
+       AND t.${alive}`,
+    [revision, ...asColumns(tuples)],
+  )
+}
+
+async function addTuples(transaction: Queryable, revision: Revision, updates: readonly Update[]): Promise<void> {
+  const rows = await transaction.query<TupleRow>(
+    `INSERT INTO tuples (${columns}, created_rev) SELECT ${columns}, $1::bigint FROM ${givenTuples}
+     ON CONFLICT (${columns}) WHERE ${alive} DO NOTHING
+     RETURNING ${columns}`,
+    [revision, ...asColumns(updates.map(({ tuple }) => tuple))],
+  )
+  const inserted = new Set(rows.map((row) => formatTuple(toTuple(row))))
+  const existing = updates.find(({ op, tuple }) => op === 'create' && !inserted.has(formatTuple(tuple)))
+  if (existing) throw new KeymakerError('already_exists', `tuple ${formatTuple(existing.tuple)} already exists`)
+}
+
+export class TupleStore {
+  private readonly sequenceRevision: boolean
+
+  constructor(
+    private readonly database: Database,
+    private readonly planted: Planted,
+  ) {
+    this.sequenceRevision = planted.bugs.has('sequence-revision')
+  }
+
+  async head(): Promise<Revision> {
+    return this.readHead(this.database)
+  }
+
+  async write(updates: readonly Update[], preconditions: readonly Precondition[] = []): Promise<Revision> {
+    refuseRepeatedTuples(updates)
+    return this.database.transaction('read committed', async (transaction) => {
+      const revision = await this.takeRevision(transaction)
+      await this.planted.pause('write-after-revision')
+      for (const precondition of preconditions) await checkPrecondition(transaction, precondition)
+      const deleted = updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple)
+      if (deleted.length > 0) await deleteTuples(transaction, revision, deleted)
+      const added = updates.filter(({ op }) => op !== 'delete')
+      if (added.length > 0) await addTuples(transaction, revision, added)
+      await transaction.query('INSERT INTO revisions (rev, written_at) SELECT $1::bigint, greatest(clock_timestamp(), max(written_at)) FROM revisions', [
+        revision,
+      ])
+      await transaction.query('NOTIFY tuples_changed')
+      return revision
+    })
+  }
+
+  async read(filter: TupleFilter, snapshot: Revision, { after, limit }: Page): Promise<Tuple[]> {
+    const params: unknown[] = [snapshot]
+    const conditions = ['created_rev <= $1', 'deleted_rev > $1', filterClause(filter, params)]
+    if (after)
+      conditions.push(
+        `(${columns}) > (${values(after)
+          .map((value) => bind(params, value))
+          .join(', ')})`,
+      )
+    const rows = await this.database.query<TupleRow>(
+      `SELECT ${columns} FROM tuples WHERE ${conditions.join(' AND ')} ORDER BY ${columns} LIMIT ${bind(params, limit)}`,
+      params,
+    )
+    return rows.map(toTuple)
+  }
+
+  async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+    return this.database.transaction('repeatable read, read only', async (transaction) => {
+      const head = await this.readHead(transaction)
+      if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
+      const furthest = after + BigInt(maxRevisions)
+      const through = head < furthest ? head : furthest
+      const rows = await transaction.query<TupleRow & { op: Change['op']; revision: string }>(
+        `SELECT 'delete' AS op, deleted_rev AS revision, ${columns} FROM tuples
+         WHERE deleted_rev > $1 AND deleted_rev <= $2 AND deleted_rev <> 9223372036854775807
+         UNION ALL
+         SELECT 'create', created_rev, ${columns} FROM tuples WHERE created_rev > $1 AND created_rev <= $2
+         ORDER BY revision, op DESC, ${columns}`,
+        [after, through],
+      )
+      return { changes: rows.map((row) => ({ revision: BigInt(row.revision), op: row.op, tuple: toTuple(row) })), through }
+    })
+  }
+
+  private async takeRevision(transaction: Queryable): Promise<Revision> {
+    if (!this.sequenceRevision) return revisionIn(await transaction.query('UPDATE revision_head SET rev = rev + 1 RETURNING rev'), 'taking a revision')
+    await transaction.query('CREATE SEQUENCE IF NOT EXISTS planted_revision_sequence')
+    return revisionIn(await transaction.query("SELECT nextval('planted_revision_sequence') AS rev"), 'taking a revision from the planted sequence')
+  }
+
+  private async readHead(queryable: Queryable): Promise<Revision> {
+    const sql = this.sequenceRevision ? 'SELECT coalesce(max(rev), 0) AS rev FROM revisions' : 'SELECT rev FROM revision_head'
+    return revisionIn(await queryable.query(sql), 'reading head')
+  }
+}
