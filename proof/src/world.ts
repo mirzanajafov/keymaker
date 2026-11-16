@@ -4,6 +4,8 @@ import type { Random } from './random.ts'
 
 export const users = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5']
 export const groups = ['g0', 'g1', 'g2', 'g3', 'g4']
+const loopGroups = ['l0', 'l1', 'l2', 'l3']
+export const allGroups = [...groups, ...loopGroups]
 export const folders = ['f0', 'f1', 'f2', 'f3']
 export const documents = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']
 
@@ -41,13 +43,18 @@ function randomTuple(random: Random): Tuple {
 }
 
 const cycles = [
-  tuple('group', 'g0', 'member', 'group', 'g1', 'member'),
-  tuple('group', 'g1', 'member', 'group', 'g0', 'member'),
-  tuple('group', 'g0', 'member', 'group', 'g2', 'member'),
-  tuple('group', 'g2', 'member', 'user', 'u0'),
+  tuple('group', 'l0', 'member', 'group', 'l1', 'member'),
+  tuple('group', 'l1', 'member', 'group', 'l0', 'member'),
+  tuple('group', 'l0', 'member', 'group', 'l2', 'member'),
+  tuple('group', 'l2', 'member', 'group', 'l3', 'member'),
+  tuple('group', 'l3', 'member', 'user', 'u0'),
+  tuple('group', 'l3', 'member', 'user', 'u1'),
   tuple('folder', 'f0', 'parent', 'folder', 'f1'),
   tuple('folder', 'f1', 'parent', 'folder', 'f0'),
+  tuple('folder', 'f2', 'parent', 'folder', 'f3'),
+  tuple('folder', 'f3', 'parent', 'folder', 'f2'),
 ]
+const seeded = new Set(cycles.map((cycle) => JSON.stringify(cycle)))
 
 export function shuffled<T>(random: Random, items: readonly T[]): T[] {
   const copy = [...items]
@@ -81,16 +88,17 @@ export function randomUpdates(random: Random): Update[] {
       ]
     }
   }
-  return [{ op: random.chance(0.5) ? 'touch' : 'delete', tuple: randomTuple(random) }]
+  const next = randomTuple(random)
+  return [{ op: random.chance(0.5) && !seeded.has(JSON.stringify(next)) ? 'delete' : 'touch', tuple: next }]
 }
 
 export function randomSubject(random: Random): CheckQuestion['subject'] {
-  return random.chance(0.85) ? { type: 'user', id: random.pick(users), relation: '' } : { type: 'group', id: random.pick(groups), relation: 'member' }
+  return random.chance(0.85) ? { type: 'user', id: random.pick(users), relation: '' } : { type: 'group', id: random.pick(allGroups), relation: 'member' }
 }
 
 export function randomQuestion(random: Random): CheckQuestion {
   const roll = random.next()
-  if (roll < 0.2) return { objectType: 'group', objectId: random.pick(groups), permission: 'member', subject: randomSubject(random) }
+  if (roll < 0.2) return { objectType: 'group', objectId: random.pick(allGroups), permission: 'member', subject: randomSubject(random) }
   const onFolder = roll < 0.4
   return {
     objectType: onFolder ? 'folder' : 'document',

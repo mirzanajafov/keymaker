@@ -65,7 +65,8 @@ function isHistory(value: unknown): value is History {
   return (
     ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
-    typeof fields.cache === 'object'
+    typeof fields.cache === 'object' &&
+    fields.cache !== null
   )
 }
 

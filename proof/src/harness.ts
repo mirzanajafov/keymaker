@@ -6,7 +6,7 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
-import { documents, groups, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
+import { allGroups, documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
 
 export interface HarnessRun {
   url: string
@@ -14,6 +14,7 @@ export interface HarnessRun {
   seed: number
   durationMs: number
   bugs?: readonly PlantedBug[]
+  stopWhen?: (history: History) => boolean
 }
 
 const clients = 8
@@ -40,7 +41,7 @@ function questionAbout(random: Random, { objectType, objectId, subjectType, subj
 
 async function sweepGroups(recorder: Recorder, random: Random, client: number): Promise<void> {
   const subject = randomSubject(random)
-  const [first, ...rest] = shuffled(random, groups)
+  const [first, ...rest] = shuffled(random, allGroups)
   if (first === undefined) return
   const answer = await recorder.check(client, { objectType: 'group', objectId: first, permission: 'member', subject }, { mode: 'minimize_latency' })
   if (!answer) return
@@ -62,7 +63,7 @@ async function step(recorder: Recorder, random: Random, client: number, recently
     await recorder.write(client, updates)
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
-  } else if (roll < 0.42) {
+  } else if (roll < 0.5) {
     await sweepGroups(recorder, random, client)
   } else if (roll < 0.85) {
     const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
@@ -82,7 +83,7 @@ async function step(recorder: Recorder, random: Random, client: number, recently
   }
 }
 
-export async function runHarness({ url, schema, seed, durationMs, bugs = [] }: HarnessRun): Promise<History> {
+export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
   const recorder = await Recorder.start(url, schema, {
     bugs,
@@ -101,12 +102,20 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [] }: H
     )
     const deadline = Date.now() + durationMs
     const recentlySent: Tuple[] = []
-    await Promise.all(
-      Array.from({ length: clients }, async (_, client) => {
-        const random = new Random(seed * 31 + client + 1)
-        while (Date.now() < deadline) await step(recorder, random, client, recentlySent)
-      }),
-    )
+    let stopped = false
+    const watcher = setInterval(() => {
+      if (stopWhen?.(recorder.history())) stopped = true
+    }, 1000)
+    try {
+      await Promise.all(
+        Array.from({ length: clients }, async (_, client) => {
+          const random = new Random(seed * 31 + client + 1)
+          while (Date.now() < deadline && !stopped) await step(recorder, random, client, recentlySent)
+        }),
+      )
+    } finally {
+      clearInterval(watcher)
+    }
     return recorder.history()
   } finally {
     await recorder.close()
