@@ -6,7 +6,7 @@ import { compileSchema } from '../src/schema/compile.ts'
 import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Change, Revision, Update } from '../src/store/tuples.ts'
-import { documentsSchema } from './support/checks.ts'
+import { aChecker, documentsSchema, subject } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
@@ -95,5 +95,35 @@ describe('the index consumer', () => {
     await until(() => Promise.resolve(store.written !== undefined && index.applied >= store.written), 'the index to apply the write made during its read')
 
     expect([...index.containing('group', 'member', ['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
+  })
+
+  it('applies a revision that removes and adds nesting in one step, and agrees with a walk on both sides of it', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const before = await store.write([
+      create('group:eng#member@group:backend#member'),
+      create('group:backend#member@group:infra#member'),
+      create('group:infra#member@user:una'),
+      create('group:sales#member@user:sam'),
+    ])
+    const { index } = await aConsumer(store, 60_000)
+    const moved = await store.write([
+      remove('group:eng#member@group:backend#member'),
+      create('group:eng#member@group:infra#member'),
+      create('group:sales#member@group:backend#member'),
+    ])
+    await until(() => Promise.resolve(index.applied >= moved), 'the index to apply the move')
+    const walker = aChecker(url)
+    const groups = ['eng', 'backend', 'infra', 'sales']
+
+    for (const snapshot of [before, moved]) {
+      for (const asked of [una, subject('user:sam'), subject('group:infra#member'), subject('group:backend#member')]) {
+        const walked: string[] = []
+        for (const group of groups) {
+          if ((await walker.check({ objectType: 'group', objectId: group, permission: 'member', subject: asked }, snapshot)).allowed) walked.push(group)
+        }
+        expect([...index.containing('group', 'member', groups, asked, snapshot)], `${asked.type}:${asked.id} at ${String(snapshot)}`).toEqual(walked)
+      }
+    }
   })
 })
