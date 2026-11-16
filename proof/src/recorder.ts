@@ -47,8 +47,7 @@ class PauseLog {
   async pause(point: DelayPoint, detail: string): Promise<void> {
     const write = this.currentWrite.getStore()
     const startedAt = this.clock.now()
-    if ((await this.delay(point, detail)) && point === 'write-after-revision' && write !== undefined)
-      this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
+    if ((await this.delay(point, detail)) && write !== undefined) this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
   }
 }
 

@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { CheckQuestion } from '@keymaker/service/check/checker'
+import { type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple } from '@keymaker/service/store/tuples'
@@ -15,6 +15,7 @@ export interface HarnessRun {
   durationMs: number
   bugs?: readonly PlantedBug[]
   stopWhen?: (history: History) => boolean
+  deadlineMs?: number
 }
 
 const clients = 8
@@ -85,11 +86,12 @@ async function step(recorder: Recorder, random: Random, client: number, recently
   }
 }
 
-export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen }: HarnessRun): Promise<History> {
+export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
+    deadlineMs,
     delay: async (point) => {
       const { chance, upToMs } = pauses[point]
       if (!delays.chance(chance)) return false
