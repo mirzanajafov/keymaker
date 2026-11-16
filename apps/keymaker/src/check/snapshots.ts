@@ -4,25 +4,31 @@ import type { Epoch, TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 import type { Zookie } from './zookie.ts'
 
-export type RevisionSource = Pick<TupleStore, 'head' | 'quantizedRevision' | 'epochs'>
+export type RevisionSource = Pick<TupleStore, 'head' | 'quantizedRevision' | 'epochs' | 'horizon'>
 
 export type Consistency = { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Zookie }
 
 export interface ResolvedSnapshot {
   revision: Revision
-  chosenBy: 'window' | 'zookie' | 'head' | 'exact'
+  chosenBy: 'window' | 'zookie' | 'head' | 'exact' | 'horizon'
+}
+
+export interface HeldSnapshot extends ResolvedSnapshot {
+  release: () => void
 }
 
 export class Snapshots {
   private window: { endsAt: number; revision: Revision } | undefined
   private refreshing: Promise<Revision> | undefined
   private knownCommitted: Revision = 0n
+  private readonly held = new Map<Revision, number>()
   private readonly ignoreZookies: boolean
 
   private constructor(
     private readonly store: RevisionSource,
     private readonly epochs: readonly Epoch[],
     readonly epoch: number,
+    private gcHorizon: Revision,
     private readonly quantumMs: number,
     planted: Planted,
   ) {
@@ -30,10 +36,42 @@ export class Snapshots {
   }
 
   static async load(store: RevisionSource, quantumMs: number, planted: Planted): Promise<Snapshots> {
-    const epochs = await store.epochs()
+    const [epochs, horizon] = await Promise.all([store.epochs(), store.horizon()])
     const current = epochs.at(-1)
     if (!current) throw new Error('the epochs table has no row')
-    return new Snapshots(store, epochs, current.epoch, quantumMs, planted)
+    return new Snapshots(store, epochs, current.epoch, horizon, quantumMs, planted)
+  }
+
+  get horizon(): Revision {
+    return this.gcHorizon
+  }
+
+  async hold(consistency: Consistency): Promise<HeldSnapshot> {
+    const resolved = await this.resolve(consistency)
+    if (resolved.revision < this.gcHorizon && resolved.chosenBy === 'exact') {
+      throw new KeymakerError('revision_expired', `revision ${String(resolved.revision)} is below the GC horizon ${String(this.gcHorizon)}`)
+    }
+    const lifted = resolved.revision < this.gcHorizon
+    const revision = lifted ? this.gcHorizon : resolved.revision
+    const chosenBy = lifted ? 'horizon' : resolved.chosenBy
+    this.held.set(revision, (this.held.get(revision) ?? 0) + 1)
+    return {
+      revision,
+      chosenBy,
+      release: () => {
+        this.release(revision)
+      },
+    }
+  }
+
+  oldestHeld(): Revision | undefined {
+    let oldest: Revision | undefined
+    for (const revision of this.held.keys()) if (oldest === undefined || revision < oldest) oldest = revision
+    return oldest
+  }
+
+  raiseHorizon(to: Revision): void {
+    if (to > this.gcHorizon) this.gcHorizon = to
   }
 
   async resolve(consistency: Consistency): Promise<ResolvedSnapshot> {
@@ -53,6 +91,12 @@ export class Snapshots {
 
   noteCommitted(revision: Revision): void {
     if (revision > this.knownCommitted) this.knownCommitted = revision
+  }
+
+  private release(revision: Revision): void {
+    const holders = this.held.get(revision) ?? 0
+    if (holders <= 1) this.held.delete(revision)
+    else this.held.set(revision, holders - 1)
   }
 
   private async committed({ epoch, revision }: Zookie): Promise<Revision> {
