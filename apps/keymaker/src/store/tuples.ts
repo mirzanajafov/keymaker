@@ -9,6 +9,12 @@ export interface Tuple {
   subjectRelation: string
 }
 
+export interface SubjectRef {
+  type: string
+  id: string
+  relation: string
+}
+
 export interface TupleFilter {
   objectType: string
   objectId?: string
