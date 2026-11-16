@@ -424,4 +424,18 @@ describe('the group index in a check', () => {
     ).toContain('behind')
     expect(checker.stats.walksPastIndex).toBeGreaterThan(0)
   })
+
+  it('answers nesting deeper than the depth limit from the index, and fails closed with depth_exceeded while it has to walk it', async () => {
+    const url = await aMigratedDatabase()
+    const chain = [
+      ...Array.from({ length: 70 }, (_, level) => `group:c${String(level)}#member@group:c${String(level + 1)}#member`),
+      'group:c70#member@user:bob',
+    ]
+    const head = await aStore(url).write(chain.map(create))
+    const covering = aCheckerWith(url, { groups: new GroupIndex(groupLike, chain.map(tuple), head, nothingPlanted) }).checker
+    const behind = aCheckerWith(url, { groups: new GroupIndex(groupLike, [], 0n, nothingPlanted) }).checker
+
+    expect((await covering.check(question('group:c0#member@user:bob'), head)).allowed).toBe(true)
+    await expect(behind.check(question('group:c0#member@user:bob'), head)).rejects.toMatchObject({ code: 'depth_exceeded' })
+  })
 })
