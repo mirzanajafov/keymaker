@@ -12,9 +12,9 @@ export type DelayPoint = 'write-after-revision' | 'between-miss-and-fill'
 
 export interface Planted {
   bugs: ReadonlySet<PlantedBug>
-  pause(point: DelayPoint, detail: string): Promise<void>
+  pause?: (point: DelayPoint, detail: string) => Promise<void>
 }
 
-export const nothingPlanted: Planted = { bugs: new Set(), pause: () => Promise.resolve() }
+export const nothingPlanted: Planted = { bugs: new Set() }
 
 export const PLANTED = Symbol('Planted')
