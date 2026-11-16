@@ -5,6 +5,7 @@ import { compileSchema } from '../src/schema/compile.ts'
 const lines = (...rows: string[]) => rows.join('\n')
 const users = 'definition user {}'
 const groups = lines(users, 'definition group {', '  relation member: user | group#member', '}')
+const keyword = "is a keyword of SpiceDB's schema language, so it can't be a name"
 const invalidName = 'is not a valid name: names have 3 to 64 lowercase letters, digits and underscores, start with a letter and end with a letter or digit'
 
 describe('compiling a schema', () => {
@@ -115,6 +116,17 @@ describe('schema errors', () => {
     { problem: 'a name shorter than 3', source: 'definition id {}', error: `1:12: 'id' ${invalidName}` },
     { problem: 'a name ending in an underscore', source: 'definition team_ {}', error: `1:12: 'team_' ${invalidName}` },
     { problem: 'a name longer than 64', source: `definition ${'a'.repeat(65)} {}`, error: `1:12: '${'a'.repeat(65)}' ${invalidName}` },
+    { problem: 'a keyword as a type name', source: 'definition definition {}', error: `1:12: 'definition' ${keyword}` },
+    {
+      problem: 'nil as a relation name',
+      source: lines(users, 'definition document {', '  relation nil: user', '  permission view = nil', '}'),
+      error: `3:12: 'nil' ${keyword}`,
+    },
+    {
+      problem: 'self, which SpiceDB reads as a keyword in context, as a permission name',
+      source: lines(users, 'definition document {', '  relation viewer: user', '  permission self = viewer', '}'),
+      error: `4:14: 'self' ${keyword}`,
+    },
     { problem: 'a definition without a body', source: lines('definition user', 'definition group {}'), error: "2:1: expected '{', found 'definition'" },
     {
       problem: 'an unknown kind of member',
@@ -175,7 +187,7 @@ describe('schema errors', () => {
     {
       problem: 'a chain of arrows',
       source: lines('definition folder {', '  relation parent: folder', '  permission view = parent->parent->view', '}'),
-      error: "3:35: expected 'relation', 'permission' or '}', found '->'",
+      error: '3:35: arrows are one step, so instead of parent->parent->... add a permission for the next step to the type parent reaches',
     },
     { problem: 'an unfinished definition', source: 'definition user {', error: "1:18: expected 'relation', 'permission' or '}', found the end of the schema" },
     { problem: 'a type defined twice', source: lines(users, users), error: "2:12: type 'user' is already defined at 1:12" },

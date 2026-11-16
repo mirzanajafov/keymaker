@@ -5,6 +5,7 @@ import type { Definition, Member, Permission, Relation, Rewrite, Subject } from 
 type Operator = '+' | '&' | '-'
 
 const namePattern = /^[a-z][a-z0-9_]{1,62}[a-z0-9]$/
+const spicedbKeywords = new Set(['definition', 'caveat', 'relation', 'permission', 'nil', 'with', 'self', 'expiration'])
 
 export function parse(source: string): Definition[] {
   return new Parser(tokenize(source)).definitions()
@@ -41,15 +42,8 @@ class Parser {
   }
 
   private member(): Member {
-    const { kind, text } = this.peek()
-    if (kind === 'name' && text === 'relation') {
-      this.index += 1
-      return this.relation()
-    }
-    if (kind === 'name' && text === 'permission') {
-      this.index += 1
-      return this.permission()
-    }
+    if (this.acceptKeyword('relation')) return this.relation()
+    if (this.acceptKeyword('permission')) return this.permission()
     throw this.unexpected("'relation', 'permission' or '}'")
   }
 
@@ -113,6 +107,12 @@ class Parser {
     const { name, at } = this.name()
     if (!this.accept('->')) return { kind: 'computed', name, at }
     const target = this.name()
+    if (this.lookingAt('->')) {
+      throw problemAt(
+        this.peek(),
+        `arrows are one step, so instead of ${name}->${target.name}->... add a permission for the next step to the type ${name} reaches`,
+      )
+    }
     return { kind: 'arrow', tupleset: name, target: target.name, at, targetAt: target.at }
   }
 
@@ -130,14 +130,20 @@ class Parser {
         `'${token.text}' is not a valid name: names have 3 to 64 lowercase letters, digits and underscores, start with a letter and end with a letter or digit`,
       )
     }
+    if (spicedbKeywords.has(token.text)) throw problemAt(token, `'${token.text}' is a keyword of SpiceDB's schema language, so it can't be a name`)
     this.index += 1
     return { name: token.text, at: token.at }
   }
 
   private keyword(word: string): void {
+    if (!this.acceptKeyword(word)) throw this.unexpected(`'${word}'`)
+  }
+
+  private acceptKeyword(word: string): boolean {
     const { kind, text } = this.peek()
-    if (kind !== 'name' || text !== word) throw this.unexpected(`'${word}'`)
+    if (kind !== 'name' || text !== word) return false
     this.index += 1
+    return true
   }
 
   private symbol(symbol: string): void {
@@ -145,10 +151,14 @@ class Parser {
   }
 
   private accept(symbol: string): boolean {
-    const { kind, text } = this.peek()
-    if (kind !== 'symbol' || text !== symbol) return false
+    if (!this.lookingAt(symbol)) return false
     this.index += 1
     return true
+  }
+
+  private lookingAt(symbol: string): boolean {
+    const { kind, text } = this.peek()
+    return kind === 'symbol' && text === symbol
   }
 
   private peek(): Token {
