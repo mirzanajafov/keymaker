@@ -165,6 +165,58 @@ describe('the change log', () => {
     expect(through).toBe(2n)
     expect(changes.map(({ tuple }) => tuple.subjectId)).toEqual(['bob'])
   })
+
+  it('refuses to start below the GC horizon, since changes after that point may be gone', async () => {
+    const store = aStore(await aMigratedDatabase())
+    for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
+    await store.raiseHorizon(2n)
+
+    await expect(store.readChanges(1n, 10)).rejects.toMatchObject({
+      code: 'revision_expired',
+      message: 'changes after revision 1 may be gone, since the GC horizon is 2',
+    })
+    expect((await store.readChanges(2n, 10)).through).toBe(3n)
+  })
+})
+
+describe('garbage collection', () => {
+  it('removes only rows deleted at or below the horizon, so every snapshot at or above it reads the same', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    await store.write([create('document:roadmap#viewer@user:ann'), create('document:roadmap#viewer@user:bob'), create('document:roadmap#owner@user:cat')])
+    await store.write([remove('document:roadmap#viewer@user:ann')])
+    await store.write([remove('document:roadmap#viewer@user:bob')])
+    const before = await Promise.all([2n, 3n].map((snapshot) => store.read(roadmap, snapshot, { limit: 10 })))
+
+    await store.raiseHorizon(2n)
+    const collected = await store.collect(2n, 1)
+
+    expect(collected).toBe(1)
+    expect(await Promise.all([2n, 3n].map((snapshot) => store.read(roadmap, snapshot, { limit: 10 })))).toEqual(before)
+    expect(await queryRows(url, 'SELECT subject_id FROM tuples ORDER BY subject_id')).toEqual([{ subject_id: 'bob' }, { subject_id: 'cat' }])
+  })
+
+  it('keeps the revisions from the horizon up, and never lowers the horizon', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
+
+    await store.raiseHorizon(2n)
+    await store.collect(2n, 100)
+    await store.raiseHorizon(1n)
+
+    expect(await store.horizon()).toBe(2n)
+    expect((await queryRows<{ rev: string }>(url, 'SELECT rev FROM revisions ORDER BY rev')).map(({ rev }) => rev)).toEqual(['2', '3'])
+  })
+
+  it('finds the newest revision written before the GC window', async () => {
+    const store = aStore(await aMigratedDatabase())
+    await store.write([create('document:roadmap#viewer@user:ann')])
+    await store.write([create('document:roadmap#viewer@user:bob')])
+
+    expect(await store.newestWrittenBefore(0)).toBe(2n)
+    expect(await store.newestWrittenBefore(3_600_000)).toBe(0n)
+  })
 })
 
 interface TimedWrite {

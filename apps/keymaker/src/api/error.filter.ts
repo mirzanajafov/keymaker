@@ -8,6 +8,7 @@ const statusOf: Record<ErrorCode, number> = {
   unauthenticated: 401,
   not_found: 404,
   already_exists: 409,
+  revision_expired: 410,
   precondition_failed: 412,
   payload_too_large: 413,
   unsupported_media_type: 415,

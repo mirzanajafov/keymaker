@@ -2,6 +2,7 @@ export type ErrorCode =
   | 'invalid_argument'
   | 'schema_violation'
   | 'revision_from_future'
+  | 'revision_expired'
   | 'unauthenticated'
   | 'not_found'
   | 'already_exists'

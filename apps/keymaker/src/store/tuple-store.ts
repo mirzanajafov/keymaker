@@ -174,6 +174,9 @@ export class TupleStore {
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
+      const horizon = await this.readHorizon(transaction)
+      if (after < horizon)
+        throw new KeymakerError('revision_expired', `changes after revision ${String(after)} may be gone, since the GC horizon is ${String(horizon)}`)
       if (after === head) return { changes: [], through: head }
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest
@@ -237,6 +240,36 @@ export class TupleStore {
     return { boundary, now, revision: BigInt(rev) }
   }
 
+  async horizon(): Promise<Revision> {
+    return this.readHorizon(this.database)
+  }
+
+  async newestWrittenBefore(windowMs: number): Promise<Revision> {
+    const rows = await this.database.query<{ rev: string }>(
+      'SELECT coalesce(max(rev), 0) AS rev FROM revisions WHERE written_at <= clock_timestamp() - $1::interval',
+      [`${String(windowMs)} milliseconds`],
+    )
+    return revisionIn(rows, 'the newest revision older than the GC window')
+  }
+
+  async raiseHorizon(to: Revision): Promise<void> {
+    await this.database.query('UPDATE gc_horizon SET rev = $1 WHERE rev < $1', [to])
+  }
+
+  async collect(horizon: Revision, batchSize: number): Promise<number> {
+    let collected = 0
+    for (;;) {
+      const rows = await this.database.query(
+        `DELETE FROM tuples WHERE ctid IN (SELECT ctid FROM tuples WHERE deleted_rev <= $1 AND NOT (${alive}) LIMIT $2) RETURNING 1`,
+        [horizon, batchSize],
+      )
+      collected += rows.length
+      if (rows.length < batchSize) break
+    }
+    await this.database.query('DELETE FROM revisions WHERE rev < $1', [horizon])
+    return collected
+  }
+
   async epochs(): Promise<Epoch[]> {
     const rows = await this.database.query<{ epoch: number; started_after_rev: string }>('SELECT epoch, started_after_rev FROM epochs ORDER BY epoch')
     return rows.map((row) => ({ epoch: row.epoch, startedAfter: BigInt(row.started_after_rev) }))
@@ -246,6 +279,10 @@ export class TupleStore {
     if (!this.sequenceRevision) return revisionIn(await transaction.query('UPDATE revision_head SET rev = rev + 1 RETURNING rev'), 'taking a revision')
     await transaction.query('CREATE SEQUENCE IF NOT EXISTS planted_revision_sequence')
     return revisionIn(await transaction.query("SELECT nextval('planted_revision_sequence') AS rev"), 'taking a revision from the planted sequence')
+  }
+
+  private async readHorizon(queryable: Queryable): Promise<Revision> {
+    return revisionIn(await queryable.query('SELECT rev FROM gc_horizon'), 'reading the GC horizon')
   }
 
   private async readHead(queryable: Queryable): Promise<Revision> {
