@@ -60,8 +60,10 @@ function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal
   }
 }
 
-function traceOrder(node: TraceNode): string {
-  return `${node.type}#${node.relation}:${node.objectIds.join(',')}`
+function traceOrder(a: TraceNode, b: TraceNode): number {
+  const key = (node: TraceNode) => [node.type, node.relation, node.objectIds.join(','), node.allowed.join(','), node.cut.join(',')].join('|')
+  const [left, right] = [key(a), key(b)]
+  return left < right ? -1 : left > right ? 1 : 0
 }
 
 async function settle<T>(items: readonly T[], need: Need, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<boolean>): Promise<T[]> {
@@ -131,9 +133,9 @@ export class Checker {
           : await this.rewrite(walk, type, member.rewrite, open, here, need, node?.children)
     }
     if (node) {
-      node.cut = [...cut]
-      node.allowed = [...allowed]
-      node.children.sort((a, b) => (traceOrder(a) < traceOrder(b) ? -1 : 1))
+      node.cut = [...cut].sort()
+      node.allowed = [...allowed].sort()
+      node.children.sort(traceOrder)
       node.ms = performance.now() - started
     }
     return allowed
@@ -149,7 +151,7 @@ export class Checker {
     node: TraceNode | undefined,
   ): Promise<Set<string>> {
     const allowed = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
-    if (node) node.direct = [...allowed]
+    if (node) node.direct = [...allowed].sort()
     const rest = ids.filter((id) => !allowed.has(id))
     if (rest.length === 0 || (need === 'any' && allowed.size > 0)) return allowed
     const usersets = await this.read(walk, here.signal, () => this.reads.subjects(type, rest, relation, walk.snapshot, 'usersets'))

@@ -24,3 +24,7 @@ export async function anEmptyDatabase(): Promise<string> {
   url.pathname = `/${name}`
   return url.toString()
 }
+
+export async function disconnectEveryone(url: string): Promise<void> {
+  await queryRows(url, 'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()')
+}

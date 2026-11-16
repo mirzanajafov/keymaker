@@ -1,5 +1,16 @@
-import { Module } from '@nestjs/common'
+import { type DynamicModule, Module } from '@nestjs/common'
 import { ApiModule } from './api/api.module.ts'
+import { CheckModule } from './check/check.module.ts'
+import { checkDeadlineMs } from './check/checker.ts'
+import type { Config } from './config.ts'
+import { StoreModule } from './store/store.module.ts'
 
-@Module({ imports: [ApiModule] })
-export class AppModule {}
+@Module({})
+export class AppModule {
+  static register(config: Config): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [StoreModule.register(config.databaseUrl, checkDeadlineMs), CheckModule.register(config), ApiModule.register(config.serviceToken)],
+    }
+  }
+}

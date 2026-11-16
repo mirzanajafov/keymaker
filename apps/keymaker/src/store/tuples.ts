@@ -17,11 +17,11 @@ export interface SubjectRef {
 
 export interface TupleFilter {
   objectType: string
-  objectId?: string
-  relation?: string
-  subjectType?: string
-  subjectId?: string
-  subjectRelation?: string
+  objectId?: string | undefined
+  relation?: string | undefined
+  subjectType?: string | undefined
+  subjectId?: string | undefined
+  subjectRelation?: string | undefined
 }
 
 export interface Update {

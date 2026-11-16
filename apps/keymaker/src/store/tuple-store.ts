@@ -185,6 +185,13 @@ export class TupleStore {
     })
   }
 
+  async liveShapes(): Promise<{ objectType: string; relation: string; subjectType: string; subjectRelation: string }[]> {
+    const rows = await this.database.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
+      `SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples WHERE ${alive} ORDER BY 1, 2, 3, 4`,
+    )
+    return rows.map((row) => ({ objectType: row.object_type, relation: row.relation, subjectType: row.subject_type, subjectRelation: row.subject_relation }))
+  }
+
   async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; now: Date; revision: Revision }> {
     const rows = await this.database.query<{ boundary: Date; now: Date; rev: string }>(
       `WITH n AS (SELECT clock_timestamp() AS now),

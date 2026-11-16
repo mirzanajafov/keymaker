@@ -1,20 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../src/config.ts'
 
-const env = { DATABASE_URL: 'postgresql://localhost/keymaker' }
+const env = { DATABASE_URL: 'postgresql://localhost/keymaker', SERVICE_TOKEN: 'a-service-token-of-at-least-32-chars' }
 
 describe('the configuration', () => {
-  it('listens on 3160 unless PORT says otherwise', () => {
-    expect(loadConfig(env)).toEqual({ port: 3160, databaseUrl: env.DATABASE_URL })
-    expect(loadConfig({ ...env, PORT: '' }).port).toBe(3160)
-    expect(loadConfig({ ...env, PORT: '8080' }).port).toBe(8080)
+  it('listens on 3160 with the documents schema and a one-second quantum unless told otherwise', () => {
+    const config = loadConfig(env)
+
+    expect(config).toMatchObject({ port: 3160, databaseUrl: env.DATABASE_URL, serviceToken: env.SERVICE_TOKEN, quantumMs: 1000 })
+    expect(config.schemaFile.replaceAll('\\', '/')).toMatch(/\/schemas\/documents\.zed$/)
+    expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed' })).toMatchObject({
+      port: 8080,
+      quantumMs: 250,
+      schemaFile: '/etc/keymaker.zed',
+    })
   })
 
   it.each(['0', '65536', '80.5', 'http', '-1', '0x1F90', '1e3', ' 8080 '])('rejects the port "%s"', (raw) => {
     expect(() => loadConfig({ ...env, PORT: raw })).toThrow(`PORT must be an integer between 1 and 65535, got "${raw}"`)
   })
 
-  it('requires DATABASE_URL', () => {
-    expect(() => loadConfig({ DATABASE_URL: '' })).toThrow('DATABASE_URL is required')
+  it.each(['0', '3600001'])('rejects the quantum "%s"', (raw) => {
+    expect(() => loadConfig({ ...env, QUANTUM_MS: raw })).toThrow(`QUANTUM_MS must be an integer between 1 and 3600000, got "${raw}"`)
+  })
+
+  it.each(['DATABASE_URL', 'SERVICE_TOKEN'])('requires %s', (name) => {
+    expect(() => loadConfig({ ...env, [name]: '' })).toThrow(`${name} is required`)
+  })
+
+  it('refuses a service token shorter than 32 characters', () => {
+    expect(() => loadConfig({ ...env, SERVICE_TOKEN: 'short' })).toThrow('SERVICE_TOKEN must be at least 32 characters')
   })
 })

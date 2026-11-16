@@ -56,4 +56,8 @@ export class Database implements Queryable {
   async close(): Promise<void> {
     await this.pool.end()
   }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.close()
+  }
 }

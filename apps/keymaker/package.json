@@ -5,7 +5,8 @@
   "type": "module",
   "files": [
     "dist",
-    "migrations"
+    "migrations",
+    "schemas"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
