@@ -1,6 +1,6 @@
 import { parse } from './parser.ts'
 import { type Position, type SchemaProblem, SchemaError, where } from './schema-error.ts'
-import type { Definition, Member, ObjectType, Relation, Rewrite, Schema, Subject } from './schema.ts'
+import type { Definition, Member, ObjectType, Relation, RelationRef, Rewrite, Schema, Subject } from './schema.ts'
 
 type Reference = Extract<Rewrite, { kind: 'computed' | 'arrow' }>
 
@@ -251,15 +251,15 @@ function cyclesThroughExclusion(graph: DependencyGraph, permissionComponentOf: M
   return problems
 }
 
-function groupLikeRelations(types: ReadonlyMap<string, ObjectType>): Set<string> {
-  const groupLike = new Set<string>()
+function groupLikeRelations(types: ReadonlyMap<string, ObjectType>): RelationRef[] {
+  const groupLike: RelationRef[] = []
   const isLeaf = (name: string) => types.get(name)?.members.size === 0
   for (const type of types.values()) {
     for (const member of type.members.values()) {
       if (member.kind !== 'relation') continue
       const isSelf = ({ type: subjectType, relation }: Subject) => subjectType === type.name && relation === member.name
       const onlyLeavesAndSelf = member.subjects.every((subject) => isSelf(subject) || (subject.relation === undefined && isLeaf(subject.type)))
-      if (onlyLeavesAndSelf && member.subjects.some(isSelf)) groupLike.add(key(type.name, member.name))
+      if (onlyLeavesAndSelf && member.subjects.some(isSelf)) groupLike.push({ type: type.name, relation: member.name })
     }
   }
   return groupLike

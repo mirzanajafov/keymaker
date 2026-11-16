@@ -182,7 +182,7 @@ export class Checker {
     private readonly schema: Schema,
     private readonly reads: CheckReads,
     private readonly planted: Planted,
-    private readonly groups: GroupIndex | undefined,
+    private readonly groups: GroupIndex,
     private readonly deadlineMs = checkDeadlineMs,
   ) {
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
@@ -411,12 +411,13 @@ export class Checker {
   }
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
-    if (this.groups?.indexes(type, relation)) {
+    const indexed = this.groups.relation(type, relation)
+    if (indexed) {
       const coverage = this.groups.coverage(walk.snapshot)
       if (node) node.index = coverage
       if (coverage === 'covered' || (coverage === 'behind' && this.servesStaleIndex)) {
         this.stats.indexAnswers += ids.length
-        const allowed = this.groups.containing(type, relation, ids, walk.subject, walk.snapshot)
+        const allowed = indexed.containing(ids, walk.subject, walk.snapshot)
         return { allowed, denied: new Map(ids.filter((id) => !allowed.has(id)).map((id) => [id, Infinity])) }
       }
       this.stats.walksPastIndex += ids.length

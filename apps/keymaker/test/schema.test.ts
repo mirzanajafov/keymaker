@@ -14,7 +14,7 @@ describe('compiling a schema', () => {
     const schema = compileSchema(await readFile(documentsSchemaFile, 'utf8'))
 
     expect([...schema.types.keys()]).toEqual(['user', 'group', 'folder', 'document'])
-    expect([...schema.groupLike]).toEqual(['group#member'])
+    expect(schema.groupLike).toEqual([{ type: 'group', relation: 'member' }])
     expect(schema.types.get('document')?.members.get('edit')).toMatchObject({
       kind: 'permission',
       rewrite: {
@@ -97,7 +97,7 @@ describe('compiling a schema', () => {
       ),
     )
 
-    expect([...schema.groupLike]).toEqual(['team#member'])
+    expect(schema.groupLike).toEqual([{ type: 'team', relation: 'member' }])
   })
 })
 

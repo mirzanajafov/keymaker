@@ -6,7 +6,7 @@ import { compileSchema } from '../src/schema/compile.ts'
 import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Change, Revision, Update } from '../src/store/tuples.ts'
-import { aChecker, documentsSchema, subject } from './support/checks.ts'
+import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
@@ -69,8 +69,8 @@ describe('the index consumer', () => {
     const { index } = await aConsumer(store, 60_000)
 
     expect(index.applied).toBe(head)
-    expect([...index.containing('group', 'member', ['eng', 'backend', 'sales', 'other'], una, head)]).toEqual(['eng', 'backend', 'sales'])
-    expect(index.indexes('document', 'viewer')).toBe(false)
+    expect([...groupMembers(index).containing(['eng', 'backend', 'sales', 'other'], una, head)]).toEqual(['eng', 'backend', 'sales'])
+    expect(index.relation('document', 'viewer')).toBeUndefined()
   })
 
   it('follows writes after startup as soon as their notification arrives', async () => {
@@ -83,8 +83,8 @@ describe('the index consumer', () => {
     const left = await store.write([remove('group:eng#member@group:backend#member')])
     await until(() => Promise.resolve(index.applied >= left), 'the index to apply the removal')
 
-    expect([...index.containing('group', 'member', ['eng', 'backend'], una, joined)]).toEqual(['eng', 'backend'])
-    expect([...index.containing('group', 'member', ['eng', 'backend'], una, left)]).toEqual(['backend'])
+    expect([...groupMembers(index).containing(['eng', 'backend'], una, joined)]).toEqual(['eng', 'backend'])
+    expect([...groupMembers(index).containing(['eng', 'backend'], una, left)]).toEqual(['backend'])
   })
 
   it('reads again at once when a write commits while it is reading, instead of waiting for the poll', async () => {
@@ -95,7 +95,7 @@ describe('the index consumer', () => {
     const { index } = await aConsumer(store, 60_000)
     await until(() => Promise.resolve(store.written !== undefined && index.applied >= store.written), 'the index to apply the write made during its read')
 
-    expect([...index.containing('group', 'member', ['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
+    expect([...groupMembers(index).containing(['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
   })
 
   it('listens again after its connection drops, and catches up without waiting for the poll', async () => {
@@ -139,7 +139,7 @@ describe('the index consumer', () => {
         for (const group of groups) {
           if ((await walker.check({ objectType: 'group', objectId: group, permission: 'member', subject: asked }, snapshot)).allowed) walked.push(group)
         }
-        expect([...index.containing('group', 'member', groups, asked, snapshot)], `${asked.type}:${asked.id} at ${String(snapshot)}`).toEqual(walked)
+        expect([...groupMembers(index).containing(groups, asked, snapshot)], `${asked.type}:${asked.id} at ${String(snapshot)}`).toEqual(walked)
       }
     }
   })

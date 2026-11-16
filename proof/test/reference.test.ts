@@ -141,7 +141,7 @@ describe('the reference evaluator on questions it cannot answer', () => {
         ],
         ['user', { name: 'user', members: new Map() }],
       ]),
-      groupLike: new Set(),
+      groupLike: [],
     }
 
     expect(() => evaluate(unstratifiable, [tuple('document:roadmap#viewer@user:bob')])).toThrow('the schema is not stratifiable')

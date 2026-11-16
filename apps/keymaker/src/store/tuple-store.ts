@@ -1,6 +1,7 @@
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { TupleShape } from '../schema/conformance.ts'
+import type { RelationRef } from '../schema/schema.ts'
 import type { Database, Queryable } from './database.ts'
 import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
@@ -186,15 +187,14 @@ export class TupleStore {
     })
   }
 
-  async readGroupLike(relations: ReadonlySet<string>, timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
-    const pairs = [...relations].map((key) => key.split('#'))
+  async readGroupLike(relations: readonly RelationRef[], timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
     return this.database.transaction(
       'repeatable read, read only',
       async (transaction) => {
         const at = await this.readHead(transaction)
         const rows = await transaction.query<TupleRow>(
           `SELECT ${columns} FROM tuples WHERE ${visibleAt('$1')} AND (object_type, relation) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
-          [at, pairs.map(([type]) => type), pairs.map(([, relation]) => relation)],
+          [at, relations.map(({ type }) => type), relations.map(({ relation }) => relation)],
         )
         return { tuples: rows.map(toTuple), at }
       },

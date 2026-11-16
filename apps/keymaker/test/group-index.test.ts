@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
 import type { Change, Revision, SubjectRef } from '../src/store/tuples.ts'
+import { groupMembers } from './support/checks.ts'
 import { tuple } from './support/stores.ts'
 
-const groupLike = new Set(['group#member'])
+const groupLike = [{ type: 'group', relation: 'member' }]
 const user = (id: string): SubjectRef => ({ type: 'user', id, relation: '' })
 const group = (id: string): SubjectRef => ({ type: 'group', id, relation: 'member' })
 const created = (revision: number, text: string): Change => ({ revision: BigInt(revision), op: 'create', tuple: tuple(text) })
@@ -15,7 +16,7 @@ function anIndex(texts: readonly string[], at = 1n, planted: Planted = nothingPl
 }
 
 function groupsHolding(index: GroupIndex, subject: SubjectRef, snapshot: Revision): string[] {
-  return [...index.containing('group', 'member', ['g0', 'g1', 'g2', 'g3', 'g4'], subject, snapshot)]
+  return [...groupMembers(index).containing(['g0', 'g1', 'g2', 'g3', 'g4'], subject, snapshot)]
 }
 
 function seeded(seed: number): () => number {

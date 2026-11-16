@@ -1,4 +1,5 @@
 import type { Planted } from '../planted/planted.ts'
+import type { RelationRef } from '../schema/schema.ts'
 import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
 
 export type IndexCoverage = 'covered' | 'behind' | 'pruned'
@@ -45,13 +46,21 @@ class VersionedSets {
   }
 }
 
-class NestedGroups {
+export interface IndexedRelation {
+  containing(groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string>
+}
+
+class NestedGroups implements IndexedRelation {
   private readonly memberOf = new VersionedSets()
   private readonly descendants = new VersionedSets()
   private readonly children = new Map<string, Set<string>>()
   private readonly parents = new Map<string, Set<string>>()
 
-  constructor(private readonly deleteShortcut: boolean) {}
+  constructor(
+    private readonly type: string,
+    private readonly relation: string,
+    private readonly deleteShortcut: boolean,
+  ) {}
 
   build(tuples: readonly Tuple[], at: Revision): void {
     const groupsOf = new Map<string, Set<string>>()
@@ -67,7 +76,12 @@ class NestedGroups {
     for (const group of this.children.keys()) this.descendants.set(group, this.reachableFrom(group), at)
   }
 
-  contains(group: string, subject: SubjectRef, snapshot: Revision): boolean {
+  containing(groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string> {
+    if (subject.relation !== '' && (subject.type !== this.type || subject.relation !== this.relation)) return new Set()
+    return new Set(groups.filter((group) => this.contains(group, subject, snapshot)))
+  }
+
+  private contains(group: string, subject: SubjectRef, snapshot: Revision): boolean {
     const inside = this.descendants.at(group, snapshot)
     if (subject.relation !== '') return inside.has(subject.id)
     const direct = this.memberOf.at(memberKey(subject.type, subject.id), snapshot)
@@ -115,6 +129,10 @@ class NestedGroups {
   }
 }
 
+function relationKey(type: string, relation: string): string {
+  return `${type}#${relation}`
+}
+
 function memberKey(type: string, id: string): string {
   return `${type}:${id}`
 }
@@ -155,30 +173,26 @@ export class GroupIndex {
   private oldest: Revision
   private appliedThrough: Revision
 
-  constructor(groupLike: ReadonlySet<string>, tuples: readonly Tuple[], at: Revision, planted: Planted) {
-    for (const key of groupLike) this.relations.set(key, new NestedGroups(planted.bugs.has('index-delete-shortcut')))
+  constructor(groupLike: readonly RelationRef[], tuples: readonly Tuple[], at: Revision, planted: Planted) {
+    for (const { type, relation } of groupLike) {
+      this.relations.set(relationKey(type, relation), new NestedGroups(type, relation, planted.bugs.has('index-delete-shortcut')))
+    }
     this.oldest = at
     this.appliedThrough = at
-    for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => `${objectType}#${relation}`)) this.relations.get(key)?.build(held, at)
+    for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => relationKey(objectType, relation))) this.relations.get(key)?.build(held, at)
   }
 
   get applied(): Revision {
     return this.appliedThrough
   }
 
-  indexes(type: string, relation: string): boolean {
-    return this.relations.has(`${type}#${relation}`)
+  relation(type: string, relation: string): IndexedRelation | undefined {
+    return this.relations.get(relationKey(type, relation))
   }
 
   coverage(snapshot: Revision): IndexCoverage {
     if (snapshot < this.oldest) return 'pruned'
     return snapshot <= this.appliedThrough ? 'covered' : 'behind'
-  }
-
-  containing(type: string, relation: string, groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string> {
-    const nested = this.relations.get(`${type}#${relation}`)
-    if (!nested || (subject.relation !== '' && (subject.type !== type || subject.relation !== relation))) return new Set()
-    return new Set(groups.filter((group) => nested.contains(group, subject, snapshot)))
   }
 
   apply(changes: readonly Change[], through: Revision): void {
@@ -193,7 +207,7 @@ export class GroupIndex {
   }
 
   private change(op: Change['op'], { objectType, objectId, relation, subjectType, subjectId, subjectRelation }: Tuple, revision: Revision): void {
-    const nested = this.relations.get(`${objectType}#${relation}`)
+    const nested = this.relations.get(relationKey(objectType, relation))
     if (!nested) return
     if (subjectRelation === '') {
       if (op === 'create') nested.addMember(objectId, memberKey(subjectType, subjectId), revision)
