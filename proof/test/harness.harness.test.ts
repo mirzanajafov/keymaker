@@ -23,6 +23,8 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
   { bug: 'dedup-across-revisions', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500 },
   { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
+  { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
+  { bug: 'index-delete-shortcut', capSeconds: 20, deadlineMs: checkDeadlineMs },
 ]
 const settleMs = 1000
 

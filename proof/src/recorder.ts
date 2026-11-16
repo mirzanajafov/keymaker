@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { KeymakerError } from '@keymaker/service/errors'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
@@ -32,6 +33,7 @@ interface System {
   database: Database
   store: TupleStore
   snapshots: Snapshots
+  consumer: IndexConsumer
   checker: Checker
 }
 
@@ -79,8 +81,9 @@ export class Recorder {
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
-    const checker = new Checker(schema, new CheckReads(database), planted, undefined, deadlineMs)
-    return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
+    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs, pollMs: 100, revisionsPerRead: 100 })
+    const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
+    return new Recorder({ database, store, snapshots, consumer, checker }, clock, pauseLog, quantumMs)
   }
 
   async write(client: number, updates: Update[]): Promise<Revision | undefined> {
@@ -152,7 +155,12 @@ export class Recorder {
     }
   }
 
+  get indexApplied(): Revision {
+    return this.system.consumer.index.applied
+  }
+
   async close(): Promise<void> {
+    await this.system.consumer.stop()
     await this.system.database.close()
   }
 

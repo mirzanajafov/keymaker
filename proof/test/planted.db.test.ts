@@ -323,3 +323,68 @@ describe('cut-shared', () => {
     expect(violations.map(({ message }) => message)).toEqual(['client 2: group:bbb#member@user:una at 1 answered false, and the reference says true'])
   })
 })
+
+describe('stale-index', () => {
+  async function aCheckWhileTheIndexIsBehindARevoke(bugs: readonly PlantedBug[]) {
+    const behind = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    let holdNext = false
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, async (point) => {
+      if (!holdNext || point !== 'before-index-apply') return false
+      holdNext = false
+      behind.resolve(undefined)
+      await release.promise
+      return true
+    })
+    const granted = await recorder.write(0, [touch('document:roadmap#viewer@group:eng#member'), touch('group:eng#member@user:bob')])
+    if (granted) await until(() => Promise.resolve(recorder.indexApplied >= granted), 'the index to apply the grant')
+    holdNext = true
+    await recorder.write(1, [remove('group:eng#member@user:bob')])
+    await behind.promise
+    await recorder.check(2, bobViewsRoadmap, { mode: 'fully_consistent' })
+    release.resolve(undefined)
+    return verify(schema, recorder.history())
+  }
+
+  it('walks the groups while the index is behind the snapshot', async () => {
+    const { violations, coverage } = await aCheckWhileTheIndexIsBehindARevoke([])
+
+    expect(violations).toEqual([])
+    expect(coverage.walksPastIndex).toBeGreaterThan(0)
+  })
+
+  it('catches the index served for a snapshot it has not caught up to', async () => {
+    const { violations } = await aCheckWhileTheIndexIsBehindARevoke(['stale-index'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+describe('index-delete-shortcut', () => {
+  async function aSubgroupRemovedFromTheMiddle(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    await recorder.write(0, [
+      touch('document:roadmap#viewer@group:eng#member'),
+      touch('group:eng#member@group:backend#member'),
+      touch('group:backend#member@group:infra#member'),
+      touch('group:infra#member@user:bob'),
+    ])
+    const removed = await recorder.write(1, [remove('group:eng#member@group:backend#member')])
+    if (removed) await until(() => Promise.resolve(recorder.indexApplied >= removed), 'the index to apply the removal')
+    await recorder.check(2, bobViewsRoadmap, { mode: 'fully_consistent' })
+    return verify(schema, recorder.history())
+  }
+
+  it('recomputes the groups above a removed subgroup, so its subgroups go too', async () => {
+    const { violations, coverage } = await aSubgroupRemovedFromTheMiddle([])
+
+    expect(violations).toEqual([])
+    expect(coverage.indexAnswers).toBeGreaterThan(0)
+  })
+
+  it('catches a removal that takes out only the subgroup itself', async () => {
+    const { violations } = await aSubgroupRemovedFromTheMiddle(['index-delete-shortcut'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})

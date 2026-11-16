@@ -20,12 +20,13 @@ export class IndexConsumer {
   private constructor(
     private readonly store: TupleStore,
     readonly index: GroupIndex,
+    private readonly planted: Planted,
     private readonly options: ConsumerOptions,
   ) {}
 
   static async start(store: TupleStore, schema: Schema, planted: Planted, options: ConsumerOptions): Promise<IndexConsumer> {
     const { tuples, at } = await store.readGroupLike(schema.groupLike, options.fullReadTimeoutMs)
-    const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), options)
+    const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, options)
     consumer.unlisten = await store.onChanges(() => {
       consumer.wake()
     })
@@ -37,6 +38,7 @@ export class IndexConsumer {
     for (;;) {
       const { changes, through } = await this.store.readChanges(this.index.applied, this.options.revisionsPerRead)
       if (through === this.index.applied) return
+      if (this.planted.pause) await this.planted.pause('before-index-apply', String(through))
       this.index.apply(changes, through)
     }
   }

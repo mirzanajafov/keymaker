@@ -23,6 +23,7 @@ const quantumMs = 200
 const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
+  'before-index-apply': { chance: 0.3, upToMs: 100 },
 }
 
 function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
@@ -40,7 +41,7 @@ function randomConsistency(random: Random, recorder: Recorder): RecordedConsiste
 
 function questionAbout(random: Random, { objectType, objectId, subjectType, subjectId }: Tuple): CheckQuestion {
   const subject = subjectType === 'user' ? { type: 'user', id: subjectId, relation: '' } : randomSubject(random)
-  if (objectType === 'group') return { objectType: 'document', objectId: random.pick(documents), permission: 'view', subject }
+  if (objectType === 'group') return { objectType, objectId, permission: 'member', subject }
   return { objectType, objectId, permission: random.pick(['view', 'edit']), subject }
 }
 
