@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { type DynamicModule, Module } from '@nestjs/common'
+import { PLANTED, type Planted } from '../planted/planted.ts'
 import { compileSchema } from '../schema/compile.ts'
 import { shapeProblem } from '../schema/conformance.ts'
 import { SchemaError, where } from '../schema/schema-error.ts'
@@ -36,7 +37,7 @@ export class CheckModule {
       global: true,
       providers: [
         { provide: SCHEMA, useFactory: (store: TupleStore) => loadSchema(schemaFile, store), inject: [TupleStore] },
-        { provide: Snapshots, useFactory: (store: TupleStore) => Snapshots.load(store, quantumMs), inject: [TupleStore] },
+        { provide: Snapshots, useFactory: (store: TupleStore, planted: Planted) => Snapshots.load(store, quantumMs, planted), inject: [TupleStore, PLANTED] },
         { provide: Checker, useFactory: (schema: Schema, reads: CheckReads) => new Checker(schema, reads), inject: [SCHEMA, CheckReads] },
       ],
       exports: [SCHEMA, Snapshots, Checker],

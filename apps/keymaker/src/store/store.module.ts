@@ -16,7 +16,7 @@ export class StoreModule {
         { provide: TupleStore, useFactory: (database: Database, planted: Planted) => new TupleStore(database, planted), inject: [Database, PLANTED] },
         { provide: CheckReads, useFactory: (database: Database) => new CheckReads(database), inject: [Database] },
       ],
-      exports: [Database, TupleStore, CheckReads],
+      exports: [Database, PLANTED, TupleStore, CheckReads],
     }
   }
 }

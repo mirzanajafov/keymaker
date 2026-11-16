@@ -8,7 +8,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['apps/*/test/**/*.test.ts', 'proof/test/**/*.test.ts', 'tools/test/*.test.ts'],
-          exclude: [...configDefaults.exclude, '**/*.db.test.ts'],
+          exclude: [...configDefaults.exclude, '**/*.db.test.ts', '**/*.harness.test.ts'],
         },
       },
       {
@@ -17,6 +17,14 @@ export default defineConfig({
           name: 'db',
           include: ['apps/*/test/**/*.db.test.ts', 'proof/test/**/*.db.test.ts'],
           testTimeout: 30_000,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'harness',
+          include: ['proof/test/**/*.harness.test.ts'],
+          testTimeout: 900_000,
         },
       },
     ],

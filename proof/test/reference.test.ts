@@ -3,7 +3,8 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { describe, expect, it } from 'vitest'
-import { evaluate, type StoredTuple } from '../src/reference.ts'
+import { evaluate } from '../src/reference.ts'
+import { tuple } from './support/tuples.ts'
 
 const documents = readFileSync(documentsSchemaFile, 'utf8')
 const groupsAndDocuments = [
@@ -18,15 +19,6 @@ const groupsAndDocuments = [
   '  permission staff_view = viewer & staff',
   '}',
 ].join('\n')
-
-const tupleText = /^([^:#@]+):([^:#@]+)#([^:#@]+)@([^:#@]+):([^:#@]+)(?:#([^:#@]+))?$/
-
-function tuple(text: string): StoredTuple {
-  const match = tupleText.exec(text)
-  if (!match) throw new Error(`not a tuple: ${text}`)
-  const [, objectType = '', objectId = '', relation = '', subjectType = '', subjectId = '', subjectRelation = ''] = match
-  return { objectType, objectId, relation, subjectType, subjectId, subjectRelation }
-}
 
 function answers(source: string, tuples: readonly string[]): (question: string) => boolean {
   const model = evaluate(compileSchema(source), tuples.map(tuple))

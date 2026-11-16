@@ -1,4 +1,5 @@
 import { KeymakerError } from '../errors.ts'
+import { nothingPlanted, type Planted } from '../planted/planted.ts'
 import type { Epoch, TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 import type { Zookie } from './zookie.ts'
@@ -17,13 +18,14 @@ export class Snapshots {
     private readonly epochs: readonly Epoch[],
     readonly epoch: number,
     private readonly quantumMs: number,
+    private readonly planted: Planted,
   ) {}
 
-  static async load(store: RevisionSource, quantumMs: number): Promise<Snapshots> {
+  static async load(store: RevisionSource, quantumMs: number, planted: Planted = nothingPlanted): Promise<Snapshots> {
     const epochs = await store.epochs()
     const current = epochs.at(-1)
     if (!current) throw new Error('the epochs table has no row')
-    return new Snapshots(store, epochs, current.epoch, quantumMs)
+    return new Snapshots(store, epochs, current.epoch, quantumMs, planted)
   }
 
   async resolve(consistency: Consistency): Promise<Revision> {
@@ -34,6 +36,7 @@ export class Snapshots {
         return this.head()
       case 'at_least_as_fresh': {
         const [quantized, wanted] = await Promise.all([this.quantized(), this.committed(consistency.zookie)])
+        if (this.planted.bugs.has('quantize-ignores-zookie')) return quantized
         return quantized > wanted ? quantized : wanted
       }
       case 'at_exact_snapshot':
