@@ -1,20 +1,19 @@
-import type pg from 'pg'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { Database } from './database.ts'
+import type { Database, Queryable } from './database.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
 
-const columns = 'object_type, object_id, relation, subject_type, subject_id, subject_relation'
-const alive = 'deleted_rev = 9223372036854775807'
-const givenTuples = `unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS given (${columns})`
-const filterColumns: [keyof TupleFilter, string][] = [
+const tupleColumns = [
   ['objectType', 'object_type'],
   ['objectId', 'object_id'],
   ['relation', 'relation'],
   ['subjectType', 'subject_type'],
   ['subjectId', 'subject_id'],
   ['subjectRelation', 'subject_relation'],
-]
+] as const satisfies readonly (readonly [keyof Tuple, string])[]
+const columns = tupleColumns.map(([, column]) => column).join(', ')
+const alive = 'deleted_rev = 9223372036854775807'
+const givenTuples = `unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS given (${columns})`
 
 interface TupleRow {
   object_type: string
@@ -42,18 +41,11 @@ function toTuple(row: TupleRow): Tuple {
 }
 
 function values(tuple: Tuple): string[] {
-  return [tuple.objectType, tuple.objectId, tuple.relation, tuple.subjectType, tuple.subjectId, tuple.subjectRelation]
+  return tupleColumns.map(([field]) => tuple[field])
 }
 
 function asColumns(tuples: readonly Tuple[]): string[][] {
-  return [
-    tuples.map((tuple) => tuple.objectType),
-    tuples.map((tuple) => tuple.objectId),
-    tuples.map((tuple) => tuple.relation),
-    tuples.map((tuple) => tuple.subjectType),
-    tuples.map((tuple) => tuple.subjectId),
-    tuples.map((tuple) => tuple.subjectRelation),
-  ]
+  return tupleColumns.map(([field]) => tuples.map((tuple) => tuple[field]))
 }
 
 function bind(params: unknown[], value: unknown): string {
@@ -62,7 +54,7 @@ function bind(params: unknown[], value: unknown): string {
 }
 
 function filterClause(filter: TupleFilter, params: unknown[]): string {
-  return filterColumns
+  return tupleColumns
     .flatMap(([field, column]) => {
       const value = filter[field]
       return value === undefined ? [] : [`${column} = ${bind(params, value)}`]
@@ -76,6 +68,10 @@ function onlyRow<Row>(rows: Row[], what: string): Row {
   return row
 }
 
+function revisionIn(rows: { rev: string }[], what: string): Revision {
+  return BigInt(onlyRow(rows, what).rev)
+}
+
 function refuseRepeatedTuples(updates: readonly Update[]): void {
   const named = new Set<string>()
   for (const { tuple } of updates) {
@@ -85,9 +81,9 @@ function refuseRepeatedTuples(updates: readonly Update[]): void {
   }
 }
 
-async function checkPrecondition(client: pg.ClientBase, { op, filter }: Precondition): Promise<void> {
+async function checkPrecondition(transaction: Queryable, { op, filter }: Precondition): Promise<void> {
   const params: unknown[] = []
-  const { rows } = await client.query<{ found: boolean }>(
+  const rows = await transaction.query<{ found: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM tuples WHERE ${alive} AND ${filterClause(filter, params)}) AS found`,
     params,
   )
@@ -96,8 +92,8 @@ async function checkPrecondition(client: pg.ClientBase, { op, filter }: Precondi
   }
 }
 
-async function deleteTuples(client: pg.ClientBase, revision: Revision, tuples: readonly Tuple[]): Promise<void> {
-  await client.query(
+async function deleteTuples(transaction: Queryable, revision: Revision, tuples: readonly Tuple[]): Promise<void> {
+  await transaction.query(
     `UPDATE tuples t SET deleted_rev = $1 FROM ${givenTuples}
      WHERE (t.object_type, t.object_id, t.relation, t.subject_type, t.subject_id, t.subject_relation)
        = (given.object_type, given.object_id, given.relation, given.subject_type, given.subject_id, given.subject_relation)
@@ -106,8 +102,8 @@ async function deleteTuples(client: pg.ClientBase, revision: Revision, tuples: r
   )
 }
 
-async function addTuples(client: pg.ClientBase, revision: Revision, updates: readonly Update[]): Promise<void> {
-  const { rows } = await client.query<TupleRow>(
+async function addTuples(transaction: Queryable, revision: Revision, updates: readonly Update[]): Promise<void> {
+  const rows = await transaction.query<TupleRow>(
     `INSERT INTO tuples (${columns}, created_rev) SELECT ${columns}, $1::bigint FROM ${givenTuples}
      ON CONFLICT (${columns}) WHERE ${alive} DO NOTHING
      RETURNING ${columns}`,
@@ -128,26 +124,24 @@ export class TupleStore {
     this.sequenceRevision = planted.bugs.has('sequence-revision')
   }
 
-  async prepare(): Promise<void> {
-    if (this.sequenceRevision) await this.database.pool.query('CREATE SEQUENCE IF NOT EXISTS planted_revision_sequence')
-  }
-
   async head(): Promise<Revision> {
-    return this.readHead(this.database.pool)
+    return this.readHead(this.database)
   }
 
   async write(updates: readonly Update[], preconditions: readonly Precondition[] = []): Promise<Revision> {
     refuseRepeatedTuples(updates)
-    return this.database.transaction('BEGIN ISOLATION LEVEL READ COMMITTED', async (client) => {
-      const revision = await this.takeRevision(client)
+    return this.database.transaction('read committed', async (transaction) => {
+      const revision = await this.takeRevision(transaction)
       await this.planted.pause('write-after-revision')
-      for (const precondition of preconditions) await checkPrecondition(client, precondition)
+      for (const precondition of preconditions) await checkPrecondition(transaction, precondition)
       const deleted = updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple)
-      if (deleted.length > 0) await deleteTuples(client, revision, deleted)
+      if (deleted.length > 0) await deleteTuples(transaction, revision, deleted)
       const added = updates.filter(({ op }) => op !== 'delete')
-      if (added.length > 0) await addTuples(client, revision, added)
-      await client.query('INSERT INTO revisions (rev, written_at) SELECT $1::bigint, greatest(clock_timestamp(), max(written_at)) FROM revisions', [revision])
-      await client.query('NOTIFY tuples_changed')
+      if (added.length > 0) await addTuples(transaction, revision, added)
+      await transaction.query('INSERT INTO revisions (rev, written_at) SELECT $1::bigint, greatest(clock_timestamp(), max(written_at)) FROM revisions', [
+        revision,
+      ])
+      await transaction.query('NOTIFY tuples_changed')
       return revision
     })
   }
@@ -161,7 +155,7 @@ export class TupleStore {
           .map((value) => bind(params, value))
           .join(', ')})`,
       )
-    const { rows } = await this.database.pool.query<TupleRow>(
+    const rows = await this.database.query<TupleRow>(
       `SELECT ${columns} FROM tuples WHERE ${conditions.join(' AND ')} ORDER BY ${columns} LIMIT ${bind(params, limit)}`,
       params,
     )
@@ -169,11 +163,11 @@ export class TupleStore {
   }
 
   async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
-    return this.database.transaction('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY', async (client) => {
-      const head = await this.readHead(client)
+    return this.database.transaction('repeatable read, read only', async (transaction) => {
+      const head = await this.readHead(transaction)
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest
-      const { rows } = await client.query<TupleRow & { op: Change['op']; revision: string }>(
+      const rows = await transaction.query<TupleRow & { op: Change['op']; revision: string }>(
         `SELECT 'delete' AS op, deleted_rev AS revision, ${columns} FROM tuples
          WHERE deleted_rev > $1 AND deleted_rev <= $2 AND deleted_rev <> 9223372036854775807
          UNION ALL
@@ -185,15 +179,14 @@ export class TupleStore {
     })
   }
 
-  private async takeRevision(client: pg.ClientBase): Promise<Revision> {
-    const sql = this.sequenceRevision ? "SELECT nextval('planted_revision_sequence') AS rev" : 'UPDATE revision_head SET rev = rev + 1 RETURNING rev'
-    const { rows } = await client.query<{ rev: string }>(sql)
-    return BigInt(onlyRow(rows, 'taking a revision').rev)
+  private async takeRevision(transaction: Queryable): Promise<Revision> {
+    if (!this.sequenceRevision) return revisionIn(await transaction.query('UPDATE revision_head SET rev = rev + 1 RETURNING rev'), 'taking a revision')
+    await transaction.query('CREATE SEQUENCE IF NOT EXISTS planted_revision_sequence')
+    return revisionIn(await transaction.query("SELECT nextval('planted_revision_sequence') AS rev"), 'taking a revision from the planted sequence')
   }
 
-  private async readHead(queryable: pg.Pool | pg.ClientBase): Promise<Revision> {
+  private async readHead(queryable: Queryable): Promise<Revision> {
     const sql = this.sequenceRevision ? 'SELECT coalesce(max(rev), 0) AS rev FROM revisions' : 'SELECT rev FROM revision_head'
-    const { rows } = await queryable.query<{ rev: string }>(sql)
-    return BigInt(onlyRow(rows, 'reading head').rev)
+    return revisionIn(await queryable.query(sql), 'reading head')
   }
 }

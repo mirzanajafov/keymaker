@@ -1,8 +1,19 @@
 import { Logger } from '@nestjs/common'
 import pg from 'pg'
 
-export class Database {
-  readonly pool: pg.Pool
+const begin = {
+  'read committed': 'BEGIN ISOLATION LEVEL READ COMMITTED',
+  'repeatable read, read only': 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',
+} as const
+
+export type TransactionMode = keyof typeof begin
+
+export interface Queryable {
+  query<Row extends pg.QueryResultRow>(sql: string, params?: unknown[]): Promise<Row[]>
+}
+
+export class Database implements Queryable {
+  private readonly pool: pg.Pool
   private readonly logger = new Logger(Database.name)
 
   constructor(url: string) {
@@ -17,12 +28,18 @@ export class Database {
     this.pool.on('release', (_error, client) => client.removeListener('error', failedInUse))
   }
 
-  async transaction<T>(begin: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  async query<Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<Row[]> {
+    return (await this.pool.query<Row>(sql, params)).rows
+  }
+
+  async transaction<T>(mode: TransactionMode, work: (transaction: Queryable) => Promise<T>): Promise<T> {
     const client = await this.pool.connect()
     let broken = false
     try {
-      await client.query(begin)
-      const result = await work(client)
+      await client.query(begin[mode])
+      const result = await work({
+        query: async <Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []) => (await client.query<Row>(sql, params)).rows,
+      })
       await client.query('COMMIT')
       return result
     } catch (error) {

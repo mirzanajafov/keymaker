@@ -27,10 +27,8 @@ export async function aMigratedDatabase(): Promise<string> {
   return url
 }
 
-export async function aStore(url: string, planted: Planted = nothingPlanted): Promise<TupleStore> {
+export function aStore(url: string, planted: Planted = nothingPlanted): TupleStore {
   const database = new Database(url)
   onTestFinished(() => database.close())
-  const store = new TupleStore(database, planted)
-  await store.prepare()
-  return store
+  return new TupleStore(database, planted)
 }

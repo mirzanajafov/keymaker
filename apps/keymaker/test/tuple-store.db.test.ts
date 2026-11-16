@@ -18,7 +18,7 @@ async function waitingOnLock(url: string): Promise<boolean> {
 
 describe('writing tuples', () => {
   it('gives each write the next revision, and head follows', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
 
     expect(await store.head()).toBe(0n)
     expect(await store.write([create('document:roadmap#viewer@user:bob')])).toBe(1n)
@@ -27,7 +27,7 @@ describe('writing tuples', () => {
   })
 
   it('shows each snapshot as it was after creates and deletes', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob')])
     await store.write([remove('document:roadmap#viewer@user:bob'), create('document:roadmap#viewer@user:alice')])
 
@@ -37,7 +37,7 @@ describe('writing tuples', () => {
   })
 
   it('leaves an existing tuple alone on touch, and ignores a delete of a missing one', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob')])
 
     await store.write([touch('document:roadmap#viewer@user:bob'), remove('document:roadmap#viewer@user:carol')])
@@ -47,7 +47,7 @@ describe('writing tuples', () => {
   })
 
   it('refuses to create a tuple that exists, writes nothing and uses up no revision', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob')])
 
     await expect(store.write([create('document:roadmap#viewer@user:carol'), create('document:roadmap#viewer@user:bob')])).rejects.toMatchObject({
@@ -63,7 +63,7 @@ describe('writing tuples', () => {
     { ops: 'create and delete', updates: [create('document:roadmap#viewer@user:bob'), remove('document:roadmap#viewer@user:bob')] },
     { ops: 'two touches', updates: [touch('document:roadmap#viewer@group:eng#member'), touch('document:roadmap#viewer@group:eng#member')] },
   ])('refuses a write that names a tuple twice ($ops) and writes nothing', async ({ updates }) => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
 
     const refused = store.write(updates)
 
@@ -74,7 +74,7 @@ describe('writing tuples', () => {
   })
 
   it('writes only when every precondition holds, matching the filter on the fields it gives', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@group:eng#member')])
     const someUserViewsRoadmap = { ...roadmap, relation: 'viewer', subjectType: 'user' }
     const engViewsRoadmap = { ...roadmap, subjectType: 'group', subjectId: 'eng', subjectRelation: 'member' }
@@ -100,7 +100,7 @@ describe('writing tuples', () => {
 
 describe('reading tuples', () => {
   it('pages through one snapshot in tuple order, unchanged by later writes', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write(['ann', 'bob', 'cat', 'dan', 'eve'].map((user) => create(`document:roadmap#viewer@user:${user}`)))
     await store.write([remove('document:roadmap#viewer@user:cat'), create('document:roadmap#viewer@user:bea')])
 
@@ -116,7 +116,7 @@ describe('reading tuples', () => {
   })
 
   it('filters on any of the fields, with an empty subject relation meaning a plain subject', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([
       create('document:roadmap#viewer@user:bob'),
       create('document:roadmap#viewer@group:eng#member'),
@@ -137,7 +137,7 @@ describe('reading tuples', () => {
 
 describe('the change log', () => {
   it("lists each revision's deletes before its creates, in revision order, through head", async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob'), create('document:roadmap#viewer@user:alice')])
     await store.write([create('document:plans#viewer@user:bob'), remove('document:roadmap#viewer@user:bob')])
     await store.write([touch('document:roadmap#viewer@user:alice')])
@@ -154,7 +154,7 @@ describe('the change log', () => {
   })
 
   it('stops after whole revisions when asked for fewer revisions than head is ahead', async () => {
-    const store = await aStore(await aMigratedDatabase())
+    const store = aStore(await aMigratedDatabase())
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
 
     const { changes, through } = await store.readChanges(1n, 1)
@@ -166,7 +166,7 @@ describe('the change log', () => {
 
 describe('revisions under concurrent writers', () => {
   it('hands out revisions without gaps and in real-time order, and a snapshot that was read never changes', async () => {
-    const store = await aStore(await aMigratedDatabase(), jittered)
+    const store = aStore(await aMigratedDatabase(), jittered)
     const writes: { revision: Revision; started: number; acknowledged: number }[] = []
     const observed: { snapshot: Revision; tuples: string[] }[] = []
     const writersDone = new AbortController()
@@ -206,7 +206,7 @@ describe('revisions under concurrent writers', () => {
       url,
       "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_isolation = %L', current_database(), 'repeatable read'); END $$",
     )
-    const store = await aStore(url, jittered)
+    const store = aStore(url, jittered)
 
     const revisions = await Promise.all(
       Array.from({ length: 8 }, async (_, writer) => {
@@ -227,7 +227,7 @@ describe('sequence-revision', () => {
     const revisionTaken = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let holdNext = false
-    const store = await aStore(url, {
+    const store = aStore(url, {
       bugs,
       pause: async () => {
         if (!holdNext) return
