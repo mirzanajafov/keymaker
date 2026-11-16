@@ -87,19 +87,21 @@ async function step(recorder: Recorder, random: Random, client: number, recently
     const updates = randomUpdates(random)
     recentlySent.push(...updates.map(({ tuple }) => tuple))
     recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
+    const askAfter = random.chance(0.5)
+    const question = questionAbout(random, random.pick(updates).tuple)
     const written = await recorder.write(client, updates)
-    if (written !== undefined && random.chance(0.5)) await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(updates).tuple))
+    if (askAfter && written !== undefined) await atTheWindowAndTheHead(recorder, client, question)
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
     await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
   } else if (roll < 0.85) {
-    const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
+    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
-      if (recentlySent.length > 0 && random.chance(0.5)) {
+      if (random.chance(0.5) && recentlySent.length > 0) {
         await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent)))
       } else {
         await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
