@@ -72,8 +72,21 @@ export class Recorder {
     this.startedAt = clock.now()
   }
 
-  static async start(url: string, schema: Schema, { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [] }: SystemOptions): Promise<Recorder> {
+  static async start(url: string, schema: Schema, options: SystemOptions): Promise<Recorder> {
     const database = new Database(url, checkDeadlineMs)
+    try {
+      return await Recorder.startOn(database, schema, options)
+    } catch (error) {
+      await database.close()
+      throw error
+    }
+  }
+
+  private static async startOn(
+    database: Database,
+    schema: Schema,
+    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [] }: SystemOptions,
+  ): Promise<Recorder> {
     const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
     const after = preciseNow()
@@ -84,13 +97,17 @@ export class Recorder {
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
+    const worldWrite = 1
     const sentAt = clock.now()
-    const worldAt = world.length === 0 ? undefined : await store.write(world)
+    const worldAt = world.length === 0 ? undefined : await pauseLog.currentWrite.run(worldWrite, () => store.write(world))
     const ackAt = clock.now()
     const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs })
     const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
     const recorder = new Recorder({ database, store, snapshots, consumer, checker }, clock, pauseLog, quantumMs)
-    if (worldAt !== undefined) recorder.recordWrite({ id: (recorder.writes += 1), client: -1, sentAt, ackAt, updates: world, revision: worldAt })
+    if (worldAt !== undefined) {
+      recorder.writes = worldWrite
+      recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
+    }
     return recorder
   }
 
