@@ -1,9 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import type { Checker, TraceNode } from '../src/check/checker.ts'
+import { GroupIndex } from '../src/groups/group-index.ts'
+import { nothingPlanted } from '../src/planted/planted.ts'
+import { compileSchema } from '../src/schema/compile.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { aChecker, aCheckerWith, documentsSchema, flatten, question } from './support/checks.ts'
-import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
+import { aMigratedDatabase, aStore, create, remove, tuple } from './support/stores.ts'
 
 const company = [
   'group:eng#member@user:alice',
@@ -381,5 +384,58 @@ describe('exclusions over cycles', () => {
     for (const asked of order) answers.set(asked, (await checker.check(question(asked), head)).allowed)
 
     expect(Object.fromEntries(answers)).toEqual({ 'document:roadmap#view@user:bob': false, 'group:bbb#member@user:bob': true })
+  })
+})
+
+describe('the group index in a check', () => {
+  const groupLike = compileSchema(documentsSchema).groupLike
+
+  it('answers group membership from the index when it covers the snapshot, with the same answer as the walk and no walk below the group', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const walking = aChecker(url)
+    const { checker: indexed } = aCheckerWith(url, { groups: new GroupIndex(groupLike, company.map(tuple), head, nothingPlanted) })
+
+    const walked = await walking.check(question('document:roadmap#view@user:bob'), head)
+    const answered = await indexed.check(question('document:roadmap#view@user:bob'), head, { trace: true })
+
+    const groupNodes = flatten(answered.trace).filter(({ type }) => type === 'group')
+    expect(answered.allowed).toBe(walked.allowed)
+    expect(groupNodes.map(({ index }) => index)).toContain('covered')
+    expect(groupNodes.flatMap(({ children, direct }) => [...children, ...direct])).toEqual([])
+    expect(indexed.stats.indexAnswers).toBeGreaterThan(0)
+  })
+
+  it('walks the groups when the index is behind the snapshot, and the trace says so', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const before = await store.write([create('folder:plans#viewer@group:eng#member'), create('group:eng#member@group:eng-backend#member')])
+    const groups = new GroupIndex(groupLike, [tuple('group:eng#member@group:eng-backend#member')], before, nothingPlanted)
+    const head = await store.write([create('group:eng-backend#member@user:bob')])
+    const { checker } = aCheckerWith(url, { groups })
+
+    const { allowed, trace } = await checker.check(question('folder:plans#view@user:bob'), head, { trace: true })
+
+    expect(allowed).toBe(true)
+    expect(
+      flatten(trace)
+        .filter(({ type }) => type === 'group')
+        .map(({ index }) => index),
+    ).toContain('behind')
+    expect(checker.stats.walksPastIndex).toBeGreaterThan(0)
+  })
+
+  it('answers nesting deeper than the depth limit from the index, and fails closed with depth_exceeded while it has to walk it', async () => {
+    const url = await aMigratedDatabase()
+    const chain = [
+      ...Array.from({ length: 70 }, (_, level) => `group:c${String(level)}#member@group:c${String(level + 1)}#member`),
+      'group:c70#member@user:bob',
+    ]
+    const head = await aStore(url).write(chain.map(create))
+    const covering = aCheckerWith(url, { groups: new GroupIndex(groupLike, chain.map(tuple), head, nothingPlanted) }).checker
+    const behind = aCheckerWith(url, { groups: new GroupIndex(groupLike, [], 0n, nothingPlanted) }).checker
+
+    expect((await covering.check(question('group:c0#member@user:bob'), head)).allowed).toBe(true)
+    await expect(behind.check(question('group:c0#member@user:bob'), head)).rejects.toMatchObject({ code: 'depth_exceeded' })
   })
 })

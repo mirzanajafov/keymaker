@@ -41,7 +41,12 @@ export interface ObjectType {
   members: ReadonlyMap<string, Member>
 }
 
+export interface RelationRef {
+  type: string
+  relation: string
+}
+
 export interface Schema {
   types: ReadonlyMap<string, ObjectType>
-  groupLike: ReadonlySet<string>
+  groupLike: readonly RelationRef[]
 }

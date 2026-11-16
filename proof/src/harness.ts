@@ -6,7 +6,19 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
-import { allGroups, documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
+import {
+  aSubjectForTheLoops,
+  allFolders,
+  allGroups,
+  documents,
+  initialTuples,
+  randomFilter,
+  randomQuestion,
+  randomSubject,
+  randomUpdates,
+  shuffled,
+  users,
+} from './world.ts'
 
 export interface HarnessRun {
   url: string
@@ -23,7 +35,13 @@ const quantumMs = 200
 const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
+  'before-index-apply': { chance: 0.3, upToMs: 200 },
 }
+
+const sweeps = [
+  { objectType: 'group', objectIds: allGroups, permission: 'member' },
+  { objectType: 'folder', objectIds: allFolders, permission: 'view' },
+]
 
 function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
   const recent = recorder.acknowledged.slice(-20)
@@ -40,21 +58,27 @@ function randomConsistency(random: Random, recorder: Recorder): RecordedConsiste
 
 function questionAbout(random: Random, { objectType, objectId, subjectType, subjectId }: Tuple): CheckQuestion {
   const subject = subjectType === 'user' ? { type: 'user', id: subjectId, relation: '' } : randomSubject(random)
-  if (objectType === 'group') return { objectType: 'document', objectId: random.pick(documents), permission: 'view', subject }
+  if (objectType === 'group') return { objectType, objectId, permission: 'member', subject }
   return { objectType, objectId, permission: random.pick(['view', 'edit']), subject }
 }
 
-async function sweepGroups(recorder: Recorder, random: Random, client: number): Promise<void> {
-  const subject = randomSubject(random)
-  const [first, ...rest] = shuffled(random, allGroups)
+async function sweep(recorder: Recorder, random: Random, client: number, { objectType, objectIds, permission }: (typeof sweeps)[number]): Promise<void> {
+  const subject = aSubjectForTheLoops(random)
+  const [first, ...rest] = shuffled(random, objectIds)
   if (first === undefined) return
-  const answer = await recorder.check(client, { objectType: 'group', objectId: first, permission: 'member', subject }, { mode: 'minimize_latency' })
+  const answer = await recorder.check(
+    client,
+    { objectType, objectId: first, permission, subject },
+    { mode: random.pick(['minimize_latency', 'fully_consistent']) },
+  )
   if (!answer) return
   await Promise.all(
-    rest.map((group) =>
-      recorder.check(client, { objectType: 'group', objectId: group, permission: 'member', subject }, { mode: 'at_exact_snapshot', zookie: answer.snapshot }),
-    ),
+    rest.map((objectId) => recorder.check(client, { objectType, objectId, permission, subject }, { mode: 'at_exact_snapshot', zookie: answer.snapshot })),
   )
+}
+
+async function atTheWindowAndTheHead(recorder: Recorder, client: number, question: CheckQuestion): Promise<void> {
+  await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
 }
 
 async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
@@ -62,21 +86,23 @@ async function step(recorder: Recorder, random: Random, client: number, recently
   if (roll < 0.25) {
     const updates = randomUpdates(random)
     recentlySent.push(...updates.map(({ tuple }) => tuple))
-    recentlySent.splice(0, Math.max(0, recentlySent.length - 16))
-    await recorder.write(client, updates)
+    recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
+    const askAfter = random.chance(0.5)
+    const question = questionAbout(random, random.pick(updates).tuple)
+    const written = await recorder.write(client, updates)
+    if (askAfter && written !== undefined) await atTheWindowAndTheHead(recorder, client, question)
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
-    await sweepGroups(recorder, random, client)
+    await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
   } else if (roll < 0.85) {
-    const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
+    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
-      if (recentlySent.length > 0 && random.chance(0.5)) {
-        const question = questionAbout(random, random.pick(recentlySent))
-        await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
+      if (random.chance(0.5) && recentlySent.length > 0) {
+        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent)))
       } else {
         await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
       }
@@ -92,6 +118,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     bugs,
     quantumMs,
     deadlineMs,
+    world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {
       const { chance, upToMs } = pauses[point]
       if (!delays.chance(chance)) return false
@@ -100,11 +127,6 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     },
   })
   try {
-    const world = new Random(seed)
-    await recorder.write(
-      -1,
-      initialTuples(world).map((tuple) => ({ op: 'touch', tuple })),
-    )
     const deadline = Date.now() + durationMs
     const recentlySent: Tuple[] = []
     let stopped = false

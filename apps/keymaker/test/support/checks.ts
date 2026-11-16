@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { onTestFinished } from 'vitest'
 import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
+import { GroupIndex, type IndexedRelation } from '../../src/groups/group-index.ts'
 import { nothingPlanted } from '../../src/planted/planted.ts'
 import { compileSchema } from '../../src/schema/compile.ts'
 import { documentsSchemaFile } from '../../src/schema/documents.ts'
@@ -30,15 +31,28 @@ export class CountingReads extends CheckReads {
   }
 }
 
-export function aCheckerWith(url: string, { source = documentsSchema, deadlineMs = checkDeadlineMs } = {}): { checker: Checker; reads: CountingReads } {
+export function aCheckerWith(
+  url: string,
+  {
+    source = documentsSchema,
+    deadlineMs = checkDeadlineMs,
+    groups = new GroupIndex([], [], 0n, nothingPlanted),
+  }: { source?: string; deadlineMs?: number; groups?: GroupIndex } = {},
+): { checker: Checker; reads: CountingReads } {
   const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
   const reads = new CountingReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, deadlineMs), reads }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, deadlineMs), reads }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {
   return aCheckerWith(url, { source, deadlineMs }).checker
+}
+
+export function groupMembers(index: GroupIndex): IndexedRelation {
+  const indexed = index.relation('group', 'member')
+  if (!indexed) throw new Error('group#member is not indexed')
+  return indexed
 }
 
 export function subject(text: string): SubjectRef {

@@ -5,8 +5,9 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
 import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
-import type { Update } from '@keymaker/service/store/tuples'
+import type { Revision, Update } from '@keymaker/service/store/tuples'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import type { Version } from '../src/history.ts'
 import { type Delay, Recorder } from '../src/recorder.ts'
 import { verify } from '../src/verify.ts'
 
@@ -36,10 +37,26 @@ const aGroupCycle = [
   touch('team:ccc#member@user:una'),
 ]
 
-async function aRecorder(url: string, bugs: readonly PlantedBug[], delay: Delay = () => Promise.resolve(false)): Promise<Recorder> {
-  const recorder = await Recorder.start(url, schema, { bugs, quantumMs: anHour, delay })
+async function aRecorder(
+  url: string,
+  bugs: readonly PlantedBug[],
+  { delay = () => Promise.resolve(false), world = [] }: { delay?: Delay; world?: Update[] } = {},
+): Promise<Recorder> {
+  const recorder = await Recorder.start(url, schema, { bugs, quantumMs: anHour, delay, world })
   onTestFinished(() => recorder.close())
   return recorder
+}
+
+async function revisionOf(write: Promise<Revision | undefined>): Promise<Revision> {
+  const revision = await write
+  if (revision === undefined) throw new Error('a write the test depends on failed')
+  return revision
+}
+
+async function versionOf(content: Promise<Version | undefined>): Promise<Version> {
+  const version = await content
+  if (!version) throw new Error('a content write the test depends on was refused')
+  return version
 }
 
 function aHoldOnTheFirstMiss(detail: string) {
@@ -68,12 +85,14 @@ describe('sequence-revision', () => {
     const revisionTaken = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let holdNext = false
-    const recorder = await aRecorder(url, bugs, async (point) => {
-      if (!holdNext || point !== 'write-after-revision') return false
-      holdNext = false
-      revisionTaken.resolve(undefined)
-      await release.promise
-      return true
+    const recorder = await aRecorder(url, bugs, {
+      delay: async (point) => {
+        if (!holdNext || point !== 'write-after-revision') return false
+        holdNext = false
+        revisionTaken.resolve(undefined)
+        await release.promise
+        return true
+      },
     })
     await recorder.write(0, [touch('document:roadmap#viewer@user:bob'), touch('document:roadmap#owner@user:alice')])
 
@@ -88,8 +107,8 @@ describe('sequence-revision', () => {
     await recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' })
     release.resolve(undefined)
     await Promise.all([revoke, unrelated])
-    const version = await recorder.writeContent(4, 'roadmap', 'alice')
-    if (version) await recorder.check(5, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
+    const version = await versionOf(recorder.writeContent(4, 'roadmap', 'alice'))
+    await recorder.check(5, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
 
     return verify(schema, recorder.history())
   }
@@ -122,8 +141,8 @@ describe('quantize-ignores-zookie', () => {
       url,
       "UPDATE revisions SET written_at = CASE rev WHEN 1 THEN clock_timestamp() - interval '2 hours' ELSE clock_timestamp() + interval '2 hours' END",
     )
-    const version = await recorder.writeContent(2, 'roadmap', 'alice')
-    if (version) await recorder.check(3, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
+    const version = await versionOf(recorder.writeContent(2, 'roadmap', 'alice'))
+    await recorder.check(3, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
 
     return verify(schema, recorder.history())
   }
@@ -148,8 +167,8 @@ describe('quantize-ignores-zookie', () => {
 describe('cache-no-revision', () => {
   async function checkAgainAfterARevoke(bugs: readonly PlantedBug[]) {
     const recorder = await aRecorder(await aMigratedDatabase(), bugs)
-    const granted = await recorder.write(0, [touch('document:roadmap#viewer@user:bob')])
-    if (granted) await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
+    const granted = await revisionOf(recorder.write(0, [touch('document:roadmap#viewer@user:bob')]))
+    await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
     await recorder.write(2, [remove('document:roadmap#viewer@user:bob')])
     await recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' })
     return verify(schema, recorder.history())
@@ -172,13 +191,11 @@ describe('cache-no-revision', () => {
 describe('read-cache-no-revision', () => {
   async function anotherMemberAfterTheShareIsGone(bugs: readonly PlantedBug[]) {
     const recorder = await aRecorder(await aMigratedDatabase(), bugs)
-    const shared = await recorder.write(0, [
-      touch('document:roadmap#viewer@group:eng#member'),
-      touch('group:eng#member@user:ann'),
-      touch('group:eng#member@user:bob'),
-    ])
+    const shared = await revisionOf(
+      recorder.write(0, [touch('document:roadmap#viewer@group:eng#member'), touch('group:eng#member@user:ann'), touch('group:eng#member@user:bob')]),
+    )
     const ann = { ...bobViewsRoadmap, subject: { type: 'user', id: 'ann', relation: '' } }
-    if (shared) await recorder.check(1, ann, { mode: 'at_exact_snapshot', zookie: shared })
+    await recorder.check(1, ann, { mode: 'at_exact_snapshot', zookie: shared })
     await recorder.write(2, [remove('document:roadmap#viewer@group:eng#member')])
     await recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' })
     return verify(schema, recorder.history())
@@ -201,11 +218,9 @@ describe('cut-cached', () => {
   async function bothSidesOfACycle(bugs: readonly PlantedBug[]) {
     const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false) })
     onTestFinished(() => recorder.close())
-    const written = await recorder.write(0, aGroupCycle)
-    if (written) {
-      await recorder.check(1, { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
-      await recorder.check(2, { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
-    }
+    const written = await revisionOf(recorder.write(0, aGroupCycle))
+    await recorder.check(1, { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
+    await recorder.check(2, { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
     return verify(teams, recorder.history())
   }
 
@@ -226,20 +241,18 @@ describe('cut-cached', () => {
 describe('dedup-across-revisions', () => {
   async function aCheckAfterARevokeWhileOneFromBeforeIsInFlight(bugs: readonly PlantedBug[]) {
     const hold = aHoldOnTheFirstMiss('document#view:roadmap')
-    const recorder = await aRecorder(await aMigratedDatabase(), bugs, hold.delay)
-    const granted = await recorder.write(0, [touch('document:roadmap#viewer@user:bob')])
-    if (granted) {
-      const before = recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
-      await hold.reached
-      await recorder.write(2, [remove('document:roadmap#viewer@user:bob')])
-      let afterDone = false
-      const after = recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' }).finally(() => {
-        afterDone = true
-      })
-      await until(() => Promise.resolve(afterDone || recorder.history().cache.joinedAnswers > 0), 'the later check to finish or join')
-      hold.release()
-      await Promise.all([before, after])
-    }
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { delay: hold.delay })
+    const granted = await revisionOf(recorder.write(0, [touch('document:roadmap#viewer@user:bob')]))
+    const before = recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
+    await hold.reached
+    await recorder.write(2, [remove('document:roadmap#viewer@user:bob')])
+    let afterDone = false
+    const after = recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' }).finally(() => {
+      afterDone = true
+    })
+    await until(() => Promise.resolve(afterDone || recorder.history().cache.joinedAnswers > 0), 'the later check to finish or join')
+    hold.release()
+    await Promise.all([before, after])
     return verify(schema, recorder.history())
   }
 
@@ -261,13 +274,15 @@ describe('dedup-any-check', () => {
   async function aDocumentInTwoFoldersThatAreEachOthersParent(bugs: readonly PlantedBug[]) {
     const recorder = await Recorder.start(await aMigratedDatabase(), schema, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false), deadlineMs: 500 })
     onTestFinished(() => recorder.close())
-    const written = await recorder.write(0, [
-      touch('document:roadmap#folder@folder:xxx'),
-      touch('document:roadmap#folder@folder:yyy'),
-      touch('folder:xxx#parent@folder:yyy'),
-      touch('folder:yyy#parent@folder:xxx'),
-    ])
-    if (written) await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: written })
+    const written = await revisionOf(
+      recorder.write(0, [
+        touch('document:roadmap#folder@folder:xxx'),
+        touch('document:roadmap#folder@folder:yyy'),
+        touch('folder:xxx#parent@folder:yyy'),
+        touch('folder:yyy#parent@folder:xxx'),
+      ]),
+    )
+    await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: written })
     return verify(schema, recorder.history())
   }
 
@@ -290,23 +305,21 @@ describe('cut-shared', () => {
     const hold = aHoldOnTheFirstMiss('group#member:bbb')
     const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: hold.delay })
     onTestFinished(() => recorder.close())
-    const written = await recorder.write(0, aGroupCycle)
-    if (written) {
-      const outer = recorder.check(
-        1,
-        { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una },
-        { mode: 'at_exact_snapshot', zookie: written },
-      )
-      await hold.reached
-      const inner = recorder.check(
-        2,
-        { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una },
-        { mode: 'at_exact_snapshot', zookie: written },
-      )
-      await until(() => Promise.resolve(recorder.history().cache.joinedAnswers > 0), 'the second check to join the first')
-      hold.release()
-      await Promise.all([outer, inner])
-    }
+    const written = await revisionOf(recorder.write(0, aGroupCycle))
+    const outer = recorder.check(
+      1,
+      { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una },
+      { mode: 'at_exact_snapshot', zookie: written },
+    )
+    await hold.reached
+    const inner = recorder.check(
+      2,
+      { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una },
+      { mode: 'at_exact_snapshot', zookie: written },
+    )
+    await until(() => Promise.resolve(recorder.history().cache.joinedAnswers > 0), 'the second check to join the first')
+    hold.release()
+    await Promise.all([outer, inner])
     return verify(teams, recorder.history())
   }
 
@@ -321,5 +334,72 @@ describe('cut-shared', () => {
     const { violations } = await aJoinerOfADenialMadeUnderACut(['cut-shared'])
 
     expect(violations.map(({ message }) => message)).toEqual(['client 2: group:bbb#member@user:una at 1 answered false, and the reference says true'])
+  })
+})
+
+describe('stale-index', () => {
+  async function aCheckWhileTheIndexIsBehindARevoke(bugs: readonly PlantedBug[]) {
+    const behind = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    let holdNext = false
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, {
+      world: [touch('document:roadmap#viewer@group:eng#member'), touch('group:eng#member@user:bob')],
+      delay: async (point) => {
+        if (!holdNext || point !== 'before-index-apply') return false
+        holdNext = false
+        behind.resolve(undefined)
+        await release.promise
+        return true
+      },
+    })
+    holdNext = true
+    await recorder.write(1, [remove('group:eng#member@user:bob')])
+    await behind.promise
+    await recorder.check(2, bobViewsRoadmap, { mode: 'fully_consistent' })
+    release.resolve(undefined)
+    return verify(schema, recorder.history())
+  }
+
+  it('walks the groups while the index is behind the snapshot', async () => {
+    const { violations, coverage } = await aCheckWhileTheIndexIsBehindARevoke([])
+
+    expect(violations).toEqual([])
+    expect(coverage.walksPastIndex).toBeGreaterThan(0)
+  })
+
+  it('catches the index served for a snapshot it has not caught up to', async () => {
+    const { violations } = await aCheckWhileTheIndexIsBehindARevoke(['stale-index'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+describe('index-delete-shortcut', () => {
+  async function aSubgroupRemovedFromTheMiddle(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, {
+      world: [
+        touch('document:roadmap#viewer@group:eng#member'),
+        touch('group:eng#member@group:backend#member'),
+        touch('group:backend#member@group:infra#member'),
+        touch('group:infra#member@user:bob'),
+      ],
+    })
+    const removed = await revisionOf(recorder.write(1, [remove('group:eng#member@group:backend#member')]))
+    await until(() => Promise.resolve(recorder.indexApplied >= removed), 'the index to apply the removal')
+    await recorder.check(2, bobViewsRoadmap, { mode: 'fully_consistent' })
+    return verify(schema, recorder.history())
+  }
+
+  it('recomputes the groups above a removed subgroup, so its subgroups go too', async () => {
+    const { violations, coverage } = await aSubgroupRemovedFromTheMiddle([])
+
+    expect(violations).toEqual([])
+    expect(coverage.indexAnswers).toBeGreaterThan(0)
+  })
+
+  it('catches a removal that takes out only the subgroup itself', async () => {
+    const { violations } = await aSubgroupRemovedFromTheMiddle(['index-delete-shortcut'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
   })
 })

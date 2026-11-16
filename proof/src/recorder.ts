@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { KeymakerError } from '@keymaker/service/errors'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
@@ -9,6 +10,8 @@ import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
 import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
 import type { Entry, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
+
+type WriteEntry = Extract<Entry, { kind: 'write' }>
 
 export type Delay = (point: DelayPoint, detail: string) => Promise<boolean>
 
@@ -21,6 +24,7 @@ export interface SystemOptions {
   quantumMs: number
   delay: Delay
   deadlineMs?: number
+  world?: Update[]
 }
 
 interface Clock {
@@ -32,6 +36,7 @@ interface System {
   database: Database
   store: TupleStore
   snapshots: Snapshots
+  consumer: IndexConsumer
   checker: Checker
 }
 
@@ -67,8 +72,21 @@ export class Recorder {
     this.startedAt = clock.now()
   }
 
-  static async start(url: string, schema: Schema, { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs }: SystemOptions): Promise<Recorder> {
+  static async start(url: string, schema: Schema, options: SystemOptions): Promise<Recorder> {
     const database = new Database(url, checkDeadlineMs)
+    try {
+      return await Recorder.startOn(database, schema, options)
+    } catch (error) {
+      await database.close()
+      throw error
+    }
+  }
+
+  private static async startOn(
+    database: Database,
+    schema: Schema,
+    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [] }: SystemOptions,
+  ): Promise<Recorder> {
     const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
     const after = preciseNow()
@@ -79,8 +97,18 @@ export class Recorder {
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
-    const checker = new Checker(schema, new CheckReads(database), planted, deadlineMs)
-    return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
+    const worldWrite = 1
+    const sentAt = clock.now()
+    const worldAt = world.length === 0 ? undefined : await pauseLog.currentWrite.run(worldWrite, () => store.write(world))
+    const ackAt = clock.now()
+    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs })
+    const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
+    const recorder = new Recorder({ database, store, snapshots, consumer, checker }, clock, pauseLog, quantumMs)
+    if (worldAt !== undefined) {
+      recorder.writes = worldWrite
+      recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
+    }
+    return recorder
   }
 
   async write(client: number, updates: Update[]): Promise<Revision | undefined> {
@@ -88,10 +116,7 @@ export class Recorder {
     const sentAt = this.clock.now()
     try {
       const revision = await this.pauseLog.currentWrite.run(id, () => this.system.store.write(updates))
-      this.system.snapshots.noteCommitted(revision)
-      this.entries.push({ kind: 'write', id, client, sentAt, ackAt: this.clock.now(), updates, revision })
-      this.acknowledged.push(revision)
-      return revision
+      return this.recordWrite({ id, client, sentAt, ackAt: this.clock.now(), updates, revision })
     } catch (error) {
       this.failed(client, 'write', sentAt, error)
       return undefined
@@ -152,8 +177,20 @@ export class Recorder {
     }
   }
 
+  get indexApplied(): Revision {
+    return this.system.consumer.index.applied
+  }
+
   async close(): Promise<void> {
+    await this.system.consumer.stop()
     await this.system.database.close()
+  }
+
+  private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {
+    this.system.snapshots.noteCommitted(write.revision)
+    this.entries.push({ kind: 'write', ...write })
+    this.acknowledged.push(write.revision)
+    return write.revision
   }
 
   private forService(consistency: RecordedConsistency): Consistency {

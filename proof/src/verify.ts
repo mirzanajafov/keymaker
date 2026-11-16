@@ -22,6 +22,8 @@ export interface Coverage {
   joinsRefused: number
   inexactJoinsRedone: number
   joinedReads: number
+  indexAnswers: number
+  walksPastIndex: number
 }
 
 export interface Violation {
@@ -113,6 +115,8 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     joinsRefused: cache.joinsRefused,
     inexactJoinsRedone: cache.inexactJoinsRedone,
     joinedReads: cache.joinedReads,
+    indexAnswers: cache.indexAnswers,
+    walksPastIndex: cache.walksPastIndex,
   }
   const flag = (at: number, message: string) => violations.push({ at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`

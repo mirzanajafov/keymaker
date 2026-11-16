@@ -7,7 +7,13 @@ describe('the configuration', () => {
   it('listens on 3160 with the documents schema and a one-second quantum unless told otherwise', () => {
     const config = loadConfig(env)
 
-    expect(config).toMatchObject({ port: 3160, databaseUrl: env.DATABASE_URL, serviceToken: env.SERVICE_TOKEN, quantumMs: 1000 })
+    expect(config).toMatchObject({
+      port: 3160,
+      databaseUrl: env.DATABASE_URL,
+      serviceToken: env.SERVICE_TOKEN,
+      quantumMs: 1000,
+      indexFullReadTimeoutMs: 60_000,
+    })
     expect(config.schemaFile.replaceAll('\\', '/')).toMatch(/\/schemas\/documents\.zed$/)
     expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed' })).toMatchObject({
       port: 8080,

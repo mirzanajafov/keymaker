@@ -1,7 +1,9 @@
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { TupleShape } from '../schema/conformance.ts'
-import type { Database, Queryable } from './database.ts'
+import type { RelationRef } from '../schema/schema.ts'
+import { type Database, noStatementTimeout, type Queryable } from './database.ts'
+import type { Listener } from './listener.ts'
 import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
 
@@ -172,6 +174,7 @@ export class TupleStore {
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
+      if (after === head) return { changes: [], through: head }
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest
       const rows = await transaction.query<TupleRow & { op: Change['op']; revision: string }>(
@@ -186,14 +189,41 @@ export class TupleStore {
     })
   }
 
+  async readGroupLike(relations: readonly RelationRef[], timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
+    return this.database.transaction(
+      'repeatable read, read only',
+      async (transaction) => {
+        const at = await this.readHead(transaction)
+        const rows = await transaction.query<TupleRow>(
+          `SELECT ${columns} FROM tuples WHERE ${visibleAt('$1')} AND (object_type, relation) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+          [at, relations.map(({ type }) => type), relations.map(({ relation }) => relation)],
+        )
+        return { tuples: rows.map(toTuple), at }
+      },
+      timeoutMs,
+    )
+  }
+
+  async onChanges(notify: () => void): Promise<Listener> {
+    return this.database.listen('tuples_changed', notify)
+  }
+
   async storedShapes(): Promise<TupleShape[]> {
-    return this.database.transaction('repeatable read, read only', async (transaction) => {
-      await transaction.query('SET LOCAL statement_timeout = 0')
-      const rows = await transaction.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
-        'SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples ORDER BY 1, 2, 3, 4',
-      )
-      return rows.map((row) => ({ objectType: row.object_type, relation: row.relation, subjectType: row.subject_type, subjectRelation: row.subject_relation }))
-    })
+    return this.database.transaction(
+      'repeatable read, read only',
+      async (transaction) => {
+        const rows = await transaction.query<{ object_type: string; relation: string; subject_type: string; subject_relation: string }>(
+          'SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples ORDER BY 1, 2, 3, 4',
+        )
+        return rows.map((row) => ({
+          objectType: row.object_type,
+          relation: row.relation,
+          subjectType: row.subject_type,
+          subjectRelation: row.subject_relation,
+        }))
+      },
+      noStatementTimeout,
+    )
   }
 
   async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; now: Date; revision: Revision }> {
