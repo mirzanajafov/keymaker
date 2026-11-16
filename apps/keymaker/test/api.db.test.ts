@@ -8,6 +8,7 @@ import { documentsSchemaFile } from '../src/schema/documents.ts'
 import { anApp, call, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
+import { until } from './support/until.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
@@ -187,6 +188,22 @@ describe('the HTTP API', () => {
 
     expect(first.body).toMatchObject({ tuples: ['document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'], readAt: written.writtenAt })
     expect(second.body).toEqual({ tuples: ['document:roadmap#viewer@user:cat'], readAt: written.writtenAt, cursor: null })
+  })
+
+  it('answers 410 for a page whose snapshot garbage collection has passed', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url, { gcWindowMs: 0, gcSweepMs: 50 })
+    const { body: written } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'))
+    const filter = { objectType: 'document', objectId: 'roadmap' }
+    const first = await call(app, '/v1/read', { filter, consistency: fresh(written.writtenAt), limit: 1 })
+
+    await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:cat'))
+    await until(async () => (await queryRows<{ rev: string }>(url, 'SELECT rev FROM gc_horizon'))[0]?.rev === '2', 'the horizon to pass the first page')
+
+    expect(await call(app, '/v1/read', { filter, cursor: first.body.cursor, limit: 1 })).toEqual({
+      status: 410,
+      body: { code: 'revision_expired', message: 'revision 1 is below the GC horizon 2' },
+    })
   })
 
   it.each([

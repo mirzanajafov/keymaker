@@ -14,6 +14,8 @@ export async function anApp(url: string, overrides: Partial<Config> = {}): Promi
     schemaFile: documentsSchemaFile,
     quantumMs: 3_600_000,
     indexFullReadTimeoutMs: 10_000,
+    gcWindowMs: 3_600_000,
+    gcSweepMs: 60_000,
     ...overrides,
   })
   onTestFinished(() => app.close())
