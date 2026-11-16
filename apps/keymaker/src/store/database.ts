@@ -75,7 +75,7 @@ export class Database implements Queryable {
     try {
       return (await queryable.query<Row>(sql, params)).rows
     } catch (error) {
-      if (error instanceof pg.DatabaseError && error.code === queryCanceled) {
+      if (error instanceof pg.DatabaseError && error.code === queryCanceled && statementTimeoutMs !== noStatementTimeout) {
         throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(statementTimeoutMs)} ms statement timeout`)
       }
       throw error
