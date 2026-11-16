@@ -186,6 +186,30 @@ export class TupleStore {
     })
   }
 
+  async readGroupLike(relations: ReadonlySet<string>, timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
+    const pairs = [...relations].map((key) => key.split('#'))
+    return this.database
+      .transaction('repeatable read, read only', async (transaction) => {
+        await transaction.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)])
+        const at = await this.readHead(transaction)
+        const rows = await transaction.query<TupleRow>(
+          `SELECT ${columns} FROM tuples WHERE ${visibleAt('$1')} AND (object_type, relation) IN (SELECT * FROM unnest($2::text[], $3::text[]))`,
+          [at, pairs.map(([type]) => type), pairs.map(([, relation]) => relation)],
+        )
+        return { tuples: rows.map(toTuple), at }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof KeymakerError && error.code === 'deadline_exceeded') {
+          throw new Error(`the group index's full read ran past its ${String(timeoutMs)} ms timeout`, { cause: error })
+        }
+        throw error
+      })
+  }
+
+  async onChanges(notify: () => void): Promise<() => Promise<void>> {
+    return this.database.listen('tuples_changed', notify)
+  }
+
   async storedShapes(): Promise<TupleShape[]> {
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       await transaction.query('SET LOCAL statement_timeout = 0')

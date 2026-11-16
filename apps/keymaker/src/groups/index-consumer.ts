@@ -1,0 +1,73 @@
+import { Logger } from '@nestjs/common'
+import type { Planted } from '../planted/planted.ts'
+import type { Schema } from '../schema/schema.ts'
+import type { TupleStore } from '../store/tuple-store.ts'
+import { GroupIndex } from './group-index.ts'
+
+export interface ConsumerOptions {
+  fullReadTimeoutMs: number
+  pollMs: number
+  revisionsPerRead: number
+}
+
+export class IndexConsumer {
+  private readonly logger = new Logger(IndexConsumer.name)
+  private stopped = false
+  private wake: () => void = () => undefined
+  private running: Promise<void> = Promise.resolve()
+  private unlisten: () => Promise<void> = () => Promise.resolve()
+
+  private constructor(
+    private readonly store: TupleStore,
+    readonly index: GroupIndex,
+    private readonly options: ConsumerOptions,
+  ) {}
+
+  static async start(store: TupleStore, schema: Schema, planted: Planted, options: ConsumerOptions): Promise<IndexConsumer> {
+    const { tuples, at } = await store.readGroupLike(schema.groupLike, options.fullReadTimeoutMs)
+    const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), options)
+    consumer.unlisten = await store.onChanges(() => {
+      consumer.wake()
+    })
+    consumer.running = consumer.follow()
+    return consumer
+  }
+
+  async catchUp(): Promise<void> {
+    for (;;) {
+      const { changes, through } = await this.store.readChanges(this.index.applied, this.options.revisionsPerRead)
+      if (through === this.index.applied) return
+      this.index.apply(changes, through)
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true
+    this.wake()
+    await this.running
+    await this.unlisten()
+  }
+
+  private async follow(): Promise<void> {
+    while (!this.stopped) {
+      try {
+        await this.catchUp()
+      } catch (error) {
+        this.logger.error(`the group index could not read the change log: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      await this.nap()
+    }
+  }
+
+  private async nap(): Promise<void> {
+    if (this.stopped) return
+    const woken = Promise.withResolvers<undefined>()
+    const wake = () => {
+      woken.resolve(undefined)
+    }
+    this.wake = wake
+    const timer = setTimeout(wake, this.options.pollMs)
+    await woken.promise
+    clearTimeout(timer)
+  }
+}

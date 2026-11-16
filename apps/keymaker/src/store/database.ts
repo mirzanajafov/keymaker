@@ -59,6 +59,17 @@ export class Database implements Queryable {
     }
   }
 
+  async listen(channel: string, onNotify: () => void): Promise<() => Promise<void>> {
+    const client = await this.pool.connect()
+    client.on('notification', onNotify)
+    await client.query(`LISTEN ${pg.escapeIdentifier(channel)}`)
+    return async () => {
+      client.removeListener('notification', onNotify)
+      await client.query(`UNLISTEN ${pg.escapeIdentifier(channel)}`)
+      client.release()
+    }
+  }
+
   private async run<Row extends pg.QueryResultRow>(queryable: pg.Pool | pg.PoolClient, sql: string, params: unknown[]): Promise<Row[]> {
     try {
       return (await queryable.query<Row>(sql, params)).rows
