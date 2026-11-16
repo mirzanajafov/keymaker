@@ -55,10 +55,12 @@ async function aConsumer(store: TupleStore, pollMs: number): Promise<IndexConsum
 }
 
 describe('the index consumer', () => {
-  it('builds the index from a full read at startup, leaving relations that are not group-like out', async () => {
+  it('builds the index from a full read at startup, through a cycle, leaving relations that are not group-like out', async () => {
     const store = aStore(await aMigratedDatabase())
     const head = await store.write([
       create('group:eng#member@group:backend#member'),
+      create('group:backend#member@group:eng#member'),
+      create('group:sales#member@group:eng#member'),
       create('group:backend#member@user:una'),
       create('document:roadmap#viewer@user:una'),
     ])
@@ -66,7 +68,7 @@ describe('the index consumer', () => {
     const { index } = await aConsumer(store, 60_000)
 
     expect(index.applied).toBe(head)
-    expect([...index.containing('group', 'member', ['eng', 'backend', 'sales'], una, head)]).toEqual(['eng', 'backend'])
+    expect([...index.containing('group', 'member', ['eng', 'backend', 'sales', 'other'], una, head)]).toEqual(['eng', 'backend', 'sales'])
     expect(index.indexes('document', 'viewer')).toBe(false)
   })
 

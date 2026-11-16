@@ -100,6 +100,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     bugs,
     quantumMs,
     deadlineMs,
+    world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {
       const { chance, upToMs } = pauses[point]
       if (!delays.chance(chance)) return false
@@ -108,11 +109,6 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     },
   })
   try {
-    const world = new Random(seed)
-    await recorder.write(
-      -1,
-      initialTuples(world).map((tuple) => ({ op: 'touch', tuple })),
-    )
     const deadline = Date.now() + durationMs
     const recentlySent: Tuple[] = []
     let stopped = false
