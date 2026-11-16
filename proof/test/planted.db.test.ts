@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { PlantedBug } from '@keymaker/service/planted/planted'
+import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
@@ -401,5 +401,89 @@ describe('index-delete-shortcut', () => {
     const { violations } = await aSubgroupRemovedFromTheMiddle(['index-delete-shortcut'])
 
     expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+function aHoldAt(point: DelayPoint) {
+  let armed = false
+  const reached = Promise.withResolvers<undefined>()
+  const released = Promise.withResolvers<undefined>()
+  const delay: Delay = async (at) => {
+    if (!armed || at !== point) return false
+    armed = false
+    reached.resolve(undefined)
+    await released.promise
+    return true
+  }
+  return {
+    delay,
+    reached: reached.promise,
+    arm: () => {
+      armed = true
+    },
+    release: () => {
+      released.resolve(undefined)
+    },
+  }
+}
+
+describe('gc-early', () => {
+  async function aCheckHeldWhileItsRevokeIsSwept(bugs: readonly PlantedBug[]) {
+    const hold = aHoldAt('between-snapshot-and-evaluation')
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { world: [touch('document:roadmap#viewer@user:bob')], delay: hold.delay })
+    hold.arm()
+    const check = recorder.check(1, bobViewsRoadmap, { mode: 'fully_consistent' })
+    await hold.reached
+    const revoked = await revisionOf(recorder.write(2, [remove('document:roadmap#viewer@user:bob')]))
+    await until(() => Promise.resolve(recorder.indexApplied >= revoked), 'the index to apply the revoke')
+    await recorder.sweep()
+    hold.release()
+    await check
+    return verify(schema, recorder.history())
+  }
+
+  it('never sweeps past a snapshot a check still holds', async () => {
+    const { violations, coverage } = await aCheckHeldWhileItsRevokeIsSwept([])
+
+    expect(violations).toEqual([])
+    expect(coverage.sweepsHeldByInFlight).toBe(1)
+  })
+
+  it('catches a sweep that collects a revoke the held check still had to look past', async () => {
+    const { violations } = await aCheckHeldWhileItsRevokeIsSwept(['gc-early'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 1: document:roadmap#view@user:bob at 1 answered false, and the reference says true'])
+  })
+})
+
+describe('gc-past-index', () => {
+  async function aRevokeSweptBeforeTheIndexReadsIt(bugs: readonly PlantedBug[]) {
+    const hold = aHoldAt('before-index-apply')
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, {
+      world: [touch('document:roadmap#viewer@group:eng#member'), touch('group:eng#member@user:bob')],
+      delay: hold.delay,
+    })
+    hold.arm()
+    await recorder.write(1, [touch('document:plans#viewer@user:ann')])
+    await hold.reached
+    const revoked = await revisionOf(recorder.write(1, [remove('group:eng#member@user:bob')]))
+    await recorder.sweep()
+    hold.release()
+    await until(() => Promise.resolve(recorder.indexApplied >= revoked), 'the index to apply the revoke')
+    await recorder.check(2, bobViewsRoadmap, { mode: 'fully_consistent' })
+    return verify(schema, recorder.history())
+  }
+
+  it('never sweeps past the revision the index has applied', async () => {
+    const { violations, coverage } = await aRevokeSweptBeforeTheIndexReadsIt([])
+
+    expect(violations).toEqual([])
+    expect(coverage.sweepsHeldByIndex).toBe(1)
+  })
+
+  it('catches a revoke swept before the index read it, which the index then keeps for good', async () => {
+    const { violations } = await aRevokeSweptBeforeTheIndexReadsIt(['gc-past-index'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 3 answered true, and the reference says false'])
   })
 })

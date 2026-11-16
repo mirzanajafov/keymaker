@@ -24,6 +24,12 @@ export interface Coverage {
   joinedReads: number
   indexAnswers: number
   walksPastIndex: number
+  walksBelowIndex: number
+  horizonRaises: number
+  rowsCollected: number
+  sweepsHeldByInFlight: number
+  sweepsHeldByIndex: number
+  expiredRefused: number
 }
 
 export interface Violation {
@@ -94,7 +100,7 @@ class HighestBefore {
   }
 }
 
-export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache }: History): Verdict {
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache, gc }: History): Verdict {
   const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
   const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
@@ -117,12 +123,20 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     joinedReads: cache.joinedReads,
     indexAnswers: cache.indexAnswers,
     walksPastIndex: cache.walksPastIndex,
+    walksBelowIndex: cache.walksBelowIndex,
+    horizonRaises: gc.horizonRaises,
+    rowsCollected: gc.rowsCollected,
+    sweepsHeldByInFlight: gc.heldByInFlight,
+    sweepsHeldByIndex: gc.heldByIndex,
+    expiredRefused: 0,
   }
   const flag = (at: number, message: string) => violations.push({ at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
   for (const entry of entries) {
-    if (entry.kind === 'failure') flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
+    if (entry.kind !== 'failure') continue
+    if (entry.code === 'revision_expired' && entry.expired && entry.expired.asked < entry.expired.horizon) coverage.expiredRefused += 1
+    else flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
   }
 
   for (const check of checks) {

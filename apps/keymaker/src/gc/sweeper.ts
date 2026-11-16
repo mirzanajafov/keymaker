@@ -17,7 +17,7 @@ export interface SweepStats {
 
 export interface SweeperOptions {
   windowMs: number
-  everyMs?: number
+  everyMs?: number | undefined
 }
 
 function lowest(first: Revision, ...rest: (Revision | undefined)[]): Revision {

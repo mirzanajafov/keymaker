@@ -35,7 +35,9 @@ describe('a recorded history', () => {
         joinedReads: 2,
         indexAnswers: 0,
         walksPastIndex: 0,
+        walksBelowIndex: 0,
       },
+      gc: { sweeps: 2, horizonRaises: 1, rowsCollected: 3, heldByInFlight: 1, heldByIndex: 0 },
     }
 
     expect(deserialize(serialize(history))).toEqual(history)

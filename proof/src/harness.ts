@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
-import type { Tuple } from '@keymaker/service/store/tuples'
+import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
@@ -34,10 +34,10 @@ const clients = 8
 const quantumMs = 200
 const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
-  'between-snapshot-and-evaluation': { chance: 0.1, upToMs: 50 },
+  'between-snapshot-and-evaluation': { chance: 0.3, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
-  'before-index-apply': { chance: 0.3, upToMs: 200 },
-  'before-change-read': { chance: 0.2, upToMs: 50 },
+  'before-index-apply': { chance: 0.15, upToMs: 400 },
+  'before-change-read': { chance: 0.1, upToMs: 50 },
 }
 
 const sweeps = [
@@ -83,11 +83,12 @@ async function atTheWindowAndTheHead(recorder: Recorder, client: number, questio
   await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
 }
 
-async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
+async function step(recorder: Recorder, random: Random, client: number, recentlySent: Update[]): Promise<void> {
+  if (random.chance(0.002)) recorder.rebuildIndex()
   const roll = random.next()
   if (roll < 0.25) {
-    const updates = randomUpdates(random)
-    recentlySent.push(...updates.map(({ tuple }) => tuple))
+    const updates = randomUpdates(random, recentlySent)
+    recentlySent.push(...updates)
     recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
     const askAfter = random.chance(0.5)
     const question = questionAbout(random, random.pick(updates).tuple)
@@ -104,7 +105,7 @@ async function step(recorder: Recorder, random: Random, client: number, recently
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
       if (random.chance(0.5) && recentlySent.length > 0) {
-        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent)))
+        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent).tuple))
       } else {
         await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
       }
@@ -120,6 +121,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     bugs,
     quantumMs,
     deadlineMs,
+    sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {
       const { chance, upToMs } = pauses[point]
@@ -130,7 +132,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
   })
   try {
     const deadline = Date.now() + durationMs
-    const recentlySent: Tuple[] = []
+    const recentlySent: Update[] = []
     let stopped = false
     const watcher = setInterval(() => {
       if (stopWhen?.(recorder.history())) stopped = true
