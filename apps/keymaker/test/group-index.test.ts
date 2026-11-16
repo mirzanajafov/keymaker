@@ -107,35 +107,43 @@ describe('the group index', () => {
     expect([5n, 6n, 8n, 9n].map((snapshot) => index.coverage(snapshot))).toEqual(['pruned', 'covered', 'covered', 'behind'])
   })
 
-  it.each([1, 2, 3, 4, 5])('agrees with a walk over the tuples and with a fresh build at every revision of random history %i', (seed) => {
-    const random = seeded(seed)
-    const pick = (items: readonly string[]): string => {
-      const item = items[Math.floor(random() * items.length)]
-      if (item === undefined) throw new Error('picked from an empty list')
-      return item
-    }
-    const live = new Set<string>()
-    const states = new Map<Revision, Set<string>>()
-    const index = anIndex([], 0n)
-    for (let revision = 1; revision <= 60; revision += 1) {
-      const text =
-        random() < 0.6
-          ? `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
-          : `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${pick(['u0', 'u1', 'u2'])}`
-      const change = live.has(text) ? deleted(revision, text) : created(revision, text)
-      if (change.op === 'create') live.add(text)
-      else live.delete(text)
-      index.apply([change], BigInt(revision))
-      states.set(BigInt(revision), new Set(live))
-    }
-
-    for (const [snapshot, texts] of states) {
-      const fresh = anIndex([...texts], snapshot)
-      for (const subject of [user('u0'), user('u1'), group('g2')]) {
-        const expected = walked(texts, subject)
-        expect(groupsHolding(index, subject, snapshot), `${subject.type}:${subject.id} at ${String(snapshot)}`).toEqual(expected)
-        expect(groupsHolding(fresh, subject, snapshot), `a fresh build, ${subject.type}:${subject.id} at ${String(snapshot)}`).toEqual(expected)
+  it.each([1, 2, 3, 4, 5])(
+    'agrees with a walk over the tuples at every revision of random history %i, built at the start, at that revision, or partway and then followed',
+    (seed) => {
+      const random = seeded(seed)
+      const pick = <T>(items: readonly T[]): T => {
+        const item = items[Math.floor(random() * items.length)]
+        if (item === undefined) throw new Error('picked from an empty list')
+        return item
       }
-    }
-  })
+      const live = new Set<string>()
+      const history: { revision: Revision; change: Change; live: Set<string> }[] = []
+      const index = anIndex([], 0n)
+      for (let revision = 1; revision <= 60; revision += 1) {
+        const text =
+          random() < 0.6
+            ? `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
+            : `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${pick(['u0', 'u1', 'u2'])}`
+        const change = live.has(text) ? deleted(revision, text) : created(revision, text)
+        if (change.op === 'create') live.add(text)
+        else live.delete(text)
+        index.apply([change], BigInt(revision))
+        history.push({ revision: BigInt(revision), change, live: new Set(live) })
+      }
+      const start = pick(history)
+      const followed = anIndex([...start.live], start.revision)
+      for (const { revision, change } of history) if (revision > start.revision) followed.apply([change], revision)
+
+      for (const { revision: snapshot, live: texts } of history) {
+        const fresh = anIndex([...texts], snapshot)
+        for (const subject of [user('u0'), user('u1'), group('g2')]) {
+          const expected = walked(texts, subject)
+          const asked = `${subject.type}:${subject.id} at ${String(snapshot)}`
+          expect(groupsHolding(index, subject, snapshot), asked).toEqual(expected)
+          expect(groupsHolding(fresh, subject, snapshot), `a fresh build, ${asked}`).toEqual(expected)
+          if (snapshot >= start.revision) expect(groupsHolding(followed, subject, snapshot), `built at ${String(start.revision)}, ${asked}`).toEqual(expected)
+        }
+      }
+    },
+  )
 })

@@ -113,7 +113,7 @@ describe('the index consumer', () => {
     expect([...groupMembers(index).containing(['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
   })
 
-  it('listens again after its connection drops, and catches up without waiting for the poll', async () => {
+  it('listens again after its connection drops, catches up, and hears later writes on the new connection, without waiting for the poll', async () => {
     const url = await aMigratedDatabase()
     const store = aStore(url)
     const { index } = await aConsumer(store, 60_000)
@@ -124,6 +124,8 @@ describe('the index consumer', () => {
     await until(async () => (await queryRows(url, `SELECT 1 FROM pg_stat_activity WHERE pid = ${String(dropped?.pid)}`)).length === 0, 'the connection to drop')
     const joined = await store.write([create('group:eng#member@user:una')])
     await until(() => Promise.resolve(index.applied >= joined), 'the index to apply a write made after the drop')
+    const later = await store.write([create('group:sales#member@user:una')])
+    await until(() => Promise.resolve(index.applied >= later), 'the index to apply a write notified on the new connection')
 
     const [listeningAgain] = await queryRows<{ pid: number }>(url, listening)
     expect(listeningAgain?.pid).not.toBe(dropped?.pid)
