@@ -29,6 +29,11 @@ export interface Page {
   limit: number
 }
 
+export interface Epoch {
+  epoch: number
+  startedAfter: Revision
+}
+
 function toTuple(row: TupleRow): Tuple {
   return {
     objectType: row.object_type,
@@ -178,6 +183,21 @@ export class TupleStore {
       )
       return { changes: rows.map((row) => ({ revision: BigInt(row.revision), op: row.op, tuple: toTuple(row) })), through }
     })
+  }
+
+  async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; revision: Revision }> {
+    const rows = await this.database.query<{ boundary: Date; rev: string }>(
+      `WITH w AS (SELECT date_bin($1::interval, clock_timestamp(), timestamptz 'epoch') AS boundary)
+       SELECT w.boundary, (SELECT coalesce(max(rev), 0) FROM revisions WHERE written_at <= w.boundary) AS rev FROM w`,
+      [`${String(quantumMs)} milliseconds`],
+    )
+    const { boundary, rev } = onlyRow(rows, 'the quantized revision')
+    return { boundary, revision: BigInt(rev) }
+  }
+
+  async epochs(): Promise<Epoch[]> {
+    const rows = await this.database.query<{ epoch: number; started_after_rev: string }>('SELECT epoch, started_after_rev FROM epochs ORDER BY epoch')
+    return rows.map((row) => ({ epoch: row.epoch, startedAfter: BigInt(row.started_after_rev) }))
   }
 
   private async takeRevision(transaction: Queryable): Promise<Revision> {
