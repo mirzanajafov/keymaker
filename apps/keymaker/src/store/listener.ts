@@ -49,7 +49,7 @@ export class Listener {
     else this.client = client
   }
 
-  private listenAgainLater(): void {
+  private listenAgainLater(failedBefore = false): void {
     this.client = undefined
     this.retry = setTimeout(() => {
       this.connect().then(
@@ -58,8 +58,9 @@ export class Listener {
           this.onNotify()
         },
         (error: unknown) => {
-          this.logger.error(`could not listen on ${this.channel} again: ${error instanceof Error ? error.message : String(error)}`)
-          if (!this.stopped) this.listenAgainLater()
+          if (!failedBefore)
+            this.logger.error(`could not listen on ${this.channel} again, and keeps trying: ${error instanceof Error ? error.message : String(error)}`)
+          if (!this.stopped) this.listenAgainLater(true)
         },
       )
     }, listenAgainAfterMs)

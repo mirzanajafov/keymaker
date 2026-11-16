@@ -4,6 +4,7 @@ import { KeymakerError } from '../errors.ts'
 import { Listener } from './listener.ts'
 
 const queryCanceled = '57014'
+export const noStatementTimeout = 0
 
 const begin = {
   'read committed': 'BEGIN ISOLATION LEVEL READ COMMITTED',

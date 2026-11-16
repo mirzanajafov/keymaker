@@ -2,7 +2,7 @@ import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { TupleShape } from '../schema/conformance.ts'
 import type { RelationRef } from '../schema/schema.ts'
-import type { Database, Queryable } from './database.ts'
+import { type Database, noStatementTimeout, type Queryable } from './database.ts'
 import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
 
@@ -220,7 +220,7 @@ export class TupleStore {
           subjectRelation: row.subject_relation,
         }))
       },
-      0,
+      noStatementTimeout,
     )
   }
 
