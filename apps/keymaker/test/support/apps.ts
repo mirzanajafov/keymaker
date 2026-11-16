@@ -7,7 +7,15 @@ import { documentsSchemaFile } from '../../src/schema/documents.ts'
 export const serviceToken = 'test-only-service-token-not-a-secret'
 
 export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
-  const app = await createApp({ port: 0, databaseUrl: url, serviceToken, schemaFile: documentsSchemaFile, quantumMs: 3_600_000, ...overrides })
+  const app = await createApp({
+    port: 0,
+    databaseUrl: url,
+    serviceToken,
+    schemaFile: documentsSchemaFile,
+    quantumMs: 3_600_000,
+    indexFullReadTimeoutMs: 10_000,
+    ...overrides,
+  })
   onTestFinished(() => app.close())
   await app.init()
   await app.getHttpAdapter().getInstance().ready()

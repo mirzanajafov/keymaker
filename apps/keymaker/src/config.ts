@@ -6,6 +6,7 @@ export interface Config {
   serviceToken: string
   schemaFile: string
   quantumMs: number
+  indexFullReadTimeoutMs: number
 }
 
 const shortestServiceToken = 32
@@ -19,6 +20,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     serviceToken,
     schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchemaFile : env.SCHEMA_FILE,
     quantumMs: readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000),
+    indexFullReadTimeoutMs: readInteger(env, 'INDEX_FULL_READ_TIMEOUT_MS', 60_000, 1000, 3_600_000),
   }
 }
 

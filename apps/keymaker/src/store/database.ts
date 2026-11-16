@@ -59,14 +59,13 @@ export class Database implements Queryable {
     }
   }
 
-  async listen(channel: string, onNotify: () => void): Promise<() => Promise<void>> {
+  async listen(channel: string, onNotify: () => void): Promise<() => void> {
     const client = await this.pool.connect()
     client.on('notification', onNotify)
     await client.query(`LISTEN ${pg.escapeIdentifier(channel)}`)
-    return async () => {
+    return () => {
       client.removeListener('notification', onNotify)
-      await client.query(`UNLISTEN ${pg.escapeIdentifier(channel)}`)
-      client.release()
+      client.release(true)
     }
   }
 

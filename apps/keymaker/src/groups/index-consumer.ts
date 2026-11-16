@@ -15,7 +15,7 @@ export class IndexConsumer {
   private stopped = false
   private wake: () => void = () => undefined
   private running: Promise<void> = Promise.resolve()
-  private unlisten: () => Promise<void> = () => Promise.resolve()
+  private unlisten: () => void = () => undefined
 
   private constructor(
     private readonly store: TupleStore,
@@ -43,11 +43,15 @@ export class IndexConsumer {
     }
   }
 
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.stop()
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     this.wake()
     await this.running
-    await this.unlisten()
+    this.unlisten()
   }
 
   private async follow(): Promise<void> {
