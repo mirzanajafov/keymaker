@@ -171,6 +171,7 @@ export class TupleStore {
   }
 
   async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+    if (this.planted.pause) await this.planted.pause('before-change-read', String(after))
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)

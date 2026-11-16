@@ -10,7 +10,7 @@ export type PlantedBug =
   | 'stale-index'
   | 'index-delete-shortcut'
 
-export type DelayPoint = 'write-after-revision' | 'between-miss-and-fill' | 'before-index-apply'
+export type DelayPoint = 'write-after-revision' | 'between-miss-and-fill' | 'before-index-apply' | 'before-change-read'
 
 export interface Planted {
   bugs: ReadonlySet<PlantedBug>

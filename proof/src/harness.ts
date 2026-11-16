@@ -36,6 +36,7 @@ const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
   'before-index-apply': { chance: 0.3, upToMs: 200 },
+  'before-change-read': { chance: 0.2, upToMs: 50 },
 }
 
 const sweeps = [

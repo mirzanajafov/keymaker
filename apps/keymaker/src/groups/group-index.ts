@@ -171,17 +171,26 @@ function breadthFirst(start: string, edges: ReadonlyMap<string, ReadonlySet<stri
 }
 
 export class GroupIndex {
-  private readonly relations = new Map<string, NestedGroups>()
-  private oldest: Revision
-  private appliedThrough: Revision
+  private relations = new Map<string, NestedGroups>()
+  private oldest = 0n
+  private appliedThrough = 0n
+  private readonly deleteShortcut: boolean
 
-  constructor(groupLike: readonly RelationRef[], tuples: readonly Tuple[], at: Revision, planted: Planted) {
-    for (const { type, relation } of groupLike) {
-      this.relations.set(relationKey(type, relation), new NestedGroups(type, relation, planted.bugs.has('index-delete-shortcut')))
-    }
+  constructor(
+    private readonly groupLike: readonly RelationRef[],
+    tuples: readonly Tuple[],
+    at: Revision,
+    planted: Planted,
+  ) {
+    this.deleteShortcut = planted.bugs.has('index-delete-shortcut')
+    this.rebuild(tuples, at)
+  }
+
+  rebuild(tuples: readonly Tuple[], at: Revision): void {
+    this.relations = new Map(this.groupLike.map(({ type, relation }) => [relationKey(type, relation), new NestedGroups(type, relation, this.deleteShortcut)]))
+    for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => relationKey(objectType, relation))) this.relations.get(key)?.build(held, at)
     this.oldest = at
     this.appliedThrough = at
-    for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => relationKey(objectType, relation))) this.relations.get(key)?.build(held, at)
   }
 
   get applied(): Revision {

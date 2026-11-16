@@ -2,7 +2,7 @@ import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { IndexConsumer } from '../src/groups/index-consumer.ts'
-import { nothingPlanted } from '../src/planted/planted.ts'
+import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
 import { Database } from '../src/store/database.ts'
 import type { Listener } from '../src/store/listener.ts'
@@ -129,6 +129,53 @@ describe('the index consumer', () => {
 
     const [listeningAgain] = await queryRows<{ pid: number }>(url, listening)
     expect(listeningAgain?.pid).not.toBe(dropped?.pid)
+  })
+
+  it('rebuilds from a full read when garbage collection has passed the revision it applied', async () => {
+    const url = await aMigratedDatabase()
+    let armed = false
+    const reached = Promise.withResolvers<undefined>()
+    const released = Promise.withResolvers<undefined>()
+    const planted: Planted = {
+      bugs: new Set(),
+      pause: async (point) => {
+        if (!armed || point !== 'before-change-read') return
+        armed = false
+        reached.resolve(undefined)
+        await released.promise
+      },
+    }
+    const store = aStore(url, planted)
+    await store.write([create('group:eng#member@user:una'), create('group:eng#member@user:bob')])
+    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
+    onTestFinished(() => consumer.stop())
+
+    armed = true
+    const left = await store.write([remove('group:eng#member@user:una')])
+    await reached.promise
+    await aStore(url).raiseHorizon(left)
+    await aStore(url).collect(left, 100)
+    released.resolve(undefined)
+    await until(() => Promise.resolve(consumer.index.applied >= left), 'the index to rebuild past the horizon')
+
+    expect([...groupMembers(consumer.index).containing(['eng'], una, left)]).toEqual([])
+    expect([...groupMembers(consumer.index).containing(['eng'], subject('user:bob'), left)]).toEqual(['eng'])
+    expect(consumer.index.coverage(left - 1n)).toBe('pruned')
+  })
+
+  it('rebuilds from a full read when asked, so snapshots from before the rebuild walk', async () => {
+    const store = aStore(await aMigratedDatabase())
+    const first = await store.write([create('group:eng#member@user:una')])
+    const consumer = await aConsumer(store, 60_000)
+    const { index } = consumer
+    const second = await store.write([create('group:eng#member@user:bob')])
+    await until(() => Promise.resolve(index.applied >= second), 'the index to apply the second write')
+    expect(index.coverage(first)).toBe('covered')
+
+    consumer.rebuild()
+    await until(() => Promise.resolve(index.coverage(first) === 'pruned'), 'the index to rebuild')
+
+    expect([...groupMembers(index).containing(['eng'], subject('user:bob'), second)]).toEqual(['eng'])
   })
 
   it('applies a revision that removes and adds nesting in one step, and agrees with a walk on both sides of it', async () => {
