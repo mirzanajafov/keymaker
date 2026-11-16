@@ -1,4 +1,4 @@
-export type PlantedBug = 'sequence-revision' | 'quantize-ignores-zookie'
+export type PlantedBug = 'sequence-revision' | 'quantize-ignores-zookie' | 'cache-no-revision' | 'read-cache-no-revision' | 'cut-cached'
 
 export type DelayPoint = 'write-after-revision'
 

@@ -12,6 +12,10 @@ import type { Entry, History, Operation, Pause, RecordedConsistency, Version } f
 
 export type Delay = (point: DelayPoint) => Promise<boolean>
 
+function preciseNow(): number {
+  return performance.timeOrigin + performance.now()
+}
+
 export interface SystemOptions {
   bugs: readonly PlantedBug[]
   quantumMs: number
@@ -64,17 +68,17 @@ export class Recorder {
 
   static async start(url: string, schema: Schema, { bugs, quantumMs, delay }: SystemOptions): Promise<Recorder> {
     const database = new Database(url, checkDeadlineMs)
-    const before = Date.now()
+    const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
-    const after = Date.now()
+    const after = preciseNow()
     if (!reading) throw new Error('reading the database clock returned no row')
     const offsetMs = reading.now.getTime() - (before + after) / 2
-    const clock = { now: () => Date.now() + offsetMs, slackMs: after - before + 2 }
+    const clock = { now: () => preciseNow() + offsetMs, slackMs: after - before + 2 }
     const pauseLog = new PauseLog(clock, delay)
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint) => pauseLog.pause(point) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
-    const checker = new Checker(schema, new CheckReads(database))
+    const checker = new Checker(schema, new CheckReads(database), planted)
     return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
   }
 
@@ -143,6 +147,7 @@ export class Recorder {
       pauses: this.pauseLog.pauses,
       quantumMs: this.quantumMs,
       clockSlackMs: this.clock.slackMs,
+      cache: { ...this.system.checker.stats },
     }
   }
 

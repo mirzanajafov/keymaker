@@ -20,7 +20,7 @@ function sharedWith(random: Random, objectType: string, objectId: string, relati
 function randomTuple(random: Random): Tuple {
   switch (random.below(6)) {
     case 0:
-      return random.chance(0.6)
+      return random.chance(0.4)
         ? tuple('group', random.pick(groups), 'member', 'user', random.pick(users))
         : tuple('group', random.pick(groups), 'member', 'group', random.pick(groups), 'member')
     case 1:
@@ -40,8 +40,29 @@ function randomTuple(random: Random): Tuple {
   }
 }
 
+const cycles = [
+  tuple('group', 'g0', 'member', 'group', 'g1', 'member'),
+  tuple('group', 'g1', 'member', 'group', 'g0', 'member'),
+  tuple('group', 'g0', 'member', 'group', 'g2', 'member'),
+  tuple('group', 'g2', 'member', 'user', 'u0'),
+  tuple('folder', 'f0', 'parent', 'folder', 'f1'),
+  tuple('folder', 'f1', 'parent', 'folder', 'f0'),
+]
+
+export function shuffled<T>(random: Random, items: readonly T[]): T[] {
+  const copy = [...items]
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const other = random.below(index + 1)
+    const [here, there] = [copy[index], copy[other]]
+    if (here === undefined || there === undefined) continue
+    copy[index] = there
+    copy[other] = here
+  }
+  return copy
+}
+
 export function initialTuples(random: Random): Tuple[] {
-  const unique = new Map<string, Tuple>()
+  const unique = new Map<string, Tuple>(cycles.map((cycle) => [JSON.stringify(cycle), cycle]))
   for (let n = 0; n < 40; n += 1) {
     const next = randomTuple(random)
     unique.set(JSON.stringify(next), next)
@@ -68,7 +89,9 @@ export function randomSubject(random: Random): CheckQuestion['subject'] {
 }
 
 export function randomQuestion(random: Random): CheckQuestion {
-  const onFolder = random.chance(0.25)
+  const roll = random.next()
+  if (roll < 0.2) return { objectType: 'group', objectId: random.pick(groups), permission: 'member', subject: randomSubject(random) }
+  const onFolder = roll < 0.4
   return {
     objectType: onFolder ? 'folder' : 'document',
     objectId: random.pick(onFolder ? folders : documents),

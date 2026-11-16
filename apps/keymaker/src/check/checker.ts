@@ -1,8 +1,10 @@
 import { KeymakerError } from '../errors.ts'
+import type { Planted } from '../planted/planted.ts'
 import type { Member, Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
+import { Lru } from './lru.ts'
 
 export interface CheckQuestion {
   objectType: string
@@ -17,6 +19,7 @@ export interface TraceNode {
   objectIds: string[]
   allowed: string[]
   direct: string[]
+  cached: string[]
   cut: string[]
   children: TraceNode[]
   ms: number
@@ -27,25 +30,44 @@ export interface CheckAnswer {
   trace: TraceNode | undefined
 }
 
+export interface CacheStats {
+  answerHits: number
+  readHits: number
+  inexactRefused: number
+}
+
 type Need = 'any' | 'all'
 
 interface Walk {
   subject: SubjectRef
+  subjectKey: string
   snapshot: Revision
   gate: Gate
   deadline: AbortSignal
 }
 
 interface Frame {
-  ancestors: ReadonlySet<string>
-  chain: readonly string[]
+  ancestors: ReadonlyMap<string, number>
+  chain: readonly { relation: string; depth: number }[]
   depth: number
   signal: AbortSignal
+}
+
+interface Outcome {
+  allowed: Set<string>
+  denied: Map<string, number>
+}
+
+interface Branch {
+  found: boolean
+  low: number
 }
 
 export const checkDeadlineMs = 5000
 const maxDepth = 64
 const readsInFlight = 8
+const cacheEntries = 100_000
+const longestCachedList = 1000
 
 function nodeKey(type: string, id: string, relation: string): string {
   return `${type}:${id}#${relation}`
@@ -53,7 +75,7 @@ function nodeKey(type: string, id: string, relation: string): string {
 
 function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal): Frame {
   return {
-    ancestors: new Set([...here.ancestors, ...here.chain.map((relation) => nodeKey(type, objectId, relation))]),
+    ancestors: new Map([...here.ancestors, ...here.chain.map(({ relation, depth }) => [nodeKey(type, objectId, relation), depth] as const)]),
     chain: [],
     depth: here.depth + 1,
     signal,
@@ -66,33 +88,50 @@ function traceOrder(a: TraceNode, b: TraceNode): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
-async function settle<T>(items: readonly T[], need: Need, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<boolean>): Promise<T[]> {
+async function settle<T>(
+  items: readonly T[],
+  need: Need,
+  signal: AbortSignal,
+  work: (item: T, signal: AbortSignal) => Promise<Branch>,
+): Promise<Map<T, Branch>> {
   const siblings = new AbortController()
   const branchSignal = AbortSignal.any([signal, siblings.signal])
-  const found: T[] = []
+  const settled = new Map<T, Branch>()
   const firstFound = Promise.withResolvers<undefined>()
   const branches = Promise.all(
     items.map(async (item) => {
-      if (!(await work(item, branchSignal))) return
-      found.push(item)
-      if (need === 'any') firstFound.resolve(undefined)
+      const branch = await work(item, branchSignal)
+      settled.set(item, branch)
+      if (branch.found && need === 'any') firstFound.resolve(undefined)
     }),
   )
   void branches.catch(() => undefined)
   try {
     await Promise.race([branches, firstFound.promise])
-    return found
+    return new Map(settled)
   } finally {
     siblings.abort()
   }
 }
 
 export class Checker {
+  readonly stats: CacheStats = { answerHits: 0, readHits: 0, inexactRefused: 0 }
+  private readonly answers = new Lru<boolean>(cacheEntries)
+  private readonly sharedReads = new Lru<HeldSubject[]>(cacheEntries)
+  private readonly answerKeysWithoutRevision: boolean
+  private readonly readKeysWithoutRevision: boolean
+  private readonly cachesInexactAnswers: boolean
+
   constructor(
     private readonly schema: Schema,
     private readonly reads: CheckReads,
+    planted: Planted,
     private readonly deadlineMs = checkDeadlineMs,
-  ) {}
+  ) {
+    this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
+    this.readKeysWithoutRevision = planted.bugs.has('read-cache-no-revision')
+    this.cachesInexactAnswers = planted.bugs.has('cut-cached')
+  }
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
     const { objectType, objectId, permission, subject } = question
@@ -100,11 +139,16 @@ export class Checker {
       throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
     }
     const deadline = AbortSignal.timeout(this.deadlineMs)
-    const walk = { subject, snapshot, gate: new Gate(readsInFlight), deadline }
+    const subjectKey = subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation)
+    const walk = { subject, subjectKey, snapshot, gate: new Gate(readsInFlight), deadline }
     const traced: TraceNode[] | undefined = trace ? [] : undefined
-    const root = { ancestors: new Set<string>(), chain: [], depth: 0, signal: deadline }
-    const allowed = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
+    const root = { ancestors: new Map<string, number>(), chain: [], depth: 0, signal: deadline }
+    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
     return { allowed: allowed.has(objectId), trace: traced?.[0] }
+  }
+
+  private answerKey(walk: Walk, type: string, id: string, relation: string): string {
+    return `${this.answerKeysWithoutRevision ? '' : String(walk.snapshot)}|${nodeKey(type, id, relation)}@${walk.subjectKey}`
   }
 
   private async evaluate(
@@ -115,48 +159,74 @@ export class Checker {
     frame: Frame,
     need: Need,
     trace: TraceNode[] | undefined,
-  ): Promise<Set<string>> {
+  ): Promise<Outcome> {
     this.checkpoint(walk, frame.signal)
     if (frame.depth > maxDepth) throw new KeymakerError('depth_exceeded', `the check went deeper than ${String(maxDepth)} steps`)
     const started = performance.now()
-    const node: TraceNode | undefined = trace && { type, relation, objectIds: ids.toSorted(), allowed: [], direct: [], cut: [], children: [], ms: 0 }
+    const node: TraceNode | undefined = trace && {
+      type,
+      relation,
+      objectIds: ids.toSorted(),
+      allowed: [],
+      direct: [],
+      cached: [],
+      cut: [],
+      children: [],
+      ms: 0,
+    }
     if (node) trace?.push(node)
-    const cut = new Set(ids.filter((id) => frame.ancestors.has(nodeKey(type, id, relation))))
-    const open = ids.filter((id) => !cut.has(id))
-    const here = { ...frame, chain: [...frame.chain, relation] }
-    const member = this.member(type, relation)
-    let allowed = new Set<string>()
-    if (open.length > 0) {
-      allowed =
+    const outcome: Outcome = { allowed: new Set(), denied: new Map() }
+    const open: string[] = []
+    for (const id of ids) {
+      const onPath = frame.ancestors.get(nodeKey(type, id, relation))
+      const cached = onPath === undefined ? this.answers.get(this.answerKey(walk, type, id, relation)) : undefined
+      if (onPath !== undefined) {
+        outcome.denied.set(id, onPath)
+        node?.cut.push(id)
+      } else if (cached === undefined) {
+        open.push(id)
+      } else {
+        this.stats.answerHits += 1
+        node?.cached.push(id)
+        if (cached) outcome.allowed.add(id)
+        else outcome.denied.set(id, Infinity)
+      }
+    }
+    if (open.length > 0 && !(need === 'any' && outcome.allowed.size > 0)) {
+      const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
+      const member = this.member(type, relation)
+      const computed =
         member.kind === 'relation'
           ? await this.relation(walk, type, relation, open, here, need, node)
           : await this.rewrite(walk, type, member.rewrite, open, here, need, node?.children)
+      for (const id of computed.allowed) {
+        outcome.allowed.add(id)
+        this.answers.set(this.answerKey(walk, type, id, relation), true)
+      }
+      for (const [id, low] of computed.denied) {
+        outcome.denied.set(id, low)
+        if (low >= frame.depth || this.cachesInexactAnswers) this.answers.set(this.answerKey(walk, type, id, relation), false)
+        else this.stats.inexactRefused += 1
+      }
     }
     if (node) {
-      node.cut = [...cut].sort()
-      node.allowed = [...allowed].sort()
+      node.cut.sort()
+      node.cached.sort()
+      node.allowed = [...outcome.allowed].sort()
       node.children.sort(traceOrder)
       node.ms = performance.now() - started
     }
-    return allowed
+    return outcome
   }
 
-  private async relation(
-    walk: Walk,
-    type: string,
-    relation: string,
-    ids: string[],
-    here: Frame,
-    need: Need,
-    node: TraceNode | undefined,
-  ): Promise<Set<string>> {
-    const allowed = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
-    if (node) node.direct = [...allowed].sort()
-    const rest = ids.filter((id) => !allowed.has(id))
-    if (rest.length === 0 || (need === 'any' && allowed.size > 0)) return allowed
-    const usersets = await this.read(walk, here.signal, () => this.reads.subjects(type, rest, relation, walk.snapshot, 'usersets'))
-    for (const objectId of await this.fanOutTo(walk, type, usersets, here, need, node?.children)) allowed.add(objectId)
-    return allowed
+  private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
+    const direct = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
+    if (node) node.direct = [...direct].sort()
+    const rest = ids.filter((id) => !direct.has(id))
+    if (rest.length === 0 || (need === 'any' && direct.size > 0)) return { allowed: direct, denied: new Map() }
+    const usersets = await this.sharedRead(walk, here.signal, type, rest, relation, 'usersets')
+    const fanned = await this.fanOutTo(walk, type, rest, usersets, here, need, node?.children)
+    return { allowed: new Set([...direct, ...fanned.allowed]), denied: fanned.denied }
   }
 
   private async rewrite(
@@ -167,45 +237,69 @@ export class Checker {
     here: Frame,
     need: Need,
     trace: TraceNode[] | undefined,
-  ): Promise<Set<string>> {
+  ): Promise<Outcome> {
     switch (rewrite.kind) {
       case 'computed':
         return this.evaluate(walk, type, rewrite.name, ids, { ...here, depth: here.depth + 1 }, need, trace)
       case 'arrow': {
-        const pointers = await this.read(walk, here.signal, () => this.reads.subjects(type, ids, rewrite.tupleset, walk.snapshot, 'objects'))
+        const pointers = await this.sharedRead(walk, here.signal, type, ids, rewrite.tupleset, 'objects')
         const targets = pointers.map(({ objectId, subject }) => ({ objectId, subject: { ...subject, relation: rewrite.target } }))
-        return new Set(await this.fanOutTo(walk, type, targets, here, need, trace))
+        return this.fanOutTo(walk, type, ids, targets, here, need, trace)
       }
       case 'union': {
         const allowed = new Set<string>()
+        const lows = new Map<string, number>()
+        const undecided = new Set<string>()
         for (const child of rewrite.children) {
           const rest = ids.filter((id) => !allowed.has(id))
-          if (rest.length === 0 || (need === 'any' && allowed.size > 0)) break
-          for (const id of await this.rewrite(walk, type, child, rest, here, need, trace)) allowed.add(id)
+          if (rest.length === 0) break
+          if (need === 'any' && allowed.size > 0) return { allowed, denied: new Map() }
+          const outcome = await this.rewrite(walk, type, child, rest, here, need, trace)
+          for (const id of rest) {
+            const low = outcome.denied.get(id)
+            if (outcome.allowed.has(id)) allowed.add(id)
+            else if (low === undefined) undecided.add(id)
+            else lows.set(id, Math.min(lows.get(id) ?? Infinity, low))
+          }
         }
-        return allowed
+        return { allowed, denied: new Map([...lows].filter(([id]) => !allowed.has(id) && !undecided.has(id))) }
       }
       case 'intersection': {
-        let remaining = new Set(ids)
+        let remaining: readonly string[] = ids
+        const denied = new Map<string, number>()
         for (const [index, child] of rewrite.children.entries()) {
-          if (remaining.size === 0) break
+          if (remaining.length === 0) break
           const last = index === rewrite.children.length - 1
-          remaining = await this.rewrite(walk, type, child, [...remaining], here, last ? need : 'all', trace)
+          const outcome = await this.rewrite(walk, type, child, remaining, here, last ? need : 'all', trace)
+          for (const [id, low] of outcome.denied) denied.set(id, low)
+          remaining = remaining.filter((id) => outcome.allowed.has(id))
         }
-        return remaining
+        return { allowed: new Set(remaining), denied }
       }
       case 'exclusion': {
         const base = await this.rewrite(walk, type, rewrite.base, ids, here, 'all', trace)
-        if (base.size === 0) return base
-        const subtracted = await this.rewrite(walk, type, rewrite.subtracted, [...base], here, 'all', trace)
-        return new Set([...base].filter((id) => !subtracted.has(id)))
+        const denied = new Map(base.denied)
+        if (base.allowed.size === 0) return { allowed: base.allowed, denied }
+        const subtracted = await this.rewrite(walk, type, rewrite.subtracted, [...base.allowed], here, 'all', trace)
+        for (const id of subtracted.allowed) denied.set(id, Infinity)
+        return { allowed: new Set([...base.allowed].filter((id) => !subtracted.allowed.has(id))), denied }
       }
     }
   }
 
-  private async fanOutTo(walk: Walk, type: string, held: readonly HeldSubject[], here: Frame, need: Need, trace: TraceNode[] | undefined): Promise<string[]> {
-    const byParent = [...Map.groupBy(held, ({ objectId }) => objectId)]
-    const reached = await settle(byParent, need, here.signal, ([objectId, subjects], signal) =>
+  private async fanOutTo(
+    walk: Walk,
+    type: string,
+    parents: readonly string[],
+    held: readonly HeldSubject[],
+    here: Frame,
+    need: Need,
+    trace: TraceNode[] | undefined,
+  ): Promise<Outcome> {
+    const byParent = Map.groupBy(held, ({ objectId }) => objectId)
+    const outcome: Outcome = { allowed: new Set(), denied: new Map() }
+    for (const parent of parents) if (!byParent.has(parent)) outcome.denied.set(parent, Infinity)
+    const settled = await settle([...byParent], need, here.signal, ([objectId, subjects], signal) =>
       this.anyAllowed(
         walk,
         subjects.map(({ subject }) => subject),
@@ -213,20 +307,57 @@ export class Checker {
         trace,
       ),
     )
-    return reached.map(([objectId]) => objectId)
+    for (const [[objectId], { found, low }] of settled) {
+      if (found) outcome.allowed.add(objectId)
+      else outcome.denied.set(objectId, low)
+    }
+    return outcome
   }
 
-  private async anyAllowed(walk: Walk, targets: readonly SubjectRef[], frame: Frame, trace: TraceNode[] | undefined): Promise<boolean> {
+  private async anyAllowed(walk: Walk, targets: readonly SubjectRef[], frame: Frame, trace: TraceNode[] | undefined): Promise<Branch> {
     const groups = new Map<string, { type: string; relation: string; ids: string[] }>()
     for (const { type, id, relation } of targets) {
       const group = groups.get(`${type}#${relation}`)
       if (group) group.ids.push(id)
       else groups.set(`${type}#${relation}`, { type, relation, ids: [id] })
     }
+    let low = Infinity
     for (const { type, relation, ids } of groups.values()) {
-      if ((await this.evaluate(walk, type, relation, ids, frame, 'any', trace)).size > 0) return true
+      const outcome = await this.evaluate(walk, type, relation, ids, frame, 'any', trace)
+      if (outcome.allowed.size > 0) return { found: true, low: Infinity }
+      for (const deniedLow of outcome.denied.values()) low = Math.min(low, deniedLow)
     }
-    return false
+    return { found: false, low }
+  }
+
+  private async sharedRead(
+    walk: Walk,
+    signal: AbortSignal,
+    type: string,
+    ids: readonly string[],
+    relation: string,
+    kind: 'usersets' | 'objects',
+  ): Promise<HeldSubject[]> {
+    const key = (id: string) => `${this.readKeysWithoutRevision ? '' : String(walk.snapshot)}|${nodeKey(type, id, relation)}|${kind}`
+    const found: HeldSubject[] = []
+    const missing: string[] = []
+    for (const id of ids) {
+      const cached = this.sharedReads.get(key(id))
+      if (cached === undefined) {
+        missing.push(id)
+        continue
+      }
+      this.stats.readHits += 1
+      found.push(...cached)
+    }
+    if (missing.length === 0) return found
+    const rows = await this.read(walk, signal, () => this.reads.subjects(type, missing, relation, walk.snapshot, kind))
+    const byObject = Map.groupBy(rows, ({ objectId }) => objectId)
+    for (const id of missing) {
+      const held = byObject.get(id) ?? []
+      if (held.length <= longestCachedList) this.sharedReads.set(key(id), held)
+    }
+    return [...found, ...rows]
   }
 
   private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {

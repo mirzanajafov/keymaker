@@ -1,4 +1,4 @@
-import type { CheckQuestion } from '@keymaker/service/check/checker'
+import type { CacheStats, CheckQuestion } from '@keymaker/service/check/checker'
 import type { ResolvedSnapshot } from '@keymaker/service/check/snapshots'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
@@ -46,6 +46,7 @@ export interface History {
   pauses: Pause[]
   quantumMs: number
   clockSlackMs: number
+  cache: CacheStats
 }
 
 function revive(_key: string, value: unknown): unknown {
@@ -63,7 +64,8 @@ function isHistory(value: unknown): value is History {
   const fields: Record<string, unknown> = { ...value }
   return (
     ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
-    ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number')
+    ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
+    typeof fields.cache === 'object'
   )
 }
 

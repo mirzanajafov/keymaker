@@ -62,10 +62,14 @@ describe('sequence-revision', () => {
     expect(coverage).toMatchObject({ checks: 3, newEnemyCases: 1 })
   })
 
-  it('catches a check whose snapshot changes after it was answered when revisions come from a sequence', async () => {
+  it('catches a snapshot that changes after it was answered and cached, and the new enemy it lets through, when revisions come from a sequence', async () => {
     const { violations } = await revokeWhileAnotherWriteCommits(['sequence-revision'])
 
-    expect(violations.map(({ message }) => message)).toEqual(['client 3: document:roadmap#view@user:bob at 3 answered true, and the reference says false'])
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 3: document:roadmap#view@user:bob at 3 answered true, and the reference says false',
+      'client 5: document:roadmap#view@user:bob at 3 answered true, and the reference says false',
+      "client 5: new enemy: document:roadmap#view@user:bob saw the version written at 3, though revision 2 revoked it before that version's content check",
+    ])
   })
 })
 
@@ -99,5 +103,101 @@ describe('quantize-ignores-zookie', () => {
       'client 3: document:roadmap#view@user:bob at 1 is older than its zookie 2',
       "client 3: new enemy: document:roadmap#view@user:bob saw the version written at 2, though revision 2 revoked it before that version's content check",
     ])
+  })
+})
+
+describe('cache-no-revision', () => {
+  async function checkAgainAfterARevoke(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const granted = await recorder.write(0, [touch('document:roadmap#viewer@user:bob')])
+    if (granted) await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
+    await recorder.write(2, [remove('document:roadmap#viewer@user:bob')])
+    await recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' })
+    return verify(schema, recorder.history())
+  }
+
+  it('answers each snapshot for itself when the revision is in the key', async () => {
+    const { violations, coverage } = await checkAgainAfterARevoke([])
+
+    expect(violations).toEqual([])
+    expect(coverage.answerCacheHits).toBe(0)
+  })
+
+  it('catches an answer cached at one snapshot served at a later one', async () => {
+    const { violations } = await checkAgainAfterARevoke(['cache-no-revision'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 3: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+describe('read-cache-no-revision', () => {
+  async function anotherMemberAfterTheShareIsGone(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const shared = await recorder.write(0, [
+      touch('document:roadmap#viewer@group:eng#member'),
+      touch('group:eng#member@user:ann'),
+      touch('group:eng#member@user:bob'),
+    ])
+    const ann = { ...bobViewsRoadmap, subject: { type: 'user', id: 'ann', relation: '' } }
+    if (shared) await recorder.check(1, ann, { mode: 'at_exact_snapshot', zookie: shared })
+    await recorder.write(2, [remove('document:roadmap#viewer@group:eng#member')])
+    await recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' })
+    return verify(schema, recorder.history())
+  }
+
+  it('reads the usersets again at a new snapshot when the revision is in the key', async () => {
+    const { violations } = await anotherMemberAfterTheShareIsGone([])
+
+    expect(violations).toEqual([])
+  })
+
+  it('catches another subject let in through a share read at an earlier snapshot', async () => {
+    const { violations } = await anotherMemberAfterTheShareIsGone(['read-cache-no-revision'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 3: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+describe('cut-cached', () => {
+  const teams = compileSchema(
+    [
+      'definition user {}',
+      'definition team {',
+      '  relation member: user',
+      '}',
+      'definition group {',
+      '  relation member: user | group#member | team#member',
+      '}',
+    ].join('\n'),
+  )
+
+  async function bothSidesOfACycle(bugs: readonly PlantedBug[]) {
+    const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false) })
+    onTestFinished(() => recorder.close())
+    const written = await recorder.write(0, [
+      touch('group:aaa#member@group:bbb#member'),
+      touch('group:bbb#member@group:aaa#member'),
+      touch('group:aaa#member@team:ccc#member'),
+      touch('team:ccc#member@user:una'),
+    ])
+    const una = { type: 'user', id: 'una', relation: '' }
+    if (written) {
+      await recorder.check(1, { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
+      await recorder.check(2, { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
+    }
+    return verify(teams, recorder.history())
+  }
+
+  it('leaves a denial a cut made out of the cache, so the other side of the cycle is walked', async () => {
+    const { violations, coverage } = await bothSidesOfACycle([])
+
+    expect(violations).toEqual([])
+    expect(coverage.inexactAnswersNotCached).toBe(1)
+  })
+
+  it('catches a denial made under a cut, cached and served to the group that is really a member', async () => {
+    const { violations } = await bothSidesOfACycle(['cut-cached'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: group:bbb#member@user:una at 1 answered false, and the reference says true'])
   })
 })

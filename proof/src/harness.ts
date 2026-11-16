@@ -6,7 +6,7 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
-import { documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, users } from './world.ts'
+import { documents, groups, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
 
 export interface HarnessRun {
   url: string
@@ -38,6 +38,21 @@ function questionAbout(random: Random, { objectType, objectId, subjectType, subj
   return { objectType, objectId, permission: random.pick(['view', 'edit']), subject }
 }
 
+async function sweepGroups(recorder: Recorder, random: Random, client: number): Promise<void> {
+  const subject = randomSubject(random)
+  const [first, ...rest] = shuffled(random, groups)
+  if (first === undefined) return
+  const answer = await recorder.check(client, { objectType: 'group', objectId: first, permission: 'member', subject }, { mode: 'minimize_latency' })
+  if (!answer) return
+  for (const group of rest) {
+    await recorder.check(
+      client,
+      { objectType: 'group', objectId: group, permission: 'member', subject },
+      { mode: 'at_exact_snapshot', zookie: answer.snapshot },
+    )
+  }
+}
+
 async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
   const roll = random.next()
   if (roll < 0.25) {
@@ -47,6 +62,8 @@ async function step(recorder: Recorder, random: Random, client: number, recently
     await recorder.write(client, updates)
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
+  } else if (roll < 0.42) {
+    await sweepGroups(recorder, random, client)
   } else if (roll < 0.85) {
     const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {

@@ -13,7 +13,7 @@ import { verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-const catchRunSeconds = 10
+const catchRunSeconds: Partial<Record<PlantedBug, number>> = { 'cut-cached': 30 }
 
 function aSeed(): number {
   return Number(process.env.HARNESS_SEED ?? String(Date.now() % 2_147_483_647))
@@ -38,13 +38,16 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
-  it.each<PlantedBug>(['sequence-revision', 'quantize-ignores-zookie'])('catches %s from a fresh seed', async (bug) => {
-    const seed = aSeed()
-    const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: catchRunSeconds * 1000, bugs: [bug] })
+  it.each<PlantedBug>(['sequence-revision', 'quantize-ignores-zookie', 'cache-no-revision', 'read-cache-no-revision', 'cut-cached'])(
+    'catches %s from a fresh seed',
+    async (bug) => {
+      const seed = aSeed()
+      const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: (catchRunSeconds[bug] ?? 10) * 1000, bugs: [bug] })
 
-    const [first] = verify(schema, history).violations
+      const [first] = verify(schema, history).violations
 
-    expect(first, bug).toBeDefined()
-    if (first) console.info(`${bug}: first caught after ${String(Math.round(first.at - history.startedAt))} ms: ${first.message}`)
-  })
+      expect(first, bug).toBeDefined()
+      if (first) console.info(`${bug}: first caught after ${String(Math.round(first.at - history.startedAt))} ms: ${first.message}`)
+    },
+  )
 })
