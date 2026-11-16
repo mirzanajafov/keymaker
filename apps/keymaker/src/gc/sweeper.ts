@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import type { Snapshots } from '../check/snapshots.ts'
 import type { GroupIndex } from '../groups/group-index.ts'
+import type { Planted } from '../planted/planted.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 
@@ -30,28 +31,34 @@ export class Sweeper {
   private failing = false
   private timer: NodeJS.Timeout | undefined
   private running: Promise<void> = Promise.resolve()
+  private readonly ignoresInFlight: boolean
+  private readonly ignoresIndex: boolean
 
   private constructor(
     private readonly store: TupleStore,
     private readonly snapshots: Snapshots,
     private readonly index: GroupIndex,
+    planted: Planted,
     private readonly windowMs: number,
-  ) {}
+  ) {
+    this.ignoresInFlight = planted.bugs.has('gc-early')
+    this.ignoresIndex = planted.bugs.has('gc-past-index')
+  }
 
-  static start(store: TupleStore, snapshots: Snapshots, index: GroupIndex, { windowMs, everyMs }: SweeperOptions): Sweeper {
-    const sweeper = new Sweeper(store, snapshots, index, windowMs)
+  static start(store: TupleStore, snapshots: Snapshots, index: GroupIndex, planted: Planted, { windowMs, everyMs }: SweeperOptions): Sweeper {
+    const sweeper = new Sweeper(store, snapshots, index, planted, windowMs)
     if (everyMs !== undefined) sweeper.schedule(everyMs)
     return sweeper
   }
 
   async sweep(): Promise<Revision | undefined> {
     const windowed = await this.store.newestWrittenBefore(this.windowMs)
-    const held = this.snapshots.oldestHeld()
-    const applied = this.index.applied
+    const held = this.ignoresInFlight ? undefined : this.snapshots.oldestHeld()
+    const applied = this.ignoresIndex ? undefined : this.index.applied
     const horizon = lowest(windowed, held, applied)
     this.stats.sweeps += 1
     if (held !== undefined && held < lowest(windowed, applied)) this.stats.heldByInFlight += 1
-    if (applied < lowest(windowed, held)) this.stats.heldByIndex += 1
+    if (applied !== undefined && applied < lowest(windowed, held)) this.stats.heldByIndex += 1
     if (horizon <= this.snapshots.horizon) return undefined
     this.snapshots.raiseHorizon(horizon)
     await this.store.raiseHorizon(horizon)

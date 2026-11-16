@@ -30,7 +30,7 @@ export class Snapshots {
     readonly epoch: number,
     private gcHorizon: Revision,
     private readonly quantumMs: number,
-    planted: Planted,
+    private readonly planted: Planted,
   ) {
     this.ignoreZookies = planted.bugs.has('quantize-ignores-zookie')
   }
@@ -55,6 +55,7 @@ export class Snapshots {
     const revision = lifted ? this.gcHorizon : resolved.revision
     const chosenBy = lifted ? 'horizon' : resolved.chosenBy
     this.held.set(revision, (this.held.get(revision) ?? 0) + 1)
+    if (this.planted.pause) await this.planted.pause('between-snapshot-and-evaluation', String(revision))
     return {
       revision,
       chosenBy,

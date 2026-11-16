@@ -33,7 +33,7 @@ describe('the garbage collection sweep', () => {
   it('raises the horizon to the newest revision outside the GC window, collects what was deleted at or below it, and prunes the index', async () => {
     const { store, snapshots, rows } = await twoRevokes()
     const index = anIndexThrough(3n)
-    const sweeper = Sweeper.start(store, snapshots, index, { windowMs: 0 })
+    const sweeper = Sweeper.start(store, snapshots, index, nothingPlanted, { windowMs: 0 })
 
     expect(await sweeper.sweep()).toBe(3n)
     expect(await sweeper.sweep()).toBeUndefined()
@@ -45,7 +45,7 @@ describe('the garbage collection sweep', () => {
 
   it('keeps every revision inside the GC window', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), { windowMs: anHour })
+    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: anHour })
 
     expect(await sweeper.sweep()).toBeUndefined()
     expect(await rows()).toEqual(['ann', 'bob'])
@@ -53,7 +53,7 @@ describe('the garbage collection sweep', () => {
 
   it('never passes the oldest snapshot a request still holds', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), { windowMs: 0 })
+    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: 0 })
     const held = await snapshots.hold({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 1n } })
 
     expect(await sweeper.sweep()).toBe(1n)
@@ -65,7 +65,7 @@ describe('the garbage collection sweep', () => {
 
   it('never passes the revision the group index has applied', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(2n), { windowMs: 0 })
+    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(2n), nothingPlanted, { windowMs: 0 })
 
     expect(await sweeper.sweep()).toBe(2n)
     expect(await rows()).toEqual(['bob'])
