@@ -4,7 +4,7 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { describe, expect, it } from 'vitest'
 import { evaluate } from '../src/reference.ts'
-import { tuple } from './support/tuples.ts'
+import { tuple } from '@keymaker/service/test-support/stores'
 
 const documents = readFileSync(documentsSchemaFile, 'utf8')
 const groupsAndDocuments = [

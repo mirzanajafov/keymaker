@@ -14,9 +14,10 @@ export interface HarnessRun {
   seed: number
   durationMs: number
   bugs?: readonly PlantedBug[]
-  clients?: number
-  quantumMs?: number
 }
+
+const clients = 8
+const quantumMs = 200
 
 function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
   const recent = recorder.acknowledged.slice(-20)
@@ -64,7 +65,7 @@ async function step(recorder: Recorder, random: Random, client: number, recently
   }
 }
 
-export async function runHarness({ url, schema, seed, durationMs, bugs = [], clients = 8, quantumMs = 200 }: HarnessRun): Promise<History> {
+export async function runHarness({ url, schema, seed, durationMs, bugs = [] }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
   const recorder = await Recorder.start(url, schema, {
     bugs,
@@ -89,7 +90,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], cli
         while (Date.now() < deadline) await step(recorder, random, client, recentlySent)
       }),
     )
-    return await recorder.history()
+    return recorder.history()
   } finally {
     await recorder.close()
   }

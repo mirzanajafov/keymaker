@@ -4,20 +4,12 @@ import { nothingPlanted, type Planted, type PlantedBug } from '../src/planted/pl
 import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Revision } from '../src/store/tuples.ts'
-import { queryRows } from './support/databases.ts'
+import { queryRows, waitingOnLock } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, shown, touch } from './support/stores.ts'
 import { until } from './support/until.ts'
 
 const roadmap = { objectType: 'document', objectId: 'roadmap' }
 const jittered: Planted = { bugs: new Set(), pause: () => sleep(Math.random() * 3) }
-
-async function waitingOnLock(url: string): Promise<boolean> {
-  const [row] = await queryRows<{ waiting: boolean }>(
-    url,
-    'SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()) AS waiting',
-  )
-  return row?.waiting === true
-}
 
 describe('writing tuples', () => {
   it('gives each write the next revision, and head follows', async () => {

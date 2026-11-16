@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs'
 import type { PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
+import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
+import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
+import { until } from '@keymaker/service/test-support/until'
 import type { Update } from '@keymaker/service/store/tuples'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { type Delay, Recorder } from '../src/recorder.ts'
 import { verify } from '../src/verify.ts'
-import { aMigratedDatabase, run, waitingOnLock } from './support/databases.ts'
-import { tuple } from './support/tuples.ts'
-import { until } from './support/until.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const anHour = 3_600_000
@@ -52,7 +52,7 @@ describe('sequence-revision', () => {
     const version = await recorder.writeContent(4, 'roadmap', 'alice')
     if (version) await recorder.check(5, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
 
-    return verify(schema, await recorder.history())
+    return verify(schema, recorder.history())
   }
 
   it('finds nothing wrong when revisions come from the head row', async () => {
@@ -75,14 +75,14 @@ describe('quantize-ignores-zookie', () => {
     const recorder = await aRecorder(url, bugs)
     await recorder.write(0, [touch('document:roadmap#viewer@user:bob'), touch('document:roadmap#owner@user:alice')])
     await recorder.write(1, [remove('document:roadmap#viewer@user:bob')])
-    await run(
+    await queryRows(
       url,
       "UPDATE revisions SET written_at = CASE rev WHEN 1 THEN clock_timestamp() - interval '2 hours' ELSE clock_timestamp() + interval '2 hours' END",
     )
     const version = await recorder.writeContent(2, 'roadmap', 'alice')
     if (version) await recorder.check(3, bobViewsRoadmap, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
 
-    return verify(schema, await recorder.history())
+    return verify(schema, recorder.history())
   }
 
   it('finds nothing wrong when the zookie lifts the snapshot above the window', async () => {

@@ -15,7 +15,8 @@
     "comments:check": "node tools/check-comments.ts",
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
-    "test:harness": "vitest run --project harness --reporter=verbose"
+    "test:harness": "vitest run --project harness --reporter=verbose",
+    "proof:reverify": "node --experimental-transform-types --no-warnings proof/src/reverify.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
