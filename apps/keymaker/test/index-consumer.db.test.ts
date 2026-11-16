@@ -1,14 +1,52 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { checkDeadlineMs } from '../src/check/checker.ts'
 import { IndexConsumer } from '../src/groups/index-consumer.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
-import type { TupleStore } from '../src/store/tuple-store.ts'
+import { Database } from '../src/store/database.ts'
+import { TupleStore } from '../src/store/tuple-store.ts'
+import type { Change, Revision, Update } from '../src/store/tuples.ts'
 import { documentsSchema } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
 const schema = compileSchema(documentsSchema)
 const una = { type: 'user', id: 'una', relation: '' }
+
+class StoreThatWritesDuringARead extends TupleStore {
+  written: Revision | undefined
+  private notifications = 0
+  private duringTheNextRead: Update[] | undefined
+
+  writeDuringTheNextRead(updates: Update[]): void {
+    this.duringTheNextRead = updates
+  }
+
+  override async onChanges(notify: () => void): Promise<() => void> {
+    return super.onChanges(() => {
+      this.notifications += 1
+      notify()
+    })
+  }
+
+  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+    const read = await super.readChanges(after, maxRevisions)
+    const updates = this.duringTheNextRead
+    if (updates) {
+      this.duringTheNextRead = undefined
+      const before = this.notifications
+      this.written = await this.write(updates)
+      await until(() => Promise.resolve(this.notifications > before), 'the notification of the write')
+    }
+    return read
+  }
+}
+
+function aDatabase(url: string): Database {
+  const database = new Database(url, checkDeadlineMs)
+  onTestFinished(() => database.close())
+  return database
+}
 
 async function aConsumer(store: TupleStore, pollMs: number): Promise<IndexConsumer> {
   const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs, revisionsPerRead: 100 })
@@ -44,5 +82,16 @@ describe('the index consumer', () => {
 
     expect([...index.containing('group', 'member', ['eng', 'backend'], una, joined)]).toEqual(['eng', 'backend'])
     expect([...index.containing('group', 'member', ['eng', 'backend'], una, left)]).toEqual(['backend'])
+  })
+
+  it('reads again at once when a write commits while it is reading, instead of waiting for the poll', async () => {
+    const store = new StoreThatWritesDuringARead(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    await store.write([create('group:eng#member@group:backend#member')])
+    store.writeDuringTheNextRead([create('group:backend#member@user:una')])
+
+    const { index } = await aConsumer(store, 60_000)
+    await until(() => Promise.resolve(store.written !== undefined && index.applied >= store.written), 'the index to apply the write made during its read')
+
+    expect([...index.containing('group', 'member', ['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
   })
 })

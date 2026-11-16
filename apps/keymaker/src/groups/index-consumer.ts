@@ -13,6 +13,7 @@ export interface ConsumerOptions {
 export class IndexConsumer {
   private readonly logger = new Logger(IndexConsumer.name)
   private stopped = false
+  private notified = false
   private wake: () => void = () => undefined
   private running: Promise<void> = Promise.resolve()
   private unlisten: () => void = () => undefined
@@ -28,6 +29,7 @@ export class IndexConsumer {
     const { tuples, at } = await store.readGroupLike(schema.groupLike, options.fullReadTimeoutMs)
     const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, options)
     consumer.unlisten = await store.onChanges(() => {
+      consumer.notified = true
       consumer.wake()
     })
     consumer.running = consumer.follow()
@@ -56,6 +58,7 @@ export class IndexConsumer {
 
   private async follow(): Promise<void> {
     while (!this.stopped) {
+      this.notified = false
       try {
         await this.catchUp()
       } catch (error) {
@@ -66,7 +69,7 @@ export class IndexConsumer {
   }
 
   private async nap(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.notified) return
     const woken = Promise.withResolvers<undefined>()
     const wake = () => {
       woken.resolve(undefined)
