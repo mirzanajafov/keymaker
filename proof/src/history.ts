@@ -1,8 +1,11 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
+import type { ResolvedSnapshot } from '@keymaker/service/check/snapshots'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
 export type RecordedConsistency =
   { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Revision }
+
+export type Operation = 'write' | 'check' | 'read'
 
 interface Timed {
   client: number
@@ -12,9 +15,17 @@ interface Timed {
 
 export type Entry =
   | (Timed & { kind: 'write'; id: number; updates: Update[]; revision: Revision })
-  | (Timed & { kind: 'check'; question: CheckQuestion; consistency: RecordedConsistency; snapshot: Revision; allowed: boolean; version: Version | undefined })
+  | (Timed & {
+      kind: 'check'
+      question: CheckQuestion
+      consistency: RecordedConsistency
+      snapshot: Revision
+      chosenBy: ResolvedSnapshot['chosenBy']
+      allowed: boolean
+      version: Version | undefined
+    })
   | (Timed & { kind: 'read'; filter: TupleFilter; snapshot: Revision; tuples: Tuple[] })
-  | (Timed & { kind: 'failure'; operation: string; code: string; message: string })
+  | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string })
 
 export interface Version {
   document: string
@@ -33,7 +44,31 @@ export interface History {
   entries: Entry[]
   versions: Version[]
   pauses: Pause[]
-  writtenAt: Map<Revision, number>
   quantumMs: number
   clockSlackMs: number
+}
+
+function revive(_key: string, value: unknown): unknown {
+  if (typeof value === 'object' && value !== null && 'bigint' in value && typeof value.bigint === 'string' && Object.keys(value).length === 1)
+    return BigInt(value.bigint)
+  return value
+}
+
+export function serialize(history: History): string {
+  return JSON.stringify(history, (_key, value: unknown) => (typeof value === 'bigint' ? { bigint: value.toString() } : value))
+}
+
+function isHistory(value: unknown): value is History {
+  if (typeof value !== 'object' || value === null) return false
+  const fields: Record<string, unknown> = { ...value }
+  return (
+    ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
+    ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number')
+  )
+}
+
+export function deserialize(text: string): History {
+  const parsed: unknown = JSON.parse(text, revive)
+  if (!isHistory(parsed)) throw new Error('the file is not a recorded harness history')
+  return parsed
 }
