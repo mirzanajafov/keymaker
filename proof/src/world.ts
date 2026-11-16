@@ -95,7 +95,7 @@ export function initialTuples(random: Random): Tuple[] {
 
 export function randomUpdates(random: Random, recentlySent: readonly Update[]): Update[] {
   const touched = recentlySent.filter(({ op }) => op !== 'delete')
-  if (random.chance(0.25) && touched.length > 0) {
+  if (random.chance(0.4) && touched.length > 0) {
     const { tuple } = random.pick(touched)
     if (!seeded.has(JSON.stringify(tuple))) return [{ op: 'delete', tuple }]
   }

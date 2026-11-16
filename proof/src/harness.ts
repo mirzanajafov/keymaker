@@ -36,8 +36,8 @@ const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-snapshot-and-evaluation': { chance: 0.3, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
-  'before-index-apply': { chance: 0.15, upToMs: 400 },
-  'before-change-read': { chance: 0.1, upToMs: 50 },
+  'before-index-apply': { chance: 0.075, upToMs: 800 },
+  'before-change-read': { chance: 0.01, upToMs: 2000 },
 }
 
 const sweeps = [
@@ -83,13 +83,20 @@ async function atTheWindowAndTheHead(recorder: Recorder, client: number, questio
   await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
 }
 
-async function step(recorder: Recorder, random: Random, client: number, recentlySent: Update[]): Promise<void> {
+interface Sent {
+  recent: Update[]
+  revoked: Tuple[]
+}
+
+async function step(recorder: Recorder, random: Random, client: number, sent: Sent): Promise<void> {
   if (random.chance(0.002)) recorder.rebuildIndex()
   const roll = random.next()
   if (roll < 0.25) {
-    const updates = randomUpdates(random, recentlySent)
-    recentlySent.push(...updates)
-    recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
+    const updates = randomUpdates(random, sent.recent)
+    sent.recent.push(...updates)
+    sent.recent.splice(0, Math.max(0, sent.recent.length - 4))
+    sent.revoked.push(...updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple))
+    sent.revoked.splice(0, Math.max(0, sent.revoked.length - 16))
     const askAfter = random.chance(0.5)
     const question = questionAbout(random, random.pick(updates).tuple)
     const written = await recorder.write(client, updates)
@@ -104,10 +111,11 @@ async function step(recorder: Recorder, random: Random, client: number, recently
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
-      if (random.chance(0.5) && recentlySent.length > 0) {
-        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent).tuple))
+      if (random.chance(0.5) && sent.recent.length > 0) {
+        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(sent.recent).tuple))
       } else {
-        await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
+        const question = random.chance(0.3) && sent.revoked.length > 0 ? questionAbout(random, random.pick(sent.revoked)) : randomQuestion(random)
+        await recorder.check(client, question, randomConsistency(random, recorder))
       }
     }
   } else {
@@ -132,7 +140,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
   })
   try {
     const deadline = Date.now() + durationMs
-    const recentlySent: Update[] = []
+    const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
     const watcher = setInterval(() => {
       if (stopWhen?.(recorder.history())) stopped = true
@@ -141,7 +149,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
       await Promise.all(
         Array.from({ length: clients }, async (_, client) => {
           const random = new Random(seed * 31 + client + 1)
-          while (Date.now() < deadline && !stopped) await step(recorder, random, client, recentlySent)
+          while (Date.now() < deadline && !stopped) await step(recorder, random, client, sent)
         }),
       )
     } finally {
