@@ -29,3 +29,27 @@ describe('the window under clock skew', () => {
     expect(await snapshots.resolve({ mode: 'minimize_latency' })).toBe(2n)
   })
 })
+
+describe('revisions a write reported', () => {
+  it('needs no head read for a zookie at or below a revision a write said it committed', async () => {
+    let headReads = 0
+    const snapshots = await Snapshots.load(
+      {
+        head: () => {
+          headReads += 1
+          return Promise.resolve(10n)
+        },
+        epochs: () => Promise.resolve([{ epoch: 1, startedAfter: 0n }]),
+        quantizedRevision: () => Promise.resolve({ boundary: new Date(), now: new Date(), revision: 0n }),
+      },
+      60_000,
+    )
+
+    snapshots.noteCommitted(7n)
+
+    expect(await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 7n } })).toBe(7n)
+    expect(headReads).toBe(0)
+    expect(await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })).toBe(8n)
+    expect(headReads).toBe(1)
+  })
+})

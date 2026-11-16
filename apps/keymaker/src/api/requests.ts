@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { CheckQuestion } from '../check/checker.ts'
 import type { Consistency } from '../check/snapshots.ts'
 import { decodeZookie } from '../check/zookie.ts'
@@ -151,11 +152,16 @@ export function parseWrite(value: unknown): WriteRequest {
   return { updates, preconditions }
 }
 
-export function encodeCursor(readAt: string, last: string): string {
-  return Buffer.from(JSON.stringify({ readAt, after: last })).toString('base64url')
+function filterDigest({ objectType, objectId, relation, subjectType, subjectId, subjectRelation }: TupleFilter): string {
+  const fields = [objectType, objectId, relation, subjectType, subjectId, subjectRelation].map((value) => value ?? null)
+  return createHash('sha256').update(JSON.stringify(fields)).digest('base64url').slice(0, 22)
 }
 
-function decodeCursor(value: unknown): { consistency: Consistency; after: Tuple } {
+export function encodeCursor(readAt: string, last: string, filter: TupleFilter): string {
+  return Buffer.from(JSON.stringify({ readAt, after: last, filter: filterDigest(filter) })).toString('base64url')
+}
+
+function decodeCursor(value: unknown, filter: TupleFilter): { consistency: Consistency; after: Tuple } {
   const cursorText = text(value, 'cursor')
   let decoded: unknown
   try {
@@ -163,7 +169,8 @@ function decodeCursor(value: unknown): { consistency: Consistency; after: Tuple 
   } catch {
     throw invalid(`'${cursorText}' is not a cursor`)
   }
-  const cursor = body(decoded, 'the cursor', ['readAt', 'after'])
+  const cursor = body(decoded, 'the cursor', ['readAt', 'after', 'filter'])
+  if (cursor.filter !== filterDigest(filter)) throw invalid('the cursor was made for a different filter')
   return { consistency: { mode: 'at_exact_snapshot', zookie: decodeZookie(text(cursor.readAt, 'cursor.readAt')) }, after: parseTuple(cursor.after) }
 }
 
@@ -176,5 +183,5 @@ export function parseRead(value: unknown): ReadRequest {
   const filter = parseFilter(request.filter)
   if (request.cursor === undefined) return { filter, consistency: parseConsistency(request.consistency), after: undefined, limit }
   if (request.consistency !== undefined) throw invalid('a read with a cursor reads the snapshot of the first page, so it takes no consistency')
-  return { filter, ...decodeCursor(request.cursor), limit }
+  return { filter, ...decodeCursor(request.cursor, filter), limit }
 }

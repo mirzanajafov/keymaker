@@ -24,6 +24,7 @@ export class TuplesController {
     const { updates, preconditions } = parseWrite(body)
     for (const { tuple } of updates) refuseOutsideSchema(this.schema, tuple, () => formatTuple(tuple))
     const revision = await this.store.write(updates, preconditions)
+    this.snapshots.noteCommitted(revision)
     return { writtenAt: encodeZookie({ epoch: this.snapshots.epoch, revision }) }
   }
 
@@ -36,6 +37,6 @@ export class TuplesController {
     const page = found.slice(0, limit).map(formatTuple)
     const readAt = encodeZookie({ epoch: this.snapshots.epoch, revision: snapshot })
     const last = page.at(-1)
-    return { tuples: page, readAt, cursor: found.length > limit && last !== undefined ? encodeCursor(readAt, last) : null }
+    return { tuples: page, readAt, cursor: found.length > limit && last !== undefined ? encodeCursor(readAt, last, filter) : null }
   }
 }

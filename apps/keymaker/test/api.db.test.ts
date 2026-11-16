@@ -164,6 +164,17 @@ describe('the HTTP API', () => {
     })
   })
 
+  it('refuses a cursor reused with a different filter', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const { body: written } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'))
+    const first = await call(app, '/v1/read', { filter: { objectType: 'document', objectId: 'roadmap' }, consistency: fresh(written.writtenAt), limit: 1 })
+
+    expect(await call(app, '/v1/read', { filter: { objectType: 'document', objectId: 'plans' }, cursor: first.body.cursor, limit: 1 })).toEqual({
+      status: 400,
+      body: { code: 'invalid_argument', message: 'the cursor was made for a different filter' },
+    })
+  })
+
   it('pages a read from the snapshot of its first page, unchanged by later writes', async () => {
     const app = await anAppOnAnEmptyDatabase()
     const { body: written } = await call(app, '/v1/write', writeOf(...['ann', 'bob', 'cat'].map((user) => `document:roadmap#viewer@user:${user}`)))
