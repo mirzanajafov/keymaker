@@ -77,15 +77,17 @@ class NestedGroups implements IndexedRelation {
   }
 
   containing(groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string> {
-    if (subject.relation !== '' && (subject.type !== this.type || subject.relation !== this.relation)) return new Set()
-    return new Set(groups.filter((group) => this.contains(group, subject, snapshot)))
+    if (subject.relation !== '') {
+      if (subject.type !== this.type || subject.relation !== this.relation) return new Set()
+      return new Set(groups.filter((group) => this.descendants.at(group, snapshot).has(subject.id)))
+    }
+    const direct = this.memberOf.at(memberKey(subject.type, subject.id), snapshot)
+    return new Set(groups.filter((group) => this.holds(group, direct, snapshot)))
   }
 
-  private contains(group: string, subject: SubjectRef, snapshot: Revision): boolean {
-    const inside = this.descendants.at(group, snapshot)
-    if (subject.relation !== '') return inside.has(subject.id)
-    const direct = this.memberOf.at(memberKey(subject.type, subject.id), snapshot)
+  private holds(group: string, direct: ReadonlySet<string>, snapshot: Revision): boolean {
     if (direct.has(group)) return true
+    const inside = this.descendants.at(group, snapshot)
     const [smaller, larger] = direct.size <= inside.size ? [direct, inside] : [inside, direct]
     for (const member of smaller) if (larger.has(member)) return true
     return false
