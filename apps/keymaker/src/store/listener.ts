@@ -2,10 +2,12 @@ import { Logger } from '@nestjs/common'
 import pg from 'pg'
 
 const listenAgainAfterMs = 1000
+const connectTimeoutMs = 5000
 
 export class Listener {
   private readonly logger = new Logger(Listener.name)
   private client: pg.Client | undefined
+  private connecting: Promise<void> = Promise.resolve()
   private stopped = false
   private retry: NodeJS.Timeout | undefined
 
@@ -24,11 +26,12 @@ export class Listener {
   async stop(): Promise<void> {
     this.stopped = true
     clearTimeout(this.retry)
+    await this.connecting
     await this.client?.end()
   }
 
   private async connect(): Promise<void> {
-    const client = new pg.Client({ connectionString: this.url })
+    const client = new pg.Client({ connectionString: this.url, keepAlive: true, connectionTimeoutMillis: connectTimeoutMs })
     client.on('notification', () => {
       this.onNotify()
     })
@@ -52,15 +55,17 @@ export class Listener {
   private listenAgainLater(failedBefore = false): void {
     this.client = undefined
     this.retry = setTimeout(() => {
-      this.connect().then(
+      this.connecting = this.connect().then(
         () => {
+          if (this.stopped) return
           this.logger.log(`listening on ${this.channel} again`)
           this.onNotify()
         },
         (error: unknown) => {
+          if (this.stopped) return
           if (!failedBefore)
             this.logger.error(`could not listen on ${this.channel} again, and keeps trying: ${error instanceof Error ? error.message : String(error)}`)
-          if (!this.stopped) this.listenAgainLater(true)
+          this.listenAgainLater(true)
         },
       )
     }, listenAgainAfterMs)
