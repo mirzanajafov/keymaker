@@ -357,3 +357,29 @@ describe('deduplication', () => {
     expect(checker.stats.joinedAnswers).toBe(0)
   })
 })
+
+describe('exclusions over cycles', () => {
+  const banThroughACycle = [
+    'document:roadmap#viewer@user:bob',
+    'document:roadmap#banned@group:aaa#member',
+    'group:aaa#member@group:bbb#member',
+    'group:bbb#member@group:aaa#member',
+    'group:aaa#member@group:ccc#member',
+    'group:ccc#member@group:ddd#member',
+    'group:ddd#member@user:bob',
+  ]
+
+  it.each([
+    ['the document first', ['document:roadmap#view@user:bob', 'group:bbb#member@user:bob']],
+    ['the group first', ['group:bbb#member@user:bob', 'document:roadmap#view@user:bob']],
+  ])('answers a ban through a group cycle the same from either root, with %s', async (_, order) => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(banThroughACycle.map(create))
+    const checker = aChecker(url)
+
+    const answers = new Map<string, boolean>()
+    for (const asked of order) answers.set(asked, (await checker.check(question(asked), head)).allowed)
+
+    expect(Object.fromEntries(answers)).toEqual({ 'document:roadmap#view@user:bob': false, 'group:bbb#member@user:bob': true })
+  })
+})
