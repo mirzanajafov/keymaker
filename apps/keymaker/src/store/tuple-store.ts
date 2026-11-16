@@ -129,14 +129,14 @@ function refuseBelowHorizon(after: Revision, horizon: Revision): void {
 
 export class TupleStore {
   private readonly sequenceRevision: boolean
-  private readonly horizonBeforeChanges: boolean
+  private readonly checksHorizonInRead: boolean
 
   constructor(
     private readonly database: Database,
     private readonly planted: Planted,
   ) {
     this.sequenceRevision = planted.bugs.has('sequence-revision')
-    this.horizonBeforeChanges = planted.bugs.has('gc-past-index')
+    this.checksHorizonInRead = !planted.bugs.has('gc-past-index')
   }
 
   async head(): Promise<Revision> {
@@ -178,12 +178,11 @@ export class TupleStore {
   }
 
   async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
-    if (this.horizonBeforeChanges) refuseBelowHorizon(after, await this.horizon())
     if (this.planted.pause) await this.planted.pause('before-change-read', String(after))
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
-      if (!this.horizonBeforeChanges) refuseBelowHorizon(after, await this.readHorizon(transaction))
+      if (this.checksHorizonInRead) refuseBelowHorizon(after, await this.readHorizon(transaction))
       if (after === head) return { changes: [], through: head }
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest
