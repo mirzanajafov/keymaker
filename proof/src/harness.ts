@@ -65,13 +65,18 @@ async function sweep(recorder: Recorder, random: Random, client: number, { objec
   )
 }
 
+async function atTheWindowAndTheHead(recorder: Recorder, client: number, question: CheckQuestion): Promise<void> {
+  await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
+}
+
 async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
   const roll = random.next()
   if (roll < 0.25) {
     const updates = randomUpdates(random)
     recentlySent.push(...updates.map(({ tuple }) => tuple))
     recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
-    await recorder.write(client, updates)
+    const written = await recorder.write(client, updates)
+    if (written !== undefined && random.chance(0.5)) await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(updates).tuple))
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
@@ -83,8 +88,7 @@ async function step(recorder: Recorder, random: Random, client: number, recently
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
       if (recentlySent.length > 0 && random.chance(0.5)) {
-        const question = questionAbout(random, random.pick(recentlySent))
-        await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
+        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent)))
       } else {
         await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
       }
