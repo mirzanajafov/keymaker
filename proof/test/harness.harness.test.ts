@@ -20,7 +20,7 @@ const catchCapSeconds: [PlantedBug, number][] = [
   ['read-cache-no-revision', 10],
   ['cut-cached', 20],
   ['dedup-across-revisions', 10],
-  ['dedup-any-check', 15],
+  ['dedup-any-check', 10],
   ['cut-shared', 20],
 ]
 const settleMs = 1000
@@ -31,7 +31,7 @@ function aSeed(): number {
 
 function settledPart(history: History): History {
   const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
-  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
+  return { ...history, entries: history.entries.filter((entry) => (entry.kind !== 'check' && entry.kind !== 'read') || entry.ackAt < latest - settleMs) }
 }
 
 describe('the random harness', () => {
