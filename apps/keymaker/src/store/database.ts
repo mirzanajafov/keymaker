@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common'
 import pg from 'pg'
+import { KeymakerError } from '../errors.ts'
+
+const queryCanceled = '57014'
 
 const begin = {
   'read committed': 'BEGIN ISOLATION LEVEL READ COMMITTED',
@@ -16,7 +19,10 @@ export class Database implements Queryable {
   private readonly pool: pg.Pool
   private readonly logger = new Logger(Database.name)
 
-  constructor(url: string, statementTimeoutMs: number) {
+  constructor(
+    url: string,
+    private readonly statementTimeoutMs: number,
+  ) {
     this.pool = new pg.Pool({ connectionString: url, statement_timeout: statementTimeoutMs })
     this.pool.on('error', (error) => {
       this.logger.error(`idle database connection failed: ${error.message}`)
@@ -29,7 +35,7 @@ export class Database implements Queryable {
   }
 
   async query<Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<Row[]> {
-    return (await this.pool.query<Row>(sql, params)).rows
+    return this.run<Row>(this.pool, sql, params)
   }
 
   async transaction<T>(mode: TransactionMode, work: (transaction: Queryable) => Promise<T>): Promise<T> {
@@ -38,7 +44,7 @@ export class Database implements Queryable {
     try {
       await client.query(begin[mode])
       const result = await work({
-        query: async <Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []) => (await client.query<Row>(sql, params)).rows,
+        query: async <Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []) => this.run<Row>(client, sql, params),
       })
       await client.query('COMMIT')
       return result
@@ -50,6 +56,17 @@ export class Database implements Queryable {
       throw error
     } finally {
       client.release(broken)
+    }
+  }
+
+  private async run<Row extends pg.QueryResultRow>(queryable: pg.Pool | pg.PoolClient, sql: string, params: unknown[]): Promise<Row[]> {
+    try {
+      return (await queryable.query<Row>(sql, params)).rows
+    } catch (error) {
+      if (error instanceof pg.DatabaseError && error.code === queryCanceled) {
+        throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(this.statementTimeoutMs)} ms statement timeout`)
+      }
+      throw error
     }
   }
 

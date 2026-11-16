@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { Logger } from '@nestjs/common'
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
-import { anApp, call, documentsSchemaFile } from './support/apps.ts'
-import { disconnectEveryone } from './support/databases.ts'
+import { anApp, call, documentsSchemaFile, serviceToken } from './support/apps.ts'
+import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create } from './support/stores.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
@@ -232,5 +232,46 @@ describe('starting the service', () => {
     const app = await anApp(await aMigratedDatabase(), { schemaFile: documentsSchemaFile })
 
     expect((await app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200)
+  })
+})
+
+describe('answers outside the calls', () => {
+  beforeAll(() => {
+    Logger.overrideLogger(false)
+  })
+
+  it('answers 404, 413 and 415 with the code that matches the status', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const headers = { authorization: `Bearer ${serviceToken}` }
+
+    const missing = await app.inject({ method: 'POST', url: '/v1/nothing', payload: '{}', headers: { ...headers, 'content-type': 'application/json' } })
+    const tooLarge = await app.inject({
+      method: 'POST',
+      url: '/v1/write',
+      payload: JSON.stringify({ updates: [], padding: 'x'.repeat(2 * 1024 * 1024) }),
+      headers: { ...headers, 'content-type': 'application/json' },
+    })
+    const xml = await app.inject({ method: 'POST', url: '/v1/check', payload: '<check/>', headers: { ...headers, 'content-type': 'application/xml' } })
+
+    expect([missing, tooLarge, xml].map((response) => [response.statusCode, response.json<{ code: string }>().code])).toEqual([
+      [404, 'not_found'],
+      [413, 'payload_too_large'],
+      [415, 'unsupported_media_type'],
+    ])
+  })
+
+  it('answers health from the database, and 503 once the database is gone', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url)
+    const name = new URL(url).pathname.slice(1)
+    expect((await app.inject({ method: 'GET', url: '/health' })).json()).toEqual({ status: 'ok' })
+
+    await disconnectEveryone(url)
+    await queryRows(adminUrl, `ALTER DATABASE ${name} RENAME TO ${name}_away`)
+    onTestFinished(() => queryRows(adminUrl, `ALTER DATABASE ${name}_away RENAME TO ${name}`).then(() => undefined))
+    const health = await app.inject({ method: 'GET', url: '/health' })
+
+    expect(health.statusCode).toBe(503)
+    expect(health.json()).toMatchObject({ code: 'unavailable', message: expect.stringMatching(/^the database is not reachable: /) as unknown })
   })
 })

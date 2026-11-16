@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { onTestFinished } from 'vitest'
 
-const adminUrl = process.env.TEST_DATABASE_ADMIN_URL ?? 'postgresql://keymaker:keymaker@127.0.0.1:5460/postgres'
+export const adminUrl = process.env.TEST_DATABASE_ADMIN_URL ?? 'postgresql://keymaker:keymaker@127.0.0.1:5460/postgres'
 
 export async function queryRows<Row extends pg.QueryResultRow>(url: string, sql: string): Promise<Row[]> {
   const client = new pg.Client(url)
