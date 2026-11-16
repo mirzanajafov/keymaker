@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { compileSchema } from '@keymaker/service/schema/compile'
+import { documentsSchemaFile } from '@keymaker/service/schema/documents'
+import type { Schema } from '@keymaker/service/schema/schema'
 import { describe, expect, it } from 'vitest'
 import { evaluate, type StoredTuple } from '../src/reference.ts'
 
-const documents = readFileSync(new URL('../../apps/keymaker/schemas/documents.zed', import.meta.url), 'utf8')
+const documents = readFileSync(documentsSchemaFile, 'utf8')
 const groupsAndDocuments = [
   'definition user {}',
   'definition group {',
@@ -17,12 +19,12 @@ const groupsAndDocuments = [
   '}',
 ].join('\n')
 
+const tupleText = /^([^:#@]+):([^:#@]+)#([^:#@]+)@([^:#@]+):([^:#@]+)(?:#([^:#@]+))?$/
+
 function tuple(text: string): StoredTuple {
-  const [resource = '', subject = ''] = text.split('@')
-  const [object = '', relation = ''] = resource.split('#')
-  const [objectType = '', objectId = ''] = object.split(':')
-  const [subjectObject = '', subjectRelation = ''] = subject.split('#')
-  const [subjectType = '', subjectId = ''] = subjectObject.split(':')
+  const match = tupleText.exec(text)
+  if (!match) throw new Error(`not a tuple: ${text}`)
+  const [, objectType = '', objectId = '', relation = '', subjectType = '', subjectId = '', subjectRelation = ''] = match
   return { objectType, objectId, relation, subjectType, subjectId, subjectRelation }
 }
 
@@ -107,5 +109,49 @@ describe('the reference evaluator', () => {
 
     expect(allows('group:g0#member@user:una')).toBe(true)
     expect(allows('document:roadmap#view@user:una')).toBe(false)
+  })
+})
+
+describe('the reference evaluator on questions it cannot answer', () => {
+  it('refuses a relation the type does not have, instead of answering denied', () => {
+    const model = evaluate(compileSchema(documents), [tuple('document:roadmap#viewer@user:bob')])
+
+    expect(() => model.allows('document', 'roadmap', 'share', { type: 'user', id: 'bob', relation: '' })).toThrow(
+      "type 'document' has no relation or permission 'share'",
+    )
+  })
+
+  it('refuses a schema with a cycle through the right side of -, which the compiler never lets through', () => {
+    const at = { line: 1, column: 1 }
+    const unstratifiable: Schema = {
+      types: new Map([
+        [
+          'document',
+          {
+            name: 'document',
+            members: new Map([
+              ['viewer', { kind: 'relation' as const, name: 'viewer', subjects: [{ type: 'user', relation: undefined, at }], at }],
+              [
+                'view',
+                {
+                  kind: 'permission' as const,
+                  name: 'view',
+                  at,
+                  rewrite: {
+                    kind: 'exclusion' as const,
+                    base: { kind: 'computed' as const, name: 'viewer', at },
+                    subtracted: { kind: 'computed' as const, name: 'view', at },
+                  },
+                },
+              ],
+            ]),
+          },
+        ],
+        ['user', { name: 'user', members: new Map() }],
+      ]),
+      groupLike: new Set(),
+    }
+
+    expect(() => evaluate(unstratifiable, [tuple('document:roadmap#viewer@user:bob')])).toThrow('the schema is not stratifiable')
   })
 })

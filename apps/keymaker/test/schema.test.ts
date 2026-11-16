@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { compileSchema } from '../src/schema/compile.ts'
+import { documentsSchemaFile } from '../src/schema/documents.ts'
 
 const lines = (...rows: string[]) => rows.join('\n')
 const users = 'definition user {}'
@@ -10,7 +11,7 @@ const invalidName = 'is not a valid name: names have 3 to 64 lowercase letters, 
 
 describe('compiling a schema', () => {
   it('compiles the documents schema, with group#member as its only group-like relation', async () => {
-    const schema = compileSchema(await readFile(new URL('../schemas/documents.zed', import.meta.url), 'utf8'))
+    const schema = compileSchema(await readFile(documentsSchemaFile, 'utf8'))
 
     expect([...schema.types.keys()]).toEqual(['user', 'group', 'folder', 'document'])
     expect([...schema.groupLike]).toEqual(['group#member'])

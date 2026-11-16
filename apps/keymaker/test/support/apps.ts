@@ -1,11 +1,10 @@
-import { fileURLToPath } from 'node:url'
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { onTestFinished } from 'vitest'
 import { createApp } from '../../src/bootstrap.ts'
 import type { Config } from '../../src/config.ts'
+import { documentsSchemaFile } from '../../src/schema/documents.ts'
 
 export const serviceToken = 'test-only-service-token-not-a-secret'
-export const documentsSchemaFile = fileURLToPath(new URL('../../schemas/documents.zed', import.meta.url))
 
 export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
   const app = await createApp({ port: 0, databaseUrl: url, serviceToken, schemaFile: documentsSchemaFile, quantumMs: 3_600_000, ...overrides })

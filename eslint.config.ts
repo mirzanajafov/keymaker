@@ -20,12 +20,29 @@ const noComments: Rule.RuleModule = {
   },
 }
 
-export default defineConfig({ ignores: ['**/dist'] }, js.configs.recommended, tseslint.configs.strictTypeChecked, tseslint.configs.stylisticTypeChecked, {
-  linterOptions: { noInlineConfig: true },
-  languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
-  plugins: { repo: { rules: { 'no-comments': noComments } } },
-  rules: {
-    'repo/no-comments': 'error',
-    '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
+export default defineConfig(
+  { ignores: ['**/dist'] },
+  js.configs.recommended,
+  tseslint.configs.strictTypeChecked,
+  tseslint.configs.stylisticTypeChecked,
+  {
+    linterOptions: { noInlineConfig: true },
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { repo: { rules: { 'no-comments': noComments } } },
+    rules: {
+      'repo/no-comments': 'error',
+      '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
+    },
   },
-})
+  {
+    files: ['proof/src/reference.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [{ regex: '^@keymaker/service/(?!schema/)', message: 'The reference evaluator shares only the schema with the engine.' }],
+        },
+      ],
+    },
+  },
+)

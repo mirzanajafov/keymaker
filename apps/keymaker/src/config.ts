@@ -1,4 +1,4 @@
-import { fileURLToPath } from 'node:url'
+import { documentsSchemaFile } from './schema/documents.ts'
 
 export interface Config {
   port: number
@@ -9,7 +9,6 @@ export interface Config {
 }
 
 const shortestServiceToken = 32
-const documentsSchema = fileURLToPath(new URL('../schemas/documents.zed', import.meta.url))
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
@@ -18,7 +17,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
     serviceToken,
-    schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchema : env.SCHEMA_FILE,
+    schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchemaFile : env.SCHEMA_FILE,
     quantumMs: readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000),
   }
 }

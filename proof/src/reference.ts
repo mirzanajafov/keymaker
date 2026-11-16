@@ -54,9 +54,8 @@ function strata(schema: Schema): Map<string, number> {
     [...type.members.keys()].map((member) => ({ node: `${type.name}#${member}`, deps: dependencies(schema, type.name, member) })),
   )
   const stratum = new Map(graph.map(({ node }) => [node, 0]))
-  let changed = true
-  while (changed) {
-    changed = false
+  for (let round = 0; ; round += 1) {
+    let changed = false
     for (const { node, deps } of graph) {
       const needed = Math.max(0, ...deps.map(({ on, subtracted }) => (stratum.get(on) ?? 0) + (subtracted ? 1 : 0)))
       if (needed > (stratum.get(node) ?? 0)) {
@@ -64,34 +63,30 @@ function strata(schema: Schema): Map<string, number> {
         changed = true
       }
     }
+    if (!changed) return stratum
+    if (round > graph.length) throw new Error('the schema is not stratifiable: a cycle runs through the right side of -')
   }
-  return stratum
 }
 
 export class ReferenceModel {
-  constructor(private readonly members: ReadonlyMap<string, ReadonlySet<string>>) {}
+  constructor(
+    private readonly schema: Schema,
+    private readonly members: ReadonlyMap<string, ReadonlySet<string>>,
+  ) {}
 
   allows(objectType: string, objectId: string, relation: string, subject: Subject): boolean {
+    if (!this.schema.types.get(objectType)?.members.has(relation)) throw new Error(`type '${objectType}' has no relation or permission '${relation}'`)
     return this.members.get(atom(objectType, objectId, relation))?.has(atom(subject.type, subject.id, subject.relation)) ?? false
   }
 }
 
 export function evaluate(schema: Schema, tuples: readonly StoredTuple[]): ReferenceModel {
-  const objects = new Map<string, Set<string>>()
-  const stored = new Map<string, StoredTuple[]>()
-  const addObject = (type: string, id: string) => {
-    const ids = objects.get(type)
-    if (ids) ids.add(id)
-    else objects.set(type, new Set([id]))
-  }
-  for (const tuple of tuples) {
-    addObject(tuple.objectType, tuple.objectId)
-    addObject(tuple.subjectType, tuple.subjectId)
-    const key = atom(tuple.objectType, tuple.objectId, tuple.relation)
-    const here = stored.get(key)
-    if (here) here.push(tuple)
-    else stored.set(key, [tuple])
-  }
+  const sides = tuples.flatMap((tuple) => [
+    { type: tuple.objectType, id: tuple.objectId },
+    { type: tuple.subjectType, id: tuple.subjectId },
+  ])
+  const objects = new Map([...Map.groupBy(sides, ({ type }) => type)].map(([type, found]) => [type, new Set(found.map(({ id }) => id))]))
+  const stored = Map.groupBy(tuples, (tuple) => atom(tuple.objectType, tuple.objectId, tuple.relation))
 
   const members = new Map<string, Set<string>>()
   const membersOf = (type: string, id: string, relation: string): ReadonlySet<string> => members.get(atom(type, id, relation)) ?? new Set()
@@ -149,5 +144,5 @@ export function evaluate(schema: Schema, tuples: readonly StoredTuple[]): Refere
       }
     }
   }
-  return new ReferenceModel(members)
+  return new ReferenceModel(schema, members)
 }
