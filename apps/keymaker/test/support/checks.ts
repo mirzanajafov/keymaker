@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs'
 import { onTestFinished } from 'vitest'
 import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
 import { compileSchema } from '../../src/schema/compile.ts'
+import { documentsSchemaFile } from '../../src/schema/documents.ts'
 import { CheckReads, type HeldSubject } from '../../src/store/check-reads.ts'
 import { Database } from '../../src/store/database.ts'
 import type { Revision, SubjectRef } from '../../src/store/tuples.ts'
 
-export const documentsSchema = readFileSync(new URL('../../schemas/documents.zed', import.meta.url), 'utf8')
+export const documentsSchema = readFileSync(documentsSchemaFile, 'utf8')
 
 export class CountingReads extends CheckReads {
   queries = 0

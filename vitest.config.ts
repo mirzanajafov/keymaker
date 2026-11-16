@@ -7,7 +7,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: ['apps/*/test/**/*.test.ts', 'tools/test/*.test.ts'],
+          include: ['apps/*/test/**/*.test.ts', 'proof/test/**/*.test.ts', 'tools/test/*.test.ts'],
           exclude: [...configDefaults.exclude, '**/*.db.test.ts'],
         },
       },
@@ -15,7 +15,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'db',
-          include: ['apps/*/test/**/*.db.test.ts'],
+          include: ['apps/*/test/**/*.db.test.ts', 'proof/test/**/*.db.test.ts'],
           testTimeout: 30_000,
         },
       },
