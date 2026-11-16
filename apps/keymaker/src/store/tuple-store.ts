@@ -165,6 +165,7 @@ export class TupleStore {
   async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
+      if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest
       const rows = await transaction.query<TupleRow & { op: Change['op']; revision: string }>(

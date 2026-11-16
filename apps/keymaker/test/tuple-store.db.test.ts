@@ -153,6 +153,14 @@ describe('the change log', () => {
     ])
   })
 
+  it('refuses a revision above head, so a consumer never resumes from behind where it was', async () => {
+    const store = aStore(await aMigratedDatabase())
+    await store.write([create('document:roadmap#viewer@user:bob')])
+
+    await expect(store.readChanges(2n, 10)).rejects.toMatchObject({ code: 'revision_from_future', message: 'revision 2 is above head 1' })
+    expect(await store.readChanges(1n, 10)).toEqual({ changes: [], through: 1n })
+  })
+
   it('stops after whole revisions when asked for fewer revisions than head is ahead', async () => {
     const store = aStore(await aMigratedDatabase())
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
