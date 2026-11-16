@@ -8,6 +8,7 @@ const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
 
 const rules: CommentRule[] = [
   { name: /\.sql$/, comment: /--|\/\*/ },
+  { name: /\.zed$/, comment: /\/\/|\/\*/ },
   { name: /\.md$/, comment: /<!--|^ {0,3}\[[^\]]*\]:\s*(#|<>)/ },
   { name: /\.sh$/, comment: /#/, shebang: true },
   { name: /\.ya?ml$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },

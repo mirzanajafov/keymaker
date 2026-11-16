@@ -5,6 +5,8 @@ describe('the comment check', () => {
   it.each([
     ['0001_revision_head.sql', 'SELECT 1 -- why'],
     ['0001_revision_head.sql', '/* why */'],
+    ['documents.zed', 'relation owner: user // why'],
+    ['documents.zed', '/** why */'],
     ['README.md', '<!-- why -->'],
     ['README.md', '[//]: # (why)'],
     ['README.md', '   [//]: # (why)'],

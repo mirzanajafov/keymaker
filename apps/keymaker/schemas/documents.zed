@@ -1,0 +1,24 @@
+definition user {}
+
+definition group {
+  relation member: user | group#member
+}
+
+definition folder {
+  relation parent: folder
+  relation owner: user
+  relation editor: user | group#member
+  relation viewer: user | group#member
+  permission edit = owner + editor + parent->edit
+  permission view = edit + viewer + parent->view
+}
+
+definition document {
+  relation folder: folder
+  relation owner: user
+  relation editor: user | group#member
+  relation viewer: user | group#member
+  relation banned: user | group#member
+  permission edit = (owner + editor + folder->edit) - banned
+  permission view = (edit + viewer + folder->view) - banned
+}
