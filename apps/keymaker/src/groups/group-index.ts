@@ -53,10 +53,24 @@ class NestedGroups {
 
   constructor(private readonly deleteShortcut: boolean) {}
 
+  build(tuples: readonly Tuple[], at: Revision): void {
+    const groupsOf = new Map<string, Set<string>>()
+    for (const { objectId, subjectType, subjectId, subjectRelation } of tuples) {
+      if (subjectRelation === '') {
+        link(groupsOf, memberKey(subjectType, subjectId), objectId)
+      } else {
+        link(this.children, objectId, subjectId)
+        link(this.parents, subjectId, objectId)
+      }
+    }
+    for (const [member, groups] of groupsOf) this.memberOf.set(member, groups, at)
+    for (const group of this.children.keys()) this.descendants.set(group, this.reachableFrom(group), at)
+  }
+
   contains(group: string, subject: SubjectRef, snapshot: Revision): boolean {
     const inside = this.descendants.at(group, snapshot)
     if (subject.relation !== '') return inside.has(subject.id)
-    const direct = this.memberOf.at(`${subject.type}:${subject.id}`, snapshot)
+    const direct = this.memberOf.at(memberKey(subject.type, subject.id), snapshot)
     if (direct.has(group)) return true
     const [smaller, larger] = direct.size <= inside.size ? [direct, inside] : [inside, direct]
     for (const member of smaller) if (larger.has(member)) return true
@@ -101,6 +115,10 @@ class NestedGroups {
   }
 }
 
+function memberKey(type: string, id: string): string {
+  return `${type}:${id}`
+}
+
 function without(members: ReadonlySet<string>, removed: string): Set<string> {
   const left = new Set(members)
   left.delete(removed)
@@ -141,7 +159,7 @@ export class GroupIndex {
     for (const key of groupLike) this.relations.set(key, new NestedGroups(planted.bugs.has('index-delete-shortcut')))
     this.oldest = at
     this.appliedThrough = at
-    for (const tuple of tuples) this.change('create', tuple, at)
+    for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => `${objectType}#${relation}`)) this.relations.get(key)?.build(held, at)
   }
 
   get applied(): Revision {
@@ -178,8 +196,8 @@ export class GroupIndex {
     const nested = this.relations.get(`${objectType}#${relation}`)
     if (!nested) return
     if (subjectRelation === '') {
-      if (op === 'create') nested.addMember(objectId, `${subjectType}:${subjectId}`, revision)
-      else nested.removeMember(objectId, `${subjectType}:${subjectId}`, revision)
+      if (op === 'create') nested.addMember(objectId, memberKey(subjectType, subjectId), revision)
+      else nested.removeMember(objectId, memberKey(subjectType, subjectId), revision)
     } else if (op === 'create') {
       nested.nest(objectId, subjectId, revision)
     } else {

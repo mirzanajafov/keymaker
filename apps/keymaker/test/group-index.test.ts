@@ -106,7 +106,7 @@ describe('the group index', () => {
     expect([5n, 6n, 8n, 9n].map((snapshot) => index.coverage(snapshot))).toEqual(['pruned', 'covered', 'covered', 'behind'])
   })
 
-  it.each([1, 2, 3, 4, 5])('agrees with a walk over the tuples at every revision of random history %i', (seed) => {
+  it.each([1, 2, 3, 4, 5])('agrees with a walk over the tuples and with a fresh build at every revision of random history %i', (seed) => {
     const random = seeded(seed)
     const pick = (items: readonly string[]): string => {
       const item = items[Math.floor(random() * items.length)]
@@ -129,8 +129,11 @@ describe('the group index', () => {
     }
 
     for (const [snapshot, texts] of states) {
+      const fresh = anIndex([...texts], snapshot)
       for (const subject of [user('u0'), user('u1'), group('g2')]) {
-        expect(groupsHolding(index, subject, snapshot), `${subject.type}:${subject.id} at ${String(snapshot)}`).toEqual(walked(texts, subject))
+        const expected = walked(texts, subject)
+        expect(groupsHolding(index, subject, snapshot), `${subject.type}:${subject.id} at ${String(snapshot)}`).toEqual(expected)
+        expect(groupsHolding(fresh, subject, snapshot), `a fresh build, ${subject.type}:${subject.id} at ${String(snapshot)}`).toEqual(expected)
       }
     }
   })
