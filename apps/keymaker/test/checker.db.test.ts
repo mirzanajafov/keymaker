@@ -323,3 +323,63 @@ describe('the caches', () => {
     expect((await checker.check(question('group:bbb#member@user:una'), head)).allowed).toBe(true)
   })
 })
+
+describe('deduplication', () => {
+  it('answers identical checks that arrive together with the queries of one', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const alone = aCheckerWith(url)
+    await alone.checker.check(question('document:roadmap#view@user:bob'), head)
+    const { checker, reads } = aCheckerWith(url)
+
+    const answers = await Promise.all([
+      checker.check(question('document:roadmap#view@user:bob'), head),
+      checker.check(question('document:roadmap#view@user:bob'), head),
+    ])
+
+    expect(answers.map(({ allowed }) => allowed)).toEqual([true, true])
+    expect(reads.queries).toBe(alone.reads.queries)
+    expect(checker.stats.joinedAnswers).toBe(1)
+  })
+
+  it('walks a traced check itself while the same question is in flight', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const { checker } = aCheckerWith(url)
+
+    const [, traced] = await Promise.all([
+      checker.check(question('document:roadmap#view@user:bob'), head),
+      checker.check(question('document:roadmap#view@user:bob'), head, { trace: true }),
+    ])
+
+    expect(traced.allowed).toBe(true)
+    expect(flatten(traced.trace).flatMap(({ joined }) => joined)).toEqual([])
+    expect(checker.stats.joinedAnswers).toBe(0)
+  })
+})
+
+describe('exclusions over cycles', () => {
+  const banThroughACycle = [
+    'document:roadmap#viewer@user:bob',
+    'document:roadmap#banned@group:aaa#member',
+    'group:aaa#member@group:bbb#member',
+    'group:bbb#member@group:aaa#member',
+    'group:aaa#member@group:ccc#member',
+    'group:ccc#member@group:ddd#member',
+    'group:ddd#member@user:bob',
+  ]
+
+  it.each([
+    ['the document first', ['document:roadmap#view@user:bob', 'group:bbb#member@user:bob']],
+    ['the group first', ['group:bbb#member@user:bob', 'document:roadmap#view@user:bob']],
+  ])('answers a ban through a group cycle the same from either root, with %s', async (_, order) => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(banThroughACycle.map(create))
+    const checker = aChecker(url)
+
+    const answers = new Map<string, boolean>()
+    for (const asked of order) answers.set(asked, (await checker.check(question(asked), head)).allowed)
+
+    expect(Object.fromEntries(answers)).toEqual({ 'document:roadmap#view@user:bob': false, 'group:bbb#member@user:bob': true })
+  })
+})

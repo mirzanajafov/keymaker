@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
@@ -13,12 +14,15 @@ import { verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-const catchCapSeconds: [PlantedBug, number][] = [
-  ['sequence-revision', 10],
-  ['quantize-ignores-zookie', 10],
-  ['cache-no-revision', 10],
-  ['read-cache-no-revision', 10],
-  ['cut-cached', 20],
+const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
+  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'quantize-ignores-zookie', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
+  { bug: 'dedup-across-revisions', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500 },
+  { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
 ]
 const settleMs = 1000
 
@@ -28,7 +32,7 @@ function aSeed(): number {
 
 function settledPart(history: History): History {
   const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
-  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
+  return { ...history, entries: history.entries.filter((entry) => (entry.kind !== 'check' && entry.kind !== 'read') || entry.ackAt < latest - settleMs) }
 }
 
 describe('the random harness', () => {
@@ -50,7 +54,7 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
-  it.each(catchCapSeconds)('catches %s from a fresh seed', async (bug, capSeconds) => {
+  it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs }) => {
     const seed = aSeed()
     const history = await runHarness({
       url: await aMigratedDatabase(),
@@ -58,6 +62,7 @@ describe('the random harness', () => {
       seed,
       durationMs: capSeconds * 1000,
       bugs: [bug],
+      deadlineMs,
       stopWhen: (sofar) => verify(schema, settledPart(sofar)).violations.length > 0,
     })
 

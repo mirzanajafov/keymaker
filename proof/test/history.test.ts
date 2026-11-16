@@ -25,7 +25,7 @@ describe('a recorded history', () => {
       pauses: [{ write: 1, startedAt: 1001, endedAt: 1002 }],
       quantumMs: 200,
       clockSlackMs: 3,
-      cache: { answerHits: 4, readHits: 2, inexactRefused: 1 },
+      cache: { answerHits: 4, readHits: 2, inexactRefused: 1, joinedAnswers: 3, joinsRefused: 1, inexactJoinsRedone: 1, joinedReads: 2 },
     }
 
     expect(deserialize(serialize(history))).toEqual(history)

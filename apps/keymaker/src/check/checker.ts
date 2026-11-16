@@ -4,6 +4,7 @@ import type { Member, Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
+import { type Flight, InFlight } from './in-flight.ts'
 import { Lru } from './lru.ts'
 
 export interface CheckQuestion {
@@ -20,7 +21,9 @@ export interface TraceNode {
   allowed: string[]
   direct: string[]
   cached: string[]
+  joined: string[]
   readCached: string[]
+  readJoined: string[]
   cut: string[]
   children: TraceNode[]
   ms: number
@@ -35,16 +38,22 @@ export interface CacheStats {
   answerHits: number
   readHits: number
   inexactRefused: number
+  joinedAnswers: number
+  joinsRefused: number
+  inexactJoinsRedone: number
+  joinedReads: number
 }
 
 type Need = 'any' | 'all'
 
 interface Walk {
+  check: number
   subject: SubjectRef
   subjectKey: string
   answerPrefix: string
+  flightPrefix: string
   readPrefix: string
-  readsAnswers: boolean
+  reusesAnswers: boolean
   snapshot: Revision
   gate: Gate
   deadline: AbortSignal
@@ -67,9 +76,25 @@ interface Branch {
   low: number
 }
 
+interface Open {
+  id: string
+  answerKey: string
+  flightKey: string
+}
+
+interface Unread {
+  id: string
+  key: string
+}
+
+interface Shared {
+  allowed: boolean
+  exact: boolean
+}
+
 export const checkDeadlineMs = 5000
 const maxDepth = 64
-const readsInFlight = 8
+const queriesPerCheck = 8
 const cachedAnswers = 100_000
 const cachedSubjects = 200_000
 const longestCachedList = 1000
@@ -85,6 +110,11 @@ function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal
     depth: here.depth + 1,
     signal,
   }
+}
+
+function merge(into: Outcome, from: Outcome): void {
+  for (const id of from.allowed) into.allowed.add(id)
+  for (const [id, low] of from.denied) into.denied.set(id, low)
 }
 
 function traceOrder(a: TraceNode, b: TraceNode): number {
@@ -120,22 +150,31 @@ async function settle<T>(
 }
 
 export class Checker {
-  readonly stats: CacheStats = { answerHits: 0, readHits: 0, inexactRefused: 0 }
+  readonly stats: CacheStats = { answerHits: 0, readHits: 0, inexactRefused: 0, joinedAnswers: 0, joinsRefused: 0, inexactJoinsRedone: 0, joinedReads: 0 }
   private readonly answers = new Lru<boolean>(cachedAnswers)
   private readonly sharedReads = new Lru<HeldSubject[]>(cachedSubjects, (held) => Math.max(1, held.length))
   private readonly answerKeysWithoutRevision: boolean
   private readonly readKeysWithoutRevision: boolean
   private readonly cachesInexactAnswers: boolean
+  private readonly flightsWithoutRevision: boolean
+  private readonly waitsForAnyCheck: boolean
+  private readonly usesInexactShares: boolean
+  private readonly answersInFlight = new InFlight<Shared>()
+  private readonly readsInFlight = new InFlight<HeldSubject[]>()
+  private checks = 0
 
   constructor(
     private readonly schema: Schema,
     private readonly reads: CheckReads,
-    planted: Planted,
+    private readonly planted: Planted,
     private readonly deadlineMs = checkDeadlineMs,
   ) {
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
     this.readKeysWithoutRevision = planted.bugs.has('read-cache-no-revision')
     this.cachesInexactAnswers = planted.bugs.has('cut-cached')
+    this.flightsWithoutRevision = planted.bugs.has('dedup-across-revisions')
+    this.waitsForAnyCheck = planted.bugs.has('dedup-any-check')
+    this.usesInexactShares = planted.bugs.has('cut-shared')
   }
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
@@ -145,24 +184,24 @@ export class Checker {
     }
     const deadline = AbortSignal.timeout(this.deadlineMs)
     const subjectKey = subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation)
+    this.checks += 1
+    const revision = `${String(snapshot)}|`
     const walk = {
+      check: this.checks,
       subject,
       subjectKey,
-      answerPrefix: this.answerKeysWithoutRevision ? '|' : `${String(snapshot)}|`,
-      readPrefix: this.readKeysWithoutRevision ? '|' : `${String(snapshot)}|`,
-      readsAnswers: !trace,
+      answerPrefix: this.answerKeysWithoutRevision ? '|' : revision,
+      flightPrefix: this.flightsWithoutRevision ? '|' : revision,
+      readPrefix: this.readKeysWithoutRevision ? '|' : revision,
+      reusesAnswers: !trace,
       snapshot,
-      gate: new Gate(readsInFlight),
+      gate: new Gate(queriesPerCheck),
       deadline,
     }
     const traced: TraceNode[] | undefined = trace ? [] : undefined
     const root = { ancestors: new Map<string, number>(), chain: [], depth: 0, signal: deadline }
     const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
     return { allowed: allowed.has(objectId), trace: traced?.[0] }
-  }
-
-  private answerKey(walk: Walk, type: string, id: string, relation: string): string {
-    return `${walk.answerPrefix}${nodeKey(type, id, relation)}@${walk.subjectKey}`
   }
 
   private async evaluate(
@@ -184,25 +223,26 @@ export class Checker {
       allowed: [],
       direct: [],
       cached: [],
+      joined: [],
       readCached: [],
+      readJoined: [],
       cut: [],
       children: [],
       ms: 0,
     }
     if (node) trace?.push(node)
     const outcome: Outcome = { allowed: new Set(), denied: new Map() }
-    const open: string[] = []
-    const keys = new Map<string, string>()
+    const open: Open[] = []
     for (const id of ids) {
-      const onPath = frame.ancestors.get(nodeKey(type, id, relation))
-      const key = this.answerKey(walk, type, id, relation)
-      const cached = onPath === undefined && walk.readsAnswers ? this.answers.get(key) : undefined
+      const asked = nodeKey(type, id, relation)
+      const onPath = frame.ancestors.get(asked)
+      const answerKey = `${walk.answerPrefix}${asked}@${walk.subjectKey}`
+      const cached = onPath === undefined && walk.reusesAnswers ? this.answers.get(answerKey) : undefined
       if (onPath !== undefined) {
         outcome.denied.set(id, onPath)
         node?.cut.push(id)
       } else if (cached === undefined) {
-        open.push(id)
-        keys.set(id, key)
+        open.push({ id, answerKey, flightKey: `${walk.flightPrefix}${asked}@${walk.subjectKey}` })
       } else {
         this.stats.answerHits += 1
         node?.cached.push(id)
@@ -211,31 +251,145 @@ export class Checker {
       }
     }
     if (open.length > 0 && !(need === 'any' && outcome.allowed.size > 0)) {
-      const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
-      const member = this.member(type, relation)
-      const computed =
-        member.kind === 'relation'
-          ? await this.relation(walk, type, relation, open, here, need, node)
-          : await this.rewrite(walk, type, member.rewrite, open, here, need, node)
-      for (const id of computed.allowed) {
-        outcome.allowed.add(id)
-        this.answers.set(keys.get(id) ?? this.answerKey(walk, type, id, relation), true)
+      const joinable: [Open, Flight<Shared>][] = []
+      const mine: Open[] = []
+      for (const asked of open) {
+        const flight = walk.reusesAnswers ? this.answersInFlight.get(asked.flightKey) : undefined
+        if (flight && (flight.owner < walk.check || this.waitsForAnyCheck)) {
+          joinable.push([asked, flight])
+        } else {
+          if (flight) this.stats.joinsRefused += 1
+          mine.push(asked)
+        }
       }
-      for (const [id, low] of computed.denied) {
-        outcome.denied.set(id, low)
-        if (low >= frame.depth || this.cachesInexactAnswers) this.answers.set(keys.get(id) ?? this.answerKey(walk, type, id, relation), false)
-        else this.stats.inexactRefused += 1
-      }
+      this.stats.joinedAnswers += joinable.length
+      merge(
+        outcome,
+        joinable.length === 0
+          ? await this.computeShared(walk, type, relation, mine, frame, need, node)
+          : await this.computeAndJoin(walk, type, relation, mine, joinable, frame, need, node),
+      )
     }
     if (node) {
       node.cut.sort()
       node.cached.sort()
+      node.joined.sort()
       node.readCached.sort()
+      node.readJoined.sort()
       node.allowed = [...outcome.allowed].sort()
       node.children.sort(traceOrder)
       node.ms = performance.now() - started
     }
     return outcome
+  }
+
+  private async computeShared(
+    walk: Walk,
+    type: string,
+    relation: string,
+    open: readonly Open[],
+    frame: Frame,
+    need: Need,
+    node: TraceNode | undefined,
+  ): Promise<Outcome> {
+    if (open.length === 0) return { allowed: new Set(), denied: new Map() }
+    const ids = open.map(({ id }) => id)
+    return this.answersInFlight.run(
+      open.map(({ flightKey }) => flightKey),
+      walk.check,
+      async (share) => {
+        if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
+        const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
+        const member = this.member(type, relation)
+        const computed =
+          member.kind === 'relation'
+            ? await this.relation(walk, type, relation, ids, here, need, node)
+            : await this.rewrite(walk, type, member.rewrite, ids, here, need, node)
+        for (const { id, answerKey, flightKey } of open) {
+          const low = computed.denied.get(id)
+          if (computed.allowed.has(id)) {
+            this.answers.set(answerKey, true)
+            share(flightKey, { allowed: true, exact: true })
+          } else if (low !== undefined) {
+            const exact = low >= frame.depth
+            if (exact || this.cachesInexactAnswers) this.answers.set(answerKey, false)
+            else this.stats.inexactRefused += 1
+            share(flightKey, { allowed: false, exact })
+          }
+        }
+        return computed
+      },
+    )
+  }
+
+  private async computeAndJoin(
+    walk: Walk,
+    type: string,
+    relation: string,
+    mine: readonly Open[],
+    joinable: readonly [Open, Flight<Shared>][],
+    frame: Frame,
+    need: Need,
+    node: TraceNode | undefined,
+  ): Promise<Outcome> {
+    const outcome: Outcome = { allowed: new Set(), denied: new Map() }
+    const enough = Promise.withResolvers<undefined>()
+    const done = new AbortController()
+    const here = { ...frame, signal: AbortSignal.any([frame.signal, done.signal]) }
+    const add = (from: Outcome) => {
+      merge(outcome, from)
+      if (need === 'any' && outcome.allowed.size > 0) enough.resolve(undefined)
+    }
+    const work = Promise.all([
+      this.computeShared(walk, type, relation, mine, here, need, node).then(add),
+      ...joinable.map(async ([asked, flight]) => {
+        add(await this.join(walk, type, relation, asked, flight, here, need, node))
+      }),
+    ])
+    void work.catch(() => undefined)
+    try {
+      await Promise.race([work, enough.promise])
+      return outcome
+    } finally {
+      done.abort()
+    }
+  }
+
+  private async join(
+    walk: Walk,
+    type: string,
+    relation: string,
+    asked: Open,
+    flight: Flight<Shared>,
+    frame: Frame,
+    need: Need,
+    node: TraceNode | undefined,
+  ): Promise<Outcome> {
+    const answer = await this.waitFor(walk, frame.signal, flight.done)
+    if (answer && (answer.exact || this.usesInexactShares)) {
+      node?.joined.push(asked.id)
+      return answer.allowed ? { allowed: new Set([asked.id]), denied: new Map() } : { allowed: new Set(), denied: new Map([[asked.id, Infinity]]) }
+    }
+    if (answer) this.stats.inexactJoinsRedone += 1
+    return this.computeShared(walk, type, relation, [asked], frame, need, node)
+  }
+
+  private async waitFor<T>(walk: Walk, signal: AbortSignal, work: Promise<T>): Promise<T> {
+    this.checkpoint(walk, signal)
+    const stopped = Promise.withResolvers<never>()
+    const stop = () => {
+      try {
+        this.checkpoint(walk, signal)
+      } catch (error) {
+        stopped.reject(error)
+      }
+    }
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      return await Promise.race([work, stopped.promise])
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
   }
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
@@ -358,27 +512,58 @@ export class Checker {
     kind: 'usersets' | 'objects',
     node: TraceNode | undefined,
   ): Promise<HeldSubject[]> {
-    const key = (id: string) => `${walk.readPrefix}${nodeKey(type, id, relation)}|${kind}`
     const found: HeldSubject[] = []
-    const missing: string[] = []
+    const joining: [Unread, Flight<HeldSubject[]>][] = []
+    const missing: Unread[] = []
     for (const id of ids) {
-      const cached = this.sharedReads.get(key(id))
-      if (cached === undefined) {
-        missing.push(id)
-        continue
+      const key = `${walk.readPrefix}${nodeKey(type, id, relation)}|${kind}`
+      const cached = this.sharedReads.get(key)
+      const flight = cached === undefined ? this.readsInFlight.get(key) : undefined
+      if (cached !== undefined) {
+        this.stats.readHits += 1
+        node?.readCached.push(id)
+        found.push(...cached)
+      } else if (flight) {
+        this.stats.joinedReads += 1
+        node?.readJoined.push(id)
+        joining.push([{ id, key }, flight])
+      } else {
+        missing.push({ id, key })
       }
-      this.stats.readHits += 1
-      node?.readCached.push(id)
-      found.push(...cached)
     }
-    if (missing.length === 0) return found
-    const rows = await this.read(walk, signal, () => this.reads.subjects(type, missing, relation, walk.snapshot, kind))
-    const byObject = Map.groupBy(rows, ({ objectId }) => objectId)
-    for (const id of missing) {
-      const held = byObject.get(id) ?? []
-      if (held.length <= longestCachedList) this.sharedReads.set(key(id), held)
-    }
-    return [...found, ...rows]
+    const lists = await Promise.all([
+      this.readAndShare(walk, signal, type, missing, relation, kind),
+      ...joining.map(
+        async ([unread, flight]) => (await this.waitFor(walk, signal, flight.done)) ?? this.readAndShare(walk, signal, type, [unread], relation, kind),
+      ),
+    ])
+    return [...found, ...lists.flat()]
+  }
+
+  private async readAndShare(
+    walk: Walk,
+    signal: AbortSignal,
+    type: string,
+    unread: readonly Unread[],
+    relation: string,
+    kind: 'usersets' | 'objects',
+  ): Promise<HeldSubject[]> {
+    if (unread.length === 0) return []
+    const ids = unread.map(({ id }) => id)
+    return this.readsInFlight.run(
+      unread.map(({ key }) => key),
+      walk.check,
+      async (share) => {
+        const rows = await this.read(walk, signal, () => this.reads.subjects(type, ids, relation, walk.snapshot, kind))
+        const byObject = Map.groupBy(rows, ({ objectId }) => objectId)
+        for (const { id, key } of unread) {
+          const held = byObject.get(id) ?? []
+          if (held.length <= longestCachedList) this.sharedReads.set(key, held)
+          share(key, held)
+        }
+        return rows
+      },
+    )
   }
 
   private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {

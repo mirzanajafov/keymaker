@@ -138,7 +138,7 @@ export class TupleStore {
     refuseRepeatedTuples(updates)
     return this.database.transaction('read committed', async (transaction) => {
       const revision = await this.takeRevision(transaction)
-      await this.planted.pause('write-after-revision')
+      if (this.planted.pause) await this.planted.pause('write-after-revision', String(revision))
       for (const precondition of preconditions) await checkPrecondition(transaction, precondition)
       const deleted = updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple)
       if (deleted.length > 0) await deleteTuples(transaction, revision, deleted)

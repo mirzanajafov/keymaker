@@ -17,10 +17,49 @@ const remove = (text: string): Update => ({ op: 'delete', tuple: tuple(text) })
 const bob = { type: 'user', id: 'bob', relation: '' }
 const bobViewsRoadmap = { objectType: 'document', objectId: 'roadmap', permission: 'view', subject: bob }
 
+const teams = compileSchema(
+  [
+    'definition user {}',
+    'definition team {',
+    '  relation member: user',
+    '}',
+    'definition group {',
+    '  relation member: user | group#member | team#member',
+    '}',
+  ].join('\n'),
+)
+const una = { type: 'user', id: 'una', relation: '' }
+const aGroupCycle = [
+  touch('group:aaa#member@group:bbb#member'),
+  touch('group:bbb#member@group:aaa#member'),
+  touch('group:aaa#member@team:ccc#member'),
+  touch('team:ccc#member@user:una'),
+]
+
 async function aRecorder(url: string, bugs: readonly PlantedBug[], delay: Delay = () => Promise.resolve(false)): Promise<Recorder> {
   const recorder = await Recorder.start(url, schema, { bugs, quantumMs: anHour, delay })
   onTestFinished(() => recorder.close())
   return recorder
+}
+
+function aHoldOnTheFirstMiss(detail: string) {
+  const reached = Promise.withResolvers<undefined>()
+  const released = Promise.withResolvers<undefined>()
+  let held = false
+  const delay: Delay = async (point, at) => {
+    if (held || point !== 'between-miss-and-fill' || at !== detail) return false
+    held = true
+    reached.resolve(undefined)
+    await released.promise
+    return true
+  }
+  return {
+    delay,
+    reached: reached.promise,
+    release: () => {
+      released.resolve(undefined)
+    },
+  }
 }
 
 describe('sequence-revision', () => {
@@ -29,8 +68,8 @@ describe('sequence-revision', () => {
     const revisionTaken = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let holdNext = false
-    const recorder = await aRecorder(url, bugs, async () => {
-      if (!holdNext) return false
+    const recorder = await aRecorder(url, bugs, async (point) => {
+      if (!holdNext || point !== 'write-after-revision') return false
       holdNext = false
       revisionTaken.resolve(undefined)
       await release.promise
@@ -159,28 +198,10 @@ describe('read-cache-no-revision', () => {
 })
 
 describe('cut-cached', () => {
-  const teams = compileSchema(
-    [
-      'definition user {}',
-      'definition team {',
-      '  relation member: user',
-      '}',
-      'definition group {',
-      '  relation member: user | group#member | team#member',
-      '}',
-    ].join('\n'),
-  )
-
   async function bothSidesOfACycle(bugs: readonly PlantedBug[]) {
     const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false) })
     onTestFinished(() => recorder.close())
-    const written = await recorder.write(0, [
-      touch('group:aaa#member@group:bbb#member'),
-      touch('group:bbb#member@group:aaa#member'),
-      touch('group:aaa#member@team:ccc#member'),
-      touch('team:ccc#member@user:una'),
-    ])
-    const una = { type: 'user', id: 'una', relation: '' }
+    const written = await recorder.write(0, aGroupCycle)
     if (written) {
       await recorder.check(1, { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
       await recorder.check(2, { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una }, { mode: 'at_exact_snapshot', zookie: written })
@@ -197,6 +218,107 @@ describe('cut-cached', () => {
 
   it('catches a denial made under a cut, cached and served to the group that is really a member', async () => {
     const { violations } = await bothSidesOfACycle(['cut-cached'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 2: group:bbb#member@user:una at 1 answered false, and the reference says true'])
+  })
+})
+
+describe('dedup-across-revisions', () => {
+  async function aCheckAfterARevokeWhileOneFromBeforeIsInFlight(bugs: readonly PlantedBug[]) {
+    const hold = aHoldOnTheFirstMiss('document#view:roadmap')
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, hold.delay)
+    const granted = await recorder.write(0, [touch('document:roadmap#viewer@user:bob')])
+    if (granted) {
+      const before = recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
+      await hold.reached
+      await recorder.write(2, [remove('document:roadmap#viewer@user:bob')])
+      let afterDone = false
+      const after = recorder.check(3, bobViewsRoadmap, { mode: 'fully_consistent' }).finally(() => {
+        afterDone = true
+      })
+      await until(() => Promise.resolve(afterDone || recorder.history().cache.joinedAnswers > 0), 'the later check to finish or join')
+      hold.release()
+      await Promise.all([before, after])
+    }
+    return verify(schema, recorder.history())
+  }
+
+  it('evaluates a check at a newer snapshot itself while the same question is in flight at an older one', async () => {
+    const { violations, coverage } = await aCheckAfterARevokeWhileOneFromBeforeIsInFlight([])
+
+    expect(violations).toEqual([])
+    expect(coverage.joinedAnswers).toBe(0)
+  })
+
+  it('catches a check that joins an answer in flight at an older snapshot', async () => {
+    const { violations } = await aCheckAfterARevokeWhileOneFromBeforeIsInFlight(['dedup-across-revisions'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 3: document:roadmap#view@user:bob at 2 answered true, and the reference says false'])
+  })
+})
+
+describe('dedup-any-check', () => {
+  async function aDocumentInTwoFoldersThatAreEachOthersParent(bugs: readonly PlantedBug[]) {
+    const recorder = await Recorder.start(await aMigratedDatabase(), schema, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false), deadlineMs: 500 })
+    onTestFinished(() => recorder.close())
+    const written = await recorder.write(0, [
+      touch('document:roadmap#folder@folder:xxx'),
+      touch('document:roadmap#folder@folder:yyy'),
+      touch('folder:xxx#parent@folder:yyy'),
+      touch('folder:yyy#parent@folder:xxx'),
+    ])
+    if (written) await recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: written })
+    return verify(schema, recorder.history())
+  }
+
+  it('evaluates its own sub-questions itself, so a loop of folders answers no', async () => {
+    const { violations, coverage } = await aDocumentInTwoFoldersThatAreEachOthersParent([])
+
+    expect(violations).toEqual([])
+    expect(coverage.joinsRefused).toBeGreaterThan(0)
+  })
+
+  it('catches a check that waits for its own sub-questions, as a deadline exceeded on a loop of folders', async () => {
+    const { violations } = await aDocumentInTwoFoldersThatAreEachOthersParent(['dedup-any-check'])
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 1: a check failed with deadline_exceeded: the check ran past its 500 ms deadline'])
+  })
+})
+
+describe('cut-shared', () => {
+  async function aJoinerOfADenialMadeUnderACut(bugs: readonly PlantedBug[]) {
+    const hold = aHoldOnTheFirstMiss('group#member:bbb')
+    const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: hold.delay })
+    onTestFinished(() => recorder.close())
+    const written = await recorder.write(0, aGroupCycle)
+    if (written) {
+      const outer = recorder.check(
+        1,
+        { objectType: 'group', objectId: 'aaa', permission: 'member', subject: una },
+        { mode: 'at_exact_snapshot', zookie: written },
+      )
+      await hold.reached
+      const inner = recorder.check(
+        2,
+        { objectType: 'group', objectId: 'bbb', permission: 'member', subject: una },
+        { mode: 'at_exact_snapshot', zookie: written },
+      )
+      await until(() => Promise.resolve(recorder.history().cache.joinedAnswers > 0), 'the second check to join the first')
+      hold.release()
+      await Promise.all([outer, inner])
+    }
+    return verify(teams, recorder.history())
+  }
+
+  it('evaluates a shared denial again when a cut above it made it inexact', async () => {
+    const { violations, coverage } = await aJoinerOfADenialMadeUnderACut([])
+
+    expect(violations).toEqual([])
+    expect(coverage.inexactJoinsRedone).toBe(1)
+  })
+
+  it("catches a joiner that takes a denial made under its owner's cut", async () => {
+    const { violations } = await aJoinerOfADenialMadeUnderACut(['cut-shared'])
 
     expect(violations.map(({ message }) => message)).toEqual(['client 2: group:bbb#member@user:una at 1 answered false, and the reference says true'])
   })
