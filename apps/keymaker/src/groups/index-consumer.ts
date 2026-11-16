@@ -35,7 +35,10 @@ export class IndexConsumer {
     planted: Planted,
     { fullReadTimeoutMs, pollMs = changeLogPollMs }: ConsumerOptions,
   ): Promise<IndexConsumer> {
-    const { tuples, at } = await store.readGroupLike(schema.groupLike, fullReadTimeoutMs)
+    const { tuples, at } = await store.readGroupLike(schema.groupLike, fullReadTimeoutMs).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(`the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at ${String(fullReadTimeoutMs)} ms: ${reason}`, { cause: error })
+    })
     const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, pollMs)
     consumer.listener = await store.onChanges(() => {
       consumer.notified = true

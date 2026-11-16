@@ -1,3 +1,4 @@
+import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { IndexConsumer } from '../src/groups/index-consumer.ts'
@@ -57,6 +58,19 @@ async function aConsumer(store: TupleStore, pollMs: number): Promise<IndexConsum
 }
 
 describe('the index consumer', () => {
+  it('names the index and its timeout setting when the full read at startup runs past it', async () => {
+    const url = await aMigratedDatabase()
+    const locker = new pg.Client({ connectionString: url })
+    await locker.connect()
+    onTestFinished(() => locker.end())
+    await locker.query('BEGIN')
+    await locker.query('LOCK TABLE tuples IN ACCESS EXCLUSIVE MODE')
+
+    await expect(IndexConsumer.start(aStore(url), schema, nothingPlanted, { fullReadTimeoutMs: 300 })).rejects.toMatchObject({
+      message: "the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at 300 ms: a query ran past the 300 ms statement timeout",
+    })
+  })
+
   it('builds the index from a full read at startup, through a cycle, leaving relations that are not group-like out', async () => {
     const store = aStore(await aMigratedDatabase())
     const head = await store.write([
