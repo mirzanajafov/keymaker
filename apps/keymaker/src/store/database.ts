@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import pg from 'pg'
 import { KeymakerError } from '../errors.ts'
+import { Listener } from './listener.ts'
 
 const queryCanceled = '57014'
 
@@ -20,7 +21,7 @@ export class Database implements Queryable {
   private readonly logger = new Logger(Database.name)
 
   constructor(
-    url: string,
+    private readonly url: string,
     private readonly statementTimeoutMs: number,
   ) {
     this.pool = new pg.Pool({ connectionString: url, statement_timeout: statementTimeoutMs })
@@ -59,14 +60,9 @@ export class Database implements Queryable {
     }
   }
 
-  async listen(channel: string, onNotify: () => void): Promise<() => void> {
-    const client = await this.pool.connect()
-    client.on('notification', onNotify)
-    await client.query(`LISTEN ${pg.escapeIdentifier(channel)}`)
-    return () => {
-      client.removeListener('notification', onNotify)
-      client.release(true)
-    }
+  async listen(channel: string, onNotify: () => void): Promise<() => Promise<void>> {
+    const listener = await Listener.start(this.url, channel, onNotify)
+    return () => listener.stop()
   }
 
   private async run<Row extends pg.QueryResultRow>(queryable: pg.Pool | pg.PoolClient, sql: string, params: unknown[]): Promise<Row[]> {

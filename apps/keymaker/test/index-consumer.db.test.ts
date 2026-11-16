@@ -7,6 +7,7 @@ import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Change, Revision, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, subject } from './support/checks.ts'
+import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
@@ -22,7 +23,7 @@ class StoreThatWritesDuringARead extends TupleStore {
     this.duringTheNextRead = updates
   }
 
-  override async onChanges(notify: () => void): Promise<() => void> {
+  override async onChanges(notify: () => void): Promise<() => Promise<void>> {
     return super.onChanges(() => {
       this.notifications += 1
       notify()
@@ -95,6 +96,22 @@ describe('the index consumer', () => {
     await until(() => Promise.resolve(store.written !== undefined && index.applied >= store.written), 'the index to apply the write made during its read')
 
     expect([...index.containing('group', 'member', ['eng', 'backend'], una, index.applied)]).toEqual(['eng', 'backend'])
+  })
+
+  it('listens again after its connection drops, and catches up without waiting for the poll', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const { index } = await aConsumer(store, 60_000)
+    const listening = "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN%'"
+
+    const [dropped] = await queryRows<{ pid: number }>(url, listening)
+    await queryRows(url, `SELECT pg_terminate_backend(pid) FROM (${listening}) AS listening`)
+    await until(async () => (await queryRows(url, `SELECT 1 FROM pg_stat_activity WHERE pid = ${String(dropped?.pid)}`)).length === 0, 'the connection to drop')
+    const joined = await store.write([create('group:eng#member@user:una')])
+    await until(() => Promise.resolve(index.applied >= joined), 'the index to apply a write made after the drop')
+
+    const [listeningAgain] = await queryRows<{ pid: number }>(url, listening)
+    expect(listeningAgain?.pid).not.toBe(dropped?.pid)
   })
 
   it('applies a revision that removes and adds nesting in one step, and agrees with a walk on both sides of it', async () => {

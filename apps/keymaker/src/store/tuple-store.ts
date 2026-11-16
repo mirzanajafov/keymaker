@@ -206,7 +206,7 @@ export class TupleStore {
       })
   }
 
-  async onChanges(notify: () => void): Promise<() => void> {
+  async onChanges(notify: () => void): Promise<() => Promise<void>> {
     return this.database.listen('tuples_changed', notify)
   }
 

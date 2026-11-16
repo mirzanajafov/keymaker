@@ -14,9 +14,10 @@ export class IndexConsumer {
   private readonly logger = new Logger(IndexConsumer.name)
   private stopped = false
   private notified = false
+  private failing = false
   private wake: () => void = () => undefined
   private running: Promise<void> = Promise.resolve()
-  private unlisten: () => void = () => undefined
+  private unlisten: () => Promise<void> = () => Promise.resolve()
 
   private constructor(
     private readonly store: TupleStore,
@@ -53,7 +54,7 @@ export class IndexConsumer {
     this.stopped = true
     this.wake()
     await this.running
-    this.unlisten()
+    await this.unlisten()
   }
 
   private async follow(): Promise<void> {
@@ -61,8 +62,12 @@ export class IndexConsumer {
       this.notified = false
       try {
         await this.catchUp()
+        if (this.failing) this.logger.log('the group index reads the change log again')
+        this.failing = false
       } catch (error) {
-        this.logger.error(`the group index could not read the change log: ${error instanceof Error ? error.message : String(error)}`)
+        if (!this.failing)
+          this.logger.error(`the group index could not read the change log, and keeps trying: ${error instanceof Error ? error.message : String(error)}`)
+        this.failing = true
       }
       await this.nap()
     }
