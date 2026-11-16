@@ -87,7 +87,7 @@ export class Recorder {
     const sentAt = clock.now()
     const worldAt = world.length === 0 ? undefined : await store.write(world)
     const ackAt = clock.now()
-    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs, pollMs: 100, revisionsPerRead: 100 })
+    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs })
     const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
     const recorder = new Recorder({ database, store, snapshots, consumer, checker }, clock, pauseLog, quantumMs)
     if (worldAt !== undefined) recorder.recordWrite({ id: (recorder.writes += 1), client: -1, sentAt, ackAt, updates: world, revision: worldAt })

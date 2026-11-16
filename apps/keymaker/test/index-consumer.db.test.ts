@@ -50,7 +50,7 @@ function aDatabase(url: string): Database {
 }
 
 async function aConsumer(store: TupleStore, pollMs: number): Promise<IndexConsumer> {
-  const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs, revisionsPerRead: 100 })
+  const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs })
   onTestFinished(() => consumer.stop())
   return consumer
 }

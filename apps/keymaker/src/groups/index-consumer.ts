@@ -4,10 +4,12 @@ import type { Schema } from '../schema/schema.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import { GroupIndex } from './group-index.ts'
 
+const changeLogPollMs = 100
+const revisionsPerRead = 1000
+
 export interface ConsumerOptions {
   fullReadTimeoutMs: number
-  pollMs: number
-  revisionsPerRead: number
+  pollMs?: number
 }
 
 export class IndexConsumer {
@@ -23,12 +25,17 @@ export class IndexConsumer {
     private readonly store: TupleStore,
     readonly index: GroupIndex,
     private readonly planted: Planted,
-    private readonly options: ConsumerOptions,
+    private readonly pollMs: number,
   ) {}
 
-  static async start(store: TupleStore, schema: Schema, planted: Planted, options: ConsumerOptions): Promise<IndexConsumer> {
-    const { tuples, at } = await store.readGroupLike(schema.groupLike, options.fullReadTimeoutMs)
-    const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, options)
+  static async start(
+    store: TupleStore,
+    schema: Schema,
+    planted: Planted,
+    { fullReadTimeoutMs, pollMs = changeLogPollMs }: ConsumerOptions,
+  ): Promise<IndexConsumer> {
+    const { tuples, at } = await store.readGroupLike(schema.groupLike, fullReadTimeoutMs)
+    const consumer = new IndexConsumer(store, new GroupIndex(schema.groupLike, tuples, at, planted), planted, pollMs)
     consumer.unlisten = await store.onChanges(() => {
       consumer.notified = true
       consumer.wake()
@@ -37,9 +44,9 @@ export class IndexConsumer {
     return consumer
   }
 
-  async catchUp(): Promise<void> {
+  private async catchUp(): Promise<void> {
     for (;;) {
-      const { changes, through } = await this.store.readChanges(this.index.applied, this.options.revisionsPerRead)
+      const { changes, through } = await this.store.readChanges(this.index.applied, revisionsPerRead)
       if (through === this.index.applied) return
       if (this.planted.pause) await this.planted.pause('before-index-apply', String(through))
       this.index.apply(changes, through)
@@ -80,7 +87,7 @@ export class IndexConsumer {
       woken.resolve(undefined)
     }
     this.wake = wake
-    const timer = setTimeout(wake, this.options.pollMs)
+    const timer = setTimeout(wake, this.pollMs)
     await woken.promise
     clearTimeout(timer)
   }

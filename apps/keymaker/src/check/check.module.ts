@@ -42,7 +42,7 @@ export class CheckModule {
         {
           provide: IndexConsumer,
           useFactory: (store: TupleStore, schema: Schema, planted: Planted) =>
-            IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: indexFullReadTimeoutMs, pollMs: 100, revisionsPerRead: 1000 }),
+            IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
           inject: [TupleStore, SCHEMA, PLANTED],
         },
         {
