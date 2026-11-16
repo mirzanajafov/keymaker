@@ -74,6 +74,10 @@ describe('compiling a schema', () => {
     expect(() => compileSchema(source)).toThrow(expect.objectContaining({ message: "3:20: unknown type 'usr'" }))
   })
 
+  it('ignores a byte order mark, so the columns on the first line stay right', () => {
+    expect(() => compileSchema(`\uFEFF${users} ${users}`)).toThrow(expect.objectContaining({ message: "1:31: type 'user' is already defined at 1:12" }))
+  })
+
   it('treats a relation as group-like only when it allows just plain types without relations and usersets of itself', () => {
     const schema = compileSchema(
       lines(
@@ -103,6 +107,9 @@ describe('schema errors', () => {
       source: lines(users, 'definition document {', '  relation viewer: user:*', '}'),
       error: "3:25: unexpected character '*'",
     },
+    { problem: 'a carriage return without a line feed', source: `${users}\rdefinition group {}`, error: '1:19: unexpected character U+000D' },
+    { problem: 'a Unicode line separator', source: `${users}\u2028definition group {}`, error: '1:19: unexpected character U+2028' },
+    { problem: 'a character outside the basic plane', source: `${users} \u{1D465}`, error: "1:20: unexpected character '\u{1D465}'" },
     { problem: 'a caveat', source: 'caveat ip_allowed {}', error: "1:1: expected 'definition', found 'caveat'" },
     { problem: 'an uppercase name', source: 'definition User {}', error: `1:12: 'User' ${invalidName}` },
     { problem: 'a name shorter than 3', source: 'definition id {}', error: `1:12: 'id' ${invalidName}` },
