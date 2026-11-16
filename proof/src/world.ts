@@ -7,6 +7,8 @@ export const groups = ['g0', 'g1', 'g2', 'g3', 'g4']
 const loopGroups = ['l0', 'l1', 'l2', 'l3', 'l4']
 export const allGroups = [...groups, ...loopGroups]
 export const folders = ['f0', 'f1', 'f2', 'f3']
+const loopFolders = ['r0', 'r1', 'r2', 'r3', 'r4']
+export const allFolders = [...folders, ...loopFolders]
 export const documents = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']
 
 function tuple(objectType: string, objectId: string, relation: string, subjectType: string, subjectId: string, subjectRelation = ''): Tuple {
@@ -20,20 +22,21 @@ function sharedWith(random: Random, objectType: string, objectId: string, relati
 }
 
 function randomTuple(random: Random): Tuple {
-  switch (random.below(6)) {
+  switch (random.below(7)) {
     case 0:
+    case 1:
       return random.chance(0.4)
         ? tuple('group', random.pick(groups), 'member', 'user', random.pick(users))
         : tuple('group', random.pick(groups), 'member', 'group', random.pick(groups), 'member')
-    case 1:
-      return tuple('folder', random.pick(folders), 'parent', 'folder', random.pick(folders))
     case 2:
-      return tuple('document', random.pick(documents), 'folder', 'folder', random.pick(folders))
+      return tuple('folder', random.pick(folders), 'parent', 'folder', random.pick(folders))
     case 3:
+      return tuple('document', random.pick(documents), 'folder', 'folder', random.pick(folders))
+    case 4:
       return random.chance(0.3)
         ? tuple('folder', random.pick(folders), 'owner', 'user', random.pick(users))
         : sharedWith(random, 'folder', random.pick(folders), random.pick(['viewer', 'editor']))
-    case 4:
+    case 5:
       return sharedWith(random, 'document', random.pick(documents), 'banned')
     default:
       return random.chance(0.3)
@@ -54,8 +57,21 @@ const cycles = [
   tuple('folder', 'f1', 'parent', 'folder', 'f0'),
   tuple('folder', 'f2', 'parent', 'folder', 'f3'),
   tuple('folder', 'f3', 'parent', 'folder', 'f2'),
+  tuple('folder', 'r0', 'parent', 'folder', 'r1'),
+  tuple('folder', 'r1', 'parent', 'folder', 'r0'),
+  tuple('folder', 'r0', 'parent', 'folder', 'r2'),
+  tuple('folder', 'r2', 'parent', 'folder', 'r3'),
+  tuple('folder', 'r3', 'viewer', 'user', 'u0'),
+  tuple('folder', 'r3', 'viewer', 'user', 'u1'),
+  tuple('folder', 'r4', 'parent', 'folder', 'r1'),
 ]
 const seeded = new Set(cycles.map((cycle) => JSON.stringify(cycle)))
+const chain = [
+  tuple('group', 'g0', 'member', 'group', 'g1', 'member'),
+  tuple('group', 'g1', 'member', 'group', 'g2', 'member'),
+  tuple('group', 'g2', 'member', 'group', 'g3', 'member'),
+  tuple('group', 'g3', 'member', 'group', 'g4', 'member'),
+]
 
 export function shuffled<T>(random: Random, items: readonly T[]): T[] {
   const copy = [...items]
@@ -70,7 +86,7 @@ export function shuffled<T>(random: Random, items: readonly T[]): T[] {
 }
 
 export function initialTuples(random: Random): Tuple[] {
-  const unique = new Map<string, Tuple>(cycles.map((cycle) => [JSON.stringify(cycle), cycle]))
+  const unique = new Map<string, Tuple>([...cycles, ...chain].map((start) => [JSON.stringify(start), start]))
   for (let n = 0; n < 40; n += 1) {
     const next = randomTuple(random)
     unique.set(JSON.stringify(next), next)
@@ -103,7 +119,7 @@ export function randomQuestion(random: Random): CheckQuestion {
   const onFolder = roll < 0.4
   return {
     objectType: onFolder ? 'folder' : 'document',
-    objectId: random.pick(onFolder ? folders : documents),
+    objectId: random.pick(onFolder ? allFolders : documents),
     permission: random.pick(['view', 'edit']),
     subject: randomSubject(random),
   }

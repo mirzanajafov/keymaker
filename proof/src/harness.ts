@@ -6,7 +6,7 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
-import { allGroups, documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
+import { allFolders, allGroups, documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
 
 export interface HarnessRun {
   url: string
@@ -23,8 +23,13 @@ const quantumMs = 200
 const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
-  'before-index-apply': { chance: 0.3, upToMs: 100 },
+  'before-index-apply': { chance: 0.3, upToMs: 200 },
 }
+
+const sweeps = [
+  { objectType: 'group', objectIds: allGroups, permission: 'member' },
+  { objectType: 'folder', objectIds: allFolders, permission: 'view' },
+]
 
 function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
   const recent = recorder.acknowledged.slice(-20)
@@ -45,16 +50,18 @@ function questionAbout(random: Random, { objectType, objectId, subjectType, subj
   return { objectType, objectId, permission: random.pick(['view', 'edit']), subject }
 }
 
-async function sweepGroups(recorder: Recorder, random: Random, client: number): Promise<void> {
+async function sweep(recorder: Recorder, random: Random, client: number, { objectType, objectIds, permission }: (typeof sweeps)[number]): Promise<void> {
   const subject = randomSubject(random)
-  const [first, ...rest] = shuffled(random, allGroups)
+  const [first, ...rest] = shuffled(random, objectIds)
   if (first === undefined) return
-  const answer = await recorder.check(client, { objectType: 'group', objectId: first, permission: 'member', subject }, { mode: 'minimize_latency' })
+  const answer = await recorder.check(
+    client,
+    { objectType, objectId: first, permission, subject },
+    { mode: random.pick(['minimize_latency', 'fully_consistent']) },
+  )
   if (!answer) return
   await Promise.all(
-    rest.map((group) =>
-      recorder.check(client, { objectType: 'group', objectId: group, permission: 'member', subject }, { mode: 'at_exact_snapshot', zookie: answer.snapshot }),
-    ),
+    rest.map((objectId) => recorder.check(client, { objectType, objectId, permission, subject }, { mode: 'at_exact_snapshot', zookie: answer.snapshot })),
   )
 }
 
@@ -63,12 +70,12 @@ async function step(recorder: Recorder, random: Random, client: number, recently
   if (roll < 0.25) {
     const updates = randomUpdates(random)
     recentlySent.push(...updates.map(({ tuple }) => tuple))
-    recentlySent.splice(0, Math.max(0, recentlySent.length - 16))
+    recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
     await recorder.write(client, updates)
   } else if (roll < 0.35) {
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
-    await sweepGroups(recorder, random, client)
+    await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
   } else if (roll < 0.85) {
     const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {

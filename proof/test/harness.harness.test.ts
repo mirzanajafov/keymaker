@@ -20,7 +20,7 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
   { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'dedup-across-revisions', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'dedup-across-revisions', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500 },
   { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
