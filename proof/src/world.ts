@@ -3,6 +3,7 @@ import type { Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 import type { Random } from './random.ts'
 
 export const users = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5']
+const loopMembers = ['u0', 'u1']
 export const groups = ['g0', 'g1', 'g2', 'g3', 'g4']
 const loopGroups = ['l0', 'l1', 'l2', 'l3', 'l4']
 export const allGroups = [...groups, ...loopGroups]
@@ -50,8 +51,7 @@ const cycles = [
   tuple('group', 'l1', 'member', 'group', 'l0', 'member'),
   tuple('group', 'l0', 'member', 'group', 'l2', 'member'),
   tuple('group', 'l2', 'member', 'group', 'l3', 'member'),
-  tuple('group', 'l3', 'member', 'user', 'u0'),
-  tuple('group', 'l3', 'member', 'user', 'u1'),
+  ...loopMembers.map((user) => tuple('group', 'l3', 'member', 'user', user)),
   tuple('group', 'l4', 'member', 'group', 'l1', 'member'),
   tuple('folder', 'f0', 'parent', 'folder', 'f1'),
   tuple('folder', 'f1', 'parent', 'folder', 'f0'),
@@ -61,8 +61,7 @@ const cycles = [
   tuple('folder', 'r1', 'parent', 'folder', 'r0'),
   tuple('folder', 'r0', 'parent', 'folder', 'r2'),
   tuple('folder', 'r2', 'parent', 'folder', 'r3'),
-  tuple('folder', 'r3', 'viewer', 'user', 'u0'),
-  tuple('folder', 'r3', 'viewer', 'user', 'u1'),
+  ...loopMembers.map((user) => tuple('folder', 'r3', 'viewer', 'user', user)),
   tuple('folder', 'r4', 'parent', 'folder', 'r1'),
 ]
 const seeded = new Set(cycles.map((cycle) => JSON.stringify(cycle)))
@@ -111,6 +110,10 @@ export function randomUpdates(random: Random): Update[] {
 
 export function randomSubject(random: Random): CheckQuestion['subject'] {
   return random.chance(0.85) ? { type: 'user', id: random.pick(users), relation: '' } : { type: 'group', id: random.pick(allGroups), relation: 'member' }
+}
+
+export function aSubjectForTheLoops(random: Random): CheckQuestion['subject'] {
+  return random.chance(0.5) ? { type: 'user', id: random.pick(loopMembers), relation: '' } : randomSubject(random)
 }
 
 export function randomQuestion(random: Random): CheckQuestion {

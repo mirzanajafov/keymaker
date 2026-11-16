@@ -6,7 +6,19 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
-import { allFolders, allGroups, documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, shuffled, users } from './world.ts'
+import {
+  aSubjectForTheLoops,
+  allFolders,
+  allGroups,
+  documents,
+  initialTuples,
+  randomFilter,
+  randomQuestion,
+  randomSubject,
+  randomUpdates,
+  shuffled,
+  users,
+} from './world.ts'
 
 export interface HarnessRun {
   url: string
@@ -51,7 +63,7 @@ function questionAbout(random: Random, { objectType, objectId, subjectType, subj
 }
 
 async function sweep(recorder: Recorder, random: Random, client: number, { objectType, objectIds, permission }: (typeof sweeps)[number]): Promise<void> {
-  const subject = randomSubject(random)
+  const subject = aSubjectForTheLoops(random)
   const [first, ...rest] = shuffled(random, objectIds)
   if (first === undefined) return
   const answer = await recorder.check(
