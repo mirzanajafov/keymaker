@@ -13,10 +13,19 @@ interface Dependency {
 
 type DependencyGraph = Map<string, Dependency[]>
 
+interface Visit {
+  index: number
+  lowlink: number
+}
+
+const listFormat = new Intl.ListFormat('en', { type: 'conjunction' })
+const isComputed = (dependency: Dependency) => dependency.computed
+
 export function compileSchema(source: string): Schema {
   const types = collectTypes(parse(source))
   const graph = resolveReferences(types)
-  throwIfAny([...permissionCycles(types, graph), ...cyclesThroughExclusion(graph)])
+  const permissionComponents = stronglyConnected(graph, isComputed)
+  throwIfAny([...permissionCycles(types, graph, permissionComponents), ...cyclesThroughExclusion(graph, permissionComponents)])
   return { types, groupLike: groupLikeRelations(types) }
 }
 
@@ -27,6 +36,10 @@ function throwIfAny(problems: SchemaProblem[]): void {
 
 function key(type: string, member: string): string {
   return `${type}#${member}`
+}
+
+function subjectKey({ type, relation }: Subject): string {
+  return relation === undefined ? type : key(type, relation)
 }
 
 function collectTypes(definitions: readonly Definition[]): Map<string, ObjectType> {
@@ -82,7 +95,7 @@ function resolveReferences(types: ReadonlyMap<string, ObjectType>): DependencyGr
     const dependencies: Dependency[] = []
     const listed = new Set<string>()
     for (const subject of relation.subjects) {
-      const shown = subject.relation === undefined ? subject.type : key(subject.type, subject.relation)
+      const shown = subjectKey(subject)
       if (listed.has(shown)) problems.push({ at: subject.at, message: `'${shown}' is listed twice in relation '${key(type.name, relation.name)}'` })
       listed.add(shown)
       const subjectType = types.get(subject.type)
@@ -107,7 +120,8 @@ function resolveReferences(types: ReadonlyMap<string, ObjectType>): DependencyGr
       return []
     }
     const dependencies: Dependency[] = [{ to: key(type.name, arrow.tupleset), at: arrow.at, computed: false, subtracted }]
-    for (const subject of tupleset.subjects) {
+    const distinctSubjects = new Map(tupleset.subjects.map((subject) => [subjectKey(subject), subject]))
+    for (const subject of distinctSubjects.values()) {
       if (subject.relation !== undefined) {
         problems.push({
           at: arrow.at,
@@ -170,32 +184,66 @@ function pathBetween(graph: DependencyGraph, start: string, goal: string, follow
   return undefined
 }
 
-function permissionCycles(types: ReadonlyMap<string, ObjectType>, graph: DependencyGraph): SchemaProblem[] {
-  const problems: SchemaProblem[] = []
-  const inReportedCycle = new Set<string>()
+function stronglyConnected(graph: DependencyGraph, follows: (dependency: Dependency) => boolean): Map<string, string> {
+  const visits = new Map<string, Visit>()
+  const stack: string[] = []
+  const onStack = new Set<string>()
+  const componentOf = new Map<string, string>()
+  function visit(node: string): Visit {
+    const state = { index: visits.size, lowlink: visits.size }
+    visits.set(node, state)
+    stack.push(node)
+    onStack.add(node)
+    for (const dependency of graph.get(node) ?? []) {
+      if (!follows(dependency)) continue
+      const next = visits.get(dependency.to)
+      if (!next) state.lowlink = Math.min(state.lowlink, visit(dependency.to).lowlink)
+      else if (onStack.has(dependency.to)) state.lowlink = Math.min(state.lowlink, next.index)
+    }
+    if (state.lowlink === state.index) {
+      for (const member of stack.splice(stack.lastIndexOf(node))) {
+        onStack.delete(member)
+        componentOf.set(member, node)
+      }
+    }
+    return state
+  }
+  for (const node of graph.keys()) if (!visits.has(node)) visit(node)
+  return componentOf
+}
+
+function permissionCycles(types: ReadonlyMap<string, ObjectType>, graph: DependencyGraph, componentOf: Map<string, string>): SchemaProblem[] {
+  const components = new Map<string, { first: string; at: Position; nodes: string[] }>()
   for (const type of types.values()) {
     for (const member of type.members.values()) {
       const node = key(type.name, member.name)
-      if (inReportedCycle.has(node)) continue
-      for (const dependency of graph.get(node) ?? []) {
-        if (!dependency.computed) continue
-        const path = pathBetween(graph, dependency.to, node, (next) => next.computed)
-        if (!path) continue
-        const cycle = [node, ...path]
-        for (const step of cycle) inReportedCycle.add(step)
-        problems.push({ at: member.at, message: `permissions refer to each other in a cycle: ${cycle.join(' -> ')}` })
-        break
-      }
+      const root = componentOf.get(node) ?? node
+      const component = components.get(root)
+      if (component) component.nodes.push(node)
+      else components.set(root, { first: node, at: member.at, nodes: [node] })
     }
+  }
+  const problems: SchemaProblem[] = []
+  for (const [root, { first, at, nodes }] of components) {
+    const inside = (graph.get(first) ?? []).filter((dependency) => dependency.computed && componentOf.get(dependency.to) === root)
+    if (nodes.length === 1) {
+      if (inside.length > 0) problems.push({ at, message: `permission ${first} refers to itself` })
+      continue
+    }
+    const step = inside.find((dependency) => dependency.to !== first)
+    const path = step && pathBetween(graph, step.to, first, isComputed)
+    if (path) problems.push({ at, message: `permissions ${listFormat.format(nodes)} refer to each other in a cycle: ${[first, ...path].join(' -> ')}` })
   }
   return problems
 }
 
-function cyclesThroughExclusion(graph: DependencyGraph): SchemaProblem[] {
+function cyclesThroughExclusion(graph: DependencyGraph, permissionComponentOf: Map<string, string>): SchemaProblem[] {
+  const componentOf = stronglyConnected(graph, () => true)
   const problems: SchemaProblem[] = []
   for (const [node, dependencies] of graph) {
     for (const dependency of dependencies) {
-      if (!dependency.subtracted) continue
+      if (!dependency.subtracted || componentOf.get(dependency.to) !== componentOf.get(node)) continue
+      if (dependency.computed && permissionComponentOf.get(dependency.to) === permissionComponentOf.get(node)) continue
       const path = pathBetween(graph, dependency.to, node, () => true)
       if (path) problems.push({ at: dependency.at, message: `a cycle runs through the right side of '-': ${[node, ...path].join(' -> ')}` })
     }

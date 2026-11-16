@@ -232,6 +232,14 @@ describe('schema errors', () => {
       error: "7:21: the left side of an arrow must allow only plain types, and 'folder#parent' allows 'group#member'",
     },
     {
+      problem: 'a type listed twice on the left of an arrow, with the arrow error given once',
+      source: lines(users, 'definition folder {', '  relation parent: user | user', '  permission view = parent->view', '}'),
+      error: lines(
+        "3:27: 'user' is listed twice in relation 'folder#parent'",
+        "4:29: type 'user' has no relation or permission 'view', which parent->view needs because 'folder#parent' allows 'user'",
+      ),
+    },
+    {
       problem: 'an arrow whose target is missing on one of the types it reaches',
       source: lines(
         users,
@@ -246,12 +254,27 @@ describe('schema errors', () => {
     {
       problem: 'a permission that refers to itself',
       source: lines(users, 'definition document {', '  relation viewer: user', '  permission view = viewer + view', '}'),
-      error: '4:14: permissions refer to each other in a cycle: document#view -> document#view',
+      error: '4:14: permission document#view refers to itself',
+    },
+    {
+      problem: 'a permission that subtracts itself, once rather than also as a cycle through -',
+      source: lines(users, 'definition document {', '  relation viewer: user', '  permission view = viewer - view', '}'),
+      error: '4:14: permission document#view refers to itself',
     },
     {
       problem: 'two permissions that refer to each other',
       source: lines(users, 'definition document {', '  relation owner: user', '  permission edit = owner + view', '  permission view = edit', '}'),
-      error: '4:14: permissions refer to each other in a cycle: document#edit -> document#view -> document#edit',
+      error: '4:14: permissions document#edit and document#view refer to each other in a cycle: document#edit -> document#view -> document#edit',
+    },
+    {
+      problem: 'a cycle that also holds a self-reference, naming every permission in it',
+      source: lines('definition document {', '  permission aaa = bbb', '  permission bbb = aaa + bbb', '}'),
+      error: '2:14: permissions document#aaa and document#bbb refer to each other in a cycle: document#aaa -> document#bbb -> document#aaa',
+    },
+    {
+      problem: 'two cycles through one permission, once for the whole group',
+      source: lines('definition document {', '  permission aaa = bbb + ccc', '  permission bbb = aaa', '  permission ccc = aaa', '}'),
+      error: '2:14: permissions document#aaa, document#bbb, and document#ccc refer to each other in a cycle: document#aaa -> document#bbb -> document#aaa',
     },
     {
       problem: 'a cycle through the right side of -',
