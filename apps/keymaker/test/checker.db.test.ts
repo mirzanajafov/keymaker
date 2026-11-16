@@ -263,11 +263,25 @@ describe('the caches', () => {
 
     expect((await checker.check(question('document:roadmap#view@user:bob'), head)).allowed).toBe(true)
     const queriesTheFirstTime = reads.queries
-    const again = await checker.check(question('document:roadmap#view@user:bob'), head, { trace: true })
+    const again = await checker.check(question('document:roadmap#view@user:bob'), head)
 
     expect(queriesTheFirstTime).toBeGreaterThan(0)
     expect(reads.queries).toBe(queriesTheFirstTime)
-    expect(again).toMatchObject({ allowed: true, trace: { cached: ['roadmap'] } })
+    expect(again.allowed).toBe(true)
+  })
+
+  it('walks a traced check even when its answer is cached, and marks the reads the cache gave it', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const checker = aChecker(url)
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    const { allowed, trace } = await checker.check(question('document:roadmap#view@user:bob'), head, { trace: true })
+
+    expect(allowed).toBe(true)
+    expect(flatten(trace).flatMap(({ cached }) => cached)).toEqual([])
+    expect(flatten(trace).find(({ type, relation }) => type === 'group' && relation === 'member')).toMatchObject({ direct: [] })
+    expect(flatten(trace).flatMap(({ readCached }) => readCached).length).toBeGreaterThan(0)
   })
 
   it('shares the reads that do not depend on the subject between subjects', async () => {
