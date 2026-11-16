@@ -254,3 +254,72 @@ describe('stopping early', () => {
     }
   })
 })
+
+describe('the caches', () => {
+  it('answers a repeated check from the answer cache, without a query', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const { checker, reads } = aCheckerWith(url)
+
+    expect((await checker.check(question('document:roadmap#view@user:bob'), head)).allowed).toBe(true)
+    const queriesTheFirstTime = reads.queries
+    const again = await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    expect(queriesTheFirstTime).toBeGreaterThan(0)
+    expect(reads.queries).toBe(queriesTheFirstTime)
+    expect(again.allowed).toBe(true)
+  })
+
+  it('walks a traced check even when its answer is cached, and marks the reads the cache gave it', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const checker = aChecker(url)
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    const { allowed, trace } = await checker.check(question('document:roadmap#view@user:bob'), head, { trace: true })
+
+    expect(allowed).toBe(true)
+    expect(flatten(trace).flatMap(({ cached }) => cached)).toEqual([])
+    expect(flatten(trace).find(({ type, relation }) => type === 'group' && relation === 'member')).toMatchObject({ direct: [] })
+    expect(flatten(trace).flatMap(({ readCached }) => readCached).length).toBeGreaterThan(0)
+  })
+
+  it('shares the reads that do not depend on the subject between subjects', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const { checker } = aCheckerWith(url)
+
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+    const before = checker.stats.readHits
+    await checker.check(question('document:roadmap#view@user:alice'), head)
+
+    expect(checker.stats.readHits).toBeGreaterThan(before)
+  })
+
+  it('never answers one snapshot from what it cached at another', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const granted = await store.write([create('document:roadmap#viewer@user:bob')])
+    const checker = aChecker(url)
+    await checker.check(question('document:roadmap#view@user:bob'), granted)
+
+    const revoked = await store.write([remove('document:roadmap#viewer@user:bob')])
+
+    expect((await checker.check(question('document:roadmap#view@user:bob'), revoked)).allowed).toBe(false)
+    expect((await checker.check(question('document:roadmap#view@user:bob'), granted)).allowed).toBe(true)
+  })
+
+  it('leaves a denial a cut made out of the cache, so the group on the other side of the cycle still answers right', async () => {
+    const teams =
+      'definition user {}\ndefinition team {\n  relation member: user\n}\ndefinition group {\n  relation member: user | group#member | team#member\n}'
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(
+      ['group:aaa#member@group:bbb#member', 'group:bbb#member@group:aaa#member', 'group:aaa#member@team:ccc#member', 'team:ccc#member@user:una'].map(create),
+    )
+    const { checker } = aCheckerWith(url, { source: teams })
+
+    expect((await checker.check(question('group:aaa#member@user:una'), head)).allowed).toBe(true)
+    expect(checker.stats.inexactRefused).toBe(1)
+    expect((await checker.check(question('group:bbb#member@user:una'), head)).allowed).toBe(true)
+  })
+})

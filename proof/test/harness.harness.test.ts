@@ -8,15 +8,27 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { runHarness } from '../src/harness.ts'
-import { serialize } from '../src/history.ts'
+import { type History, serialize } from '../src/history.ts'
 import { verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-const catchRunSeconds = 10
+const catchCapSeconds: [PlantedBug, number][] = [
+  ['sequence-revision', 10],
+  ['quantize-ignores-zookie', 10],
+  ['cache-no-revision', 10],
+  ['read-cache-no-revision', 10],
+  ['cut-cached', 20],
+]
+const settleMs = 1000
 
 function aSeed(): number {
   return Number(process.env.HARNESS_SEED ?? String(Date.now() % 2_147_483_647))
+}
+
+function settledPart(history: History): History {
+  const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
+  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
 }
 
 describe('the random harness', () => {
@@ -38,9 +50,16 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
-  it.each<PlantedBug>(['sequence-revision', 'quantize-ignores-zookie'])('catches %s from a fresh seed', async (bug) => {
+  it.each(catchCapSeconds)('catches %s from a fresh seed', async (bug, capSeconds) => {
     const seed = aSeed()
-    const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: catchRunSeconds * 1000, bugs: [bug] })
+    const history = await runHarness({
+      url: await aMigratedDatabase(),
+      schema,
+      seed,
+      durationMs: capSeconds * 1000,
+      bugs: [bug],
+      stopWhen: (sofar) => verify(schema, settledPart(sofar)).violations.length > 0,
+    })
 
     const [first] = verify(schema, history).violations
 

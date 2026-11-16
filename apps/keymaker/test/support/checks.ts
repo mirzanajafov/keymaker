@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { onTestFinished } from 'vitest'
 import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
+import { nothingPlanted } from '../../src/planted/planted.ts'
 import { compileSchema } from '../../src/schema/compile.ts'
 import { documentsSchemaFile } from '../../src/schema/documents.ts'
 import { CheckReads, type HeldSubject } from '../../src/store/check-reads.ts'
@@ -33,7 +34,7 @@ export function aCheckerWith(url: string, { source = documentsSchema, deadlineMs
   const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
   const reads = new CountingReads(database)
-  return { checker: new Checker(compileSchema(source), reads, deadlineMs), reads }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, deadlineMs), reads }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {

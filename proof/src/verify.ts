@@ -15,6 +15,9 @@ export interface Coverage {
   zookieAboveWindow: number
   writesThatWaited: number
   newEnemyCases: number
+  answerCacheHits: number
+  readCacheHits: number
+  inexactAnswersNotCached: number
 }
 
 export interface Violation {
@@ -85,14 +88,24 @@ class HighestBefore {
   }
 }
 
-export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs }: History): Verdict {
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache }: History): Verdict {
   const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
   const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
   const writeAt = new Map(writes.map((write) => [write.revision, write]))
   const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
   const violations: Violation[] = []
-  const coverage: Coverage = { writes: writes.length, checks: checks.length, reads: reads.length, zookieAboveWindow: 0, writesThatWaited: 0, newEnemyCases: 0 }
+  const coverage: Coverage = {
+    writes: writes.length,
+    checks: checks.length,
+    reads: reads.length,
+    zookieAboveWindow: 0,
+    writesThatWaited: 0,
+    newEnemyCases: 0,
+    answerCacheHits: cache.answerHits,
+    readCacheHits: cache.readHits,
+    inexactAnswersNotCached: cache.inexactRefused,
+  }
   const flag = (at: number, message: string) => violations.push({ at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
