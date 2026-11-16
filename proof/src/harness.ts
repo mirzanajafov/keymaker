@@ -1,0 +1,97 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import type { CheckQuestion } from '@keymaker/service/check/checker'
+import type { PlantedBug } from '@keymaker/service/planted/planted'
+import type { Schema } from '@keymaker/service/schema/schema'
+import type { Tuple } from '@keymaker/service/store/tuples'
+import type { History, RecordedConsistency } from './history.ts'
+import { Random } from './random.ts'
+import { Recorder } from './recorder.ts'
+import { documents, initialTuples, randomFilter, randomQuestion, randomSubject, randomUpdates, users } from './world.ts'
+
+export interface HarnessRun {
+  url: string
+  schema: Schema
+  seed: number
+  durationMs: number
+  bugs?: readonly PlantedBug[]
+}
+
+const clients = 8
+const quantumMs = 200
+
+function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
+  const recent = recorder.acknowledged.slice(-20)
+  return recent.length === 0 ? undefined : random.pick(recent)
+}
+
+function randomConsistency(random: Random, recorder: Recorder): RecordedConsistency {
+  const roll = random.next()
+  const zookie = recentRevision(random, recorder)
+  if (roll < 0.4 || zookie === undefined) return { mode: 'minimize_latency' }
+  if (roll < 0.6) return { mode: 'fully_consistent' }
+  return { mode: roll < 0.8 ? 'at_least_as_fresh' : 'at_exact_snapshot', zookie }
+}
+
+function questionAbout(random: Random, { objectType, objectId, subjectType, subjectId }: Tuple): CheckQuestion {
+  const subject = subjectType === 'user' ? { type: 'user', id: subjectId, relation: '' } : randomSubject(random)
+  if (objectType === 'group') return { objectType: 'document', objectId: random.pick(documents), permission: 'view', subject }
+  return { objectType, objectId, permission: random.pick(['view', 'edit']), subject }
+}
+
+async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
+  const roll = random.next()
+  if (roll < 0.25) {
+    const updates = randomUpdates(random)
+    recentlySent.push(...updates.map(({ tuple }) => tuple))
+    recentlySent.splice(0, Math.max(0, recentlySent.length - 16))
+    await recorder.write(client, updates)
+  } else if (roll < 0.35) {
+    await recorder.writeContent(client, random.pick(documents), random.pick(users))
+  } else if (roll < 0.85) {
+    const version = recorder.versions.length > 0 && random.chance(0.4) ? random.pick(recorder.versions.slice(-20)) : undefined
+    if (version) {
+      const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
+      await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
+    } else {
+      if (recentlySent.length > 0 && random.chance(0.5)) {
+        const consistency = random.chance(0.5) ? { mode: 'fully_consistent' as const } : randomConsistency(random, recorder)
+        await recorder.check(client, questionAbout(random, random.pick(recentlySent)), consistency)
+      } else {
+        await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
+      }
+    }
+  } else {
+    await recorder.read(client, randomFilter(random), randomConsistency(random, recorder))
+  }
+}
+
+export async function runHarness({ url, schema, seed, durationMs, bugs = [] }: HarnessRun): Promise<History> {
+  const delays = new Random(seed ^ 0x5eed)
+  const recorder = await Recorder.start(url, schema, {
+    bugs,
+    quantumMs,
+    delay: async () => {
+      if (!delays.chance(0.5)) return false
+      await sleep(delays.below(100))
+      return true
+    },
+  })
+  try {
+    const world = new Random(seed)
+    await recorder.write(
+      -1,
+      initialTuples(world).map((tuple) => ({ op: 'touch', tuple })),
+    )
+    const deadline = Date.now() + durationMs
+    const recentlySent: Tuple[] = []
+    await Promise.all(
+      Array.from({ length: clients }, async (_, client) => {
+        const random = new Random(seed * 31 + client + 1)
+        while (Date.now() < deadline) await step(recorder, random, client, recentlySent)
+      }),
+    )
+    return recorder.history()
+  } finally {
+    await recorder.close()
+  }
+}

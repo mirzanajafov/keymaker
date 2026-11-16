@@ -32,7 +32,7 @@ export class TuplesController {
   @HttpCode(200)
   async read(@Body() body: unknown): Promise<{ tuples: string[]; readAt: string; cursor: string | null }> {
     const { filter, consistency, after, limit } = parseRead(body)
-    const snapshot = await this.snapshots.resolve(consistency)
+    const { revision: snapshot } = await this.snapshots.resolve(consistency)
     const found = await this.store.read(filter, snapshot, { after, limit: limit + 1 })
     const page = found.slice(0, limit).map(formatTuple)
     const readAt = encodeZookie({ epoch: this.snapshots.epoch, revision: snapshot })

@@ -1,0 +1,163 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
+import { KeymakerError } from '@keymaker/service/errors'
+import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
+import type { Schema } from '@keymaker/service/schema/schema'
+import { CheckReads } from '@keymaker/service/store/check-reads'
+import { Database } from '@keymaker/service/store/database'
+import { TupleStore } from '@keymaker/service/store/tuple-store'
+import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
+import type { Entry, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
+
+export type Delay = (point: DelayPoint) => Promise<boolean>
+
+export interface SystemOptions {
+  bugs: readonly PlantedBug[]
+  quantumMs: number
+  delay: Delay
+}
+
+interface Clock {
+  now: () => number
+  slackMs: number
+}
+
+interface System {
+  database: Database
+  store: TupleStore
+  snapshots: Snapshots
+  checker: Checker
+}
+
+class PauseLog {
+  readonly pauses: Pause[] = []
+  readonly currentWrite = new AsyncLocalStorage<number>()
+
+  constructor(
+    private readonly clock: Clock,
+    private readonly delay: Delay,
+  ) {}
+
+  async pause(point: DelayPoint): Promise<void> {
+    const write = this.currentWrite.getStore()
+    const startedAt = this.clock.now()
+    if ((await this.delay(point)) && write !== undefined) this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
+  }
+}
+
+export class Recorder {
+  readonly entries: Entry[] = []
+  readonly versions: Version[] = []
+  readonly acknowledged: Revision[] = []
+  private readonly startedAt: number
+  private writes = 0
+
+  private constructor(
+    private readonly system: System,
+    private readonly clock: Clock,
+    private readonly pauseLog: PauseLog,
+    private readonly quantumMs: number,
+  ) {
+    this.startedAt = clock.now()
+  }
+
+  static async start(url: string, schema: Schema, { bugs, quantumMs, delay }: SystemOptions): Promise<Recorder> {
+    const database = new Database(url, checkDeadlineMs)
+    const before = Date.now()
+    const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
+    const after = Date.now()
+    if (!reading) throw new Error('reading the database clock returned no row')
+    const offsetMs = reading.now.getTime() - (before + after) / 2
+    const clock = { now: () => Date.now() + offsetMs, slackMs: after - before + 2 }
+    const pauseLog = new PauseLog(clock, delay)
+    const planted = { bugs: new Set(bugs), pause: (point: DelayPoint) => pauseLog.pause(point) }
+    const store = new TupleStore(database, planted)
+    const snapshots = await Snapshots.load(store, quantumMs, planted)
+    const checker = new Checker(schema, new CheckReads(database))
+    return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
+  }
+
+  async write(client: number, updates: Update[]): Promise<Revision | undefined> {
+    const id = (this.writes += 1)
+    const sentAt = this.clock.now()
+    try {
+      const revision = await this.pauseLog.currentWrite.run(id, () => this.system.store.write(updates))
+      this.system.snapshots.noteCommitted(revision)
+      this.entries.push({ kind: 'write', id, client, sentAt, ackAt: this.clock.now(), updates, revision })
+      this.acknowledged.push(revision)
+      return revision
+    } catch (error) {
+      this.failed(client, 'write', sentAt, error)
+      return undefined
+    }
+  }
+
+  async check(
+    client: number,
+    question: CheckQuestion,
+    consistency: RecordedConsistency,
+    version?: Version,
+  ): Promise<{ allowed: boolean; snapshot: Revision } | undefined> {
+    const sentAt = this.clock.now()
+    try {
+      const { revision: snapshot, chosenBy } = await this.system.snapshots.resolve(this.forService(consistency))
+      const { allowed } = await this.system.checker.check(question, snapshot)
+      this.entries.push({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
+      return { allowed, snapshot }
+    } catch (error) {
+      this.failed(client, 'check', sentAt, error)
+      return undefined
+    }
+  }
+
+  async read(client: number, filter: TupleFilter, consistency: RecordedConsistency): Promise<void> {
+    const sentAt = this.clock.now()
+    try {
+      const { revision: snapshot } = await this.system.snapshots.resolve(this.forService(consistency))
+      const tuples = await this.system.store.read(filter, snapshot, { limit: 1000 })
+      this.entries.push({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
+    } catch (error) {
+      this.failed(client, 'read', sentAt, error)
+    }
+  }
+
+  async writeContent(client: number, document: string, editor: string): Promise<Version | undefined> {
+    const checkStartedAt = this.clock.now()
+    const answer = await this.check(
+      client,
+      { objectType: 'document', objectId: document, permission: 'edit', subject: { type: 'user', id: editor, relation: '' } },
+      { mode: 'fully_consistent' },
+    )
+    if (!answer?.allowed) return undefined
+    const version = { document, zookie: answer.snapshot, checkStartedAt }
+    this.versions.push(version)
+    return version
+  }
+
+  history(): History {
+    return {
+      startedAt: this.startedAt,
+      entries: this.entries,
+      versions: this.versions,
+      pauses: this.pauseLog.pauses,
+      quantumMs: this.quantumMs,
+      clockSlackMs: this.clock.slackMs,
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.system.database.close()
+  }
+
+  private forService(consistency: RecordedConsistency): Consistency {
+    if (consistency.mode === 'minimize_latency' || consistency.mode === 'fully_consistent') return consistency
+    return { mode: consistency.mode, zookie: { epoch: this.system.snapshots.epoch, revision: consistency.zookie } }
+  }
+
+  private failed(client: number, operation: Operation, sentAt: number, error: unknown): void {
+    const code = error instanceof KeymakerError ? error.code : 'unexpected'
+    const message = error instanceof Error ? error.message : String(error)
+    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message })
+  }
+}

@@ -47,6 +47,7 @@ git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm -
   pnpm lint
   pnpm test
   pnpm test:db
+  HARNESS_SECONDS=120 pnpm test:harness
   pnpm build
   echo "checks passed on $(node -v), $(uname -sr)"
 '

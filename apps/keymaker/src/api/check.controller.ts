@@ -17,7 +17,7 @@ export class CheckController {
   @HttpCode(200)
   async check(@Body() body: unknown): Promise<{ allowed: boolean; checkedAt: string; trace?: TraceNode }> {
     const { question, consistency, trace } = parseCheck(body)
-    const snapshot = await this.snapshots.resolve(consistency)
+    const { revision: snapshot } = await this.snapshots.resolve(consistency)
     const answer = await this.checker.check(question, snapshot, { trace })
     const checkedAt = encodeZookie({ epoch: this.snapshots.epoch, revision: snapshot })
     return answer.trace ? { allowed: answer.allowed, checkedAt, trace: answer.trace } : { allowed: answer.allowed, checkedAt }

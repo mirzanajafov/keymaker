@@ -1,0 +1,188 @@
+import type { CheckQuestion } from '@keymaker/service/check/checker'
+import type { Schema } from '@keymaker/service/schema/schema'
+import { formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
+import type { Entry, History } from './history.ts'
+import { evaluate, type ReferenceModel } from './reference.ts'
+
+type WriteEntry = Extract<Entry, { kind: 'write' }>
+type CheckEntry = Extract<Entry, { kind: 'check' }>
+type ReadEntry = Extract<Entry, { kind: 'read' }>
+
+export interface Coverage {
+  writes: number
+  checks: number
+  reads: number
+  zookieAboveWindow: number
+  writesThatWaited: number
+  newEnemyCases: number
+}
+
+export interface Violation {
+  at: number
+  message: string
+}
+
+export interface Verdict {
+  violations: Violation[]
+  coverage: Coverage
+}
+
+interface Transition {
+  revision: Revision
+  allowed: boolean
+}
+
+function byRevision(a: Revision, b: Revision): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function matches(tuple: Tuple, filter: TupleFilter): boolean {
+  return (
+    tuple.objectType === filter.objectType &&
+    (filter.objectId === undefined || tuple.objectId === filter.objectId) &&
+    (filter.relation === undefined || tuple.relation === filter.relation) &&
+    (filter.subjectType === undefined || tuple.subjectType === filter.subjectType) &&
+    (filter.subjectId === undefined || tuple.subjectId === filter.subjectId) &&
+    (filter.subjectRelation === undefined || tuple.subjectRelation === filter.subjectRelation)
+  )
+}
+
+function asked({ objectType, objectId, permission, subject }: CheckQuestion): string {
+  return `${objectType}:${objectId}#${permission}@${subject.type}:${subject.id}${subject.relation === '' ? '' : `#${subject.relation}`}`
+}
+
+function answers(model: ReferenceModel, { objectType, objectId, permission, subject }: CheckQuestion): boolean {
+  return model.allows(objectType, objectId, permission, subject)
+}
+
+function lastAtOrBefore(transitions: readonly Transition[], revision: Revision): Transition | undefined {
+  return transitions.findLast((transition) => transition.revision <= revision)
+}
+
+class HighestBefore {
+  private readonly times: number[]
+  private readonly highest: Revision[] = []
+
+  constructor(points: readonly { at: number; revision: Revision }[]) {
+    const sorted = points.toSorted((a, b) => a.at - b.at)
+    this.times = sorted.map(({ at }) => at)
+    let highest = 0n
+    for (const { revision } of sorted) {
+      if (revision > highest) highest = revision
+      this.highest.push(highest)
+    }
+  }
+
+  before(time: number): Revision {
+    let low = 0
+    let high = this.times.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((this.times[middle] ?? Infinity) < time) low = middle + 1
+      else high = middle
+    }
+    return low === 0 ? 0n : (this.highest[low - 1] ?? 0n)
+  }
+}
+
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs }: History): Verdict {
+  const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
+  const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
+  const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
+  const writeAt = new Map(writes.map((write) => [write.revision, write]))
+  const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
+  const violations: Violation[] = []
+  const coverage: Coverage = { writes: writes.length, checks: checks.length, reads: reads.length, zookieAboveWindow: 0, writesThatWaited: 0, newEnemyCases: 0 }
+  const flag = (at: number, message: string) => violations.push({ at, message })
+  const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
+
+  for (const entry of entries) {
+    if (entry.kind === 'failure') flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
+  }
+
+  for (const check of checks) {
+    const { snapshot, consistency, sentAt } = check
+    if (check.chosenBy === 'zookie') coverage.zookieAboveWindow += 1
+    switch (consistency.mode) {
+      case 'at_least_as_fresh':
+        if (snapshot < consistency.zookie) flag(sentAt, `${where(check)} is older than its zookie ${String(consistency.zookie)}`)
+        break
+      case 'at_exact_snapshot':
+        if (snapshot !== consistency.zookie) flag(sentAt, `${where(check)} is not the exact snapshot ${String(consistency.zookie)} it asked for`)
+        break
+      case 'fully_consistent': {
+        const floor = acknowledged.before(sentAt)
+        if (snapshot < floor) flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged before the check was sent`)
+        break
+      }
+      case 'minimize_latency': {
+        const floor = acknowledged.before(sentAt - quantumMs - clockSlackMs)
+        if (snapshot < floor) flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged more than a quantum before the check was sent`)
+        break
+      }
+    }
+  }
+
+  const versionChecks = checks.filter((check) => check.version !== undefined)
+  const watched = new Map(versionChecks.map((check) => [asked(check.question), check.question]))
+  const transitions = new Map<string, Transition[]>()
+  const checksAt = Map.groupBy(checks, ({ snapshot }) => snapshot)
+  const readsAt = Map.groupBy(reads, ({ snapshot }) => snapshot)
+  const last = [...writeAt.keys(), ...checksAt.keys(), ...readsAt.keys()].reduce((highest, revision) => (revision > highest ? revision : highest), 0n)
+  const state = new Map<string, Tuple>()
+  let model = evaluate(schema, [])
+  for (let revision = 0n; revision <= last; revision += 1n) {
+    const write = writeAt.get(revision)
+    if (write) {
+      for (const { op, tuple } of write.updates) {
+        if (op === 'delete') state.delete(formatTuple(tuple))
+        else state.set(formatTuple(tuple), tuple)
+      }
+      model = evaluate(schema, [...state.values()])
+    }
+    for (const check of checksAt.get(revision) ?? []) {
+      const reference = answers(model, check.question)
+      if (reference !== check.allowed) flag(check.sentAt, `${where(check)} answered ${String(check.allowed)}, and the reference says ${String(reference)}`)
+    }
+    for (const read of readsAt.get(revision) ?? []) {
+      const expected = [...state.values()]
+        .filter((tuple) => matches(tuple, read.filter))
+        .map(formatTuple)
+        .sort()
+      const actual = read.tuples.map(formatTuple).sort()
+      if (expected.join('\n') !== actual.join('\n')) {
+        flag(
+          read.sentAt,
+          `client ${String(read.client)}: a read of ${JSON.stringify(read.filter)} at ${String(revision)} returned ${String(actual.length)} tuples, and the reference has ${String(expected.length)}`,
+        )
+      }
+    }
+    for (const [key, question] of watched) {
+      const allowed = answers(model, question)
+      const history = transitions.get(key) ?? []
+      if (history.at(-1)?.allowed !== allowed || history.length === 0) transitions.set(key, [...history, { revision, allowed }])
+    }
+  }
+
+  for (const check of versionChecks) {
+    const { version } = check
+    if (!version) continue
+    const history = transitions.get(asked(check.question)) ?? []
+    const atZookie = lastAtOrBefore(history, version.zookie)
+    if (!atZookie || atZookie.allowed || atZookie.revision === 0n) continue
+    const revoke = writeAt.get(atZookie.revision)
+    if (!revoke || revoke.ackAt >= version.checkStartedAt) continue
+    coverage.newEnemyCases += 1
+    if (check.allowed && (check.snapshot < atZookie.revision || !lastAtOrBefore(history, check.snapshot)?.allowed)) {
+      flag(
+        check.sentAt,
+        `client ${String(check.client)}: new enemy: ${asked(check.question)} saw the version written at ${String(version.zookie)}, though revision ${String(atZookie.revision)} revoked it before that version's content check`,
+      )
+    }
+  }
+
+  coverage.writesThatWaited = writes.filter((write) =>
+    pauses.some((pause) => pause.write !== write.id && write.sentAt > pause.startedAt && write.sentAt < pause.endedAt && write.ackAt >= pause.endedAt),
+  ).length
+  return { violations: violations.toSorted((a, b) => a.at - b.at), coverage }
+}
