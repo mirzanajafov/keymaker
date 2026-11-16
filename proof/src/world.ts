@@ -4,7 +4,7 @@ import type { Random } from './random.ts'
 
 export const users = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5']
 export const groups = ['g0', 'g1', 'g2', 'g3', 'g4']
-const loopGroups = ['l0', 'l1', 'l2', 'l3']
+const loopGroups = ['l0', 'l1', 'l2', 'l3', 'l4']
 export const allGroups = [...groups, ...loopGroups]
 export const folders = ['f0', 'f1', 'f2', 'f3']
 export const documents = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7']
@@ -49,6 +49,7 @@ const cycles = [
   tuple('group', 'l2', 'member', 'group', 'l3', 'member'),
   tuple('group', 'l3', 'member', 'user', 'u0'),
   tuple('group', 'l3', 'member', 'user', 'u1'),
+  tuple('group', 'l4', 'member', 'group', 'l1', 'member'),
   tuple('folder', 'f0', 'parent', 'folder', 'f1'),
   tuple('folder', 'f1', 'parent', 'folder', 'f0'),
   tuple('folder', 'f2', 'parent', 'folder', 'f3'),

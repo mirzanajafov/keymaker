@@ -10,7 +10,7 @@ import { TupleStore } from '@keymaker/service/store/tuple-store'
 import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
 import type { Entry, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
-export type Delay = (point: DelayPoint) => Promise<boolean>
+export type Delay = (point: DelayPoint, detail: string) => Promise<boolean>
 
 function preciseNow(): number {
   return performance.timeOrigin + performance.now()
@@ -20,6 +20,7 @@ export interface SystemOptions {
   bugs: readonly PlantedBug[]
   quantumMs: number
   delay: Delay
+  deadlineMs?: number
 }
 
 interface Clock {
@@ -43,10 +44,11 @@ class PauseLog {
     private readonly delay: Delay,
   ) {}
 
-  async pause(point: DelayPoint): Promise<void> {
+  async pause(point: DelayPoint, detail: string): Promise<void> {
     const write = this.currentWrite.getStore()
     const startedAt = this.clock.now()
-    if ((await this.delay(point)) && write !== undefined) this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
+    if ((await this.delay(point, detail)) && point === 'write-after-revision' && write !== undefined)
+      this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
   }
 }
 
@@ -66,7 +68,7 @@ export class Recorder {
     this.startedAt = clock.now()
   }
 
-  static async start(url: string, schema: Schema, { bugs, quantumMs, delay }: SystemOptions): Promise<Recorder> {
+  static async start(url: string, schema: Schema, { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs }: SystemOptions): Promise<Recorder> {
     const database = new Database(url, checkDeadlineMs)
     const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
@@ -75,10 +77,10 @@ export class Recorder {
     const offsetMs = reading.now.getTime() - (before + after) / 2
     const clock = { now: () => preciseNow() + offsetMs, slackMs: after - before + 2 }
     const pauseLog = new PauseLog(clock, delay)
-    const planted = { bugs: new Set(bugs), pause: (point: DelayPoint) => pauseLog.pause(point) }
+    const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
-    const checker = new Checker(schema, new CheckReads(database), planted)
+    const checker = new Checker(schema, new CheckReads(database), planted, deadlineMs)
     return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
   }
 

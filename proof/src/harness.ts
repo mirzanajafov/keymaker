@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { CheckQuestion } from '@keymaker/service/check/checker'
-import type { PlantedBug } from '@keymaker/service/planted/planted'
+import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
@@ -19,6 +19,10 @@ export interface HarnessRun {
 
 const clients = 8
 const quantumMs = 200
+const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
+  'write-after-revision': { chance: 0.5, upToMs: 100 },
+  'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
+}
 
 function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
   const recent = recorder.acknowledged.slice(-20)
@@ -45,13 +49,11 @@ async function sweepGroups(recorder: Recorder, random: Random, client: number): 
   if (first === undefined) return
   const answer = await recorder.check(client, { objectType: 'group', objectId: first, permission: 'member', subject }, { mode: 'minimize_latency' })
   if (!answer) return
-  for (const group of rest) {
-    await recorder.check(
-      client,
-      { objectType: 'group', objectId: group, permission: 'member', subject },
-      { mode: 'at_exact_snapshot', zookie: answer.snapshot },
-    )
-  }
+  await Promise.all(
+    rest.map((group) =>
+      recorder.check(client, { objectType: 'group', objectId: group, permission: 'member', subject }, { mode: 'at_exact_snapshot', zookie: answer.snapshot }),
+    ),
+  )
 }
 
 async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
@@ -72,8 +74,8 @@ async function step(recorder: Recorder, random: Random, client: number, recently
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
       if (recentlySent.length > 0 && random.chance(0.5)) {
-        const consistency = random.chance(0.5) ? { mode: 'fully_consistent' as const } : randomConsistency(random, recorder)
-        await recorder.check(client, questionAbout(random, random.pick(recentlySent)), consistency)
+        const question = questionAbout(random, random.pick(recentlySent))
+        await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
       } else {
         await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
       }
@@ -88,9 +90,10 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
-    delay: async () => {
-      if (!delays.chance(0.5)) return false
-      await sleep(delays.below(100))
+    delay: async (point) => {
+      const { chance, upToMs } = pauses[point]
+      if (!delays.chance(chance)) return false
+      await sleep(delays.below(upToMs))
       return true
     },
   })

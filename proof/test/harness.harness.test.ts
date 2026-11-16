@@ -19,6 +19,9 @@ const catchCapSeconds: [PlantedBug, number][] = [
   ['cache-no-revision', 10],
   ['read-cache-no-revision', 10],
   ['cut-cached', 20],
+  ['dedup-across-revisions', 10],
+  ['dedup-any-check', 15],
+  ['cut-shared', 20],
 ]
 const settleMs = 1000
 
