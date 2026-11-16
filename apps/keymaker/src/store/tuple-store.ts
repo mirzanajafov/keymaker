@@ -1,6 +1,7 @@
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { Database, Queryable } from './database.ts'
+import { alive, visibleAt } from './tuple-sql.ts'
 import { type Change, formatTuple, type Precondition, type Revision, type Tuple, type TupleFilter, type Update } from './tuples.ts'
 
 const tupleColumns = [
@@ -12,7 +13,6 @@ const tupleColumns = [
   ['subjectRelation', 'subject_relation'],
 ] as const satisfies readonly (readonly [keyof Tuple, string])[]
 const columns = tupleColumns.map(([, column]) => column).join(', ')
-const alive = 'deleted_rev = 9223372036854775807'
 const givenTuples = `unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS given (${columns})`
 
 interface TupleRow {
@@ -153,7 +153,7 @@ export class TupleStore {
 
   async read(filter: TupleFilter, snapshot: Revision, { after, limit }: Page): Promise<Tuple[]> {
     const params: unknown[] = [snapshot]
-    const conditions = ['created_rev <= $1', 'deleted_rev > $1', filterClause(filter, params)]
+    const conditions = [visibleAt('$1'), filterClause(filter, params)]
     if (after)
       conditions.push(
         `(${columns}) > (${values(after)
@@ -185,14 +185,15 @@ export class TupleStore {
     })
   }
 
-  async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; revision: Revision }> {
-    const rows = await this.database.query<{ boundary: Date; rev: string }>(
-      `WITH w AS (SELECT date_bin($1::interval, clock_timestamp(), timestamptz 'epoch') AS boundary)
-       SELECT w.boundary, (SELECT coalesce(max(rev), 0) FROM revisions WHERE written_at <= w.boundary) AS rev FROM w`,
+  async quantizedRevision(quantumMs: number): Promise<{ boundary: Date; now: Date; revision: Revision }> {
+    const rows = await this.database.query<{ boundary: Date; now: Date; rev: string }>(
+      `WITH n AS (SELECT clock_timestamp() AS now),
+            w AS (SELECT now, date_bin($1::interval, now, timestamptz 'epoch') AS boundary FROM n)
+       SELECT w.boundary, w.now, (SELECT coalesce(max(rev), 0) FROM revisions WHERE written_at <= w.boundary) AS rev FROM w`,
       [`${String(quantumMs)} milliseconds`],
     )
-    const { boundary, rev } = onlyRow(rows, 'the quantized revision')
-    return { boundary, revision: BigInt(rev) }
+    const { boundary, now, rev } = onlyRow(rows, 'the quantized revision')
+    return { boundary, now, revision: BigInt(rev) }
   }
 
   async epochs(): Promise<Epoch[]> {

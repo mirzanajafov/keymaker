@@ -1,7 +1,8 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
-import type { Checker } from '../src/check/checker.ts'
+import type { Checker, TraceNode } from '../src/check/checker.ts'
 import type { Revision } from '../src/store/tuples.ts'
-import { aChecker, flatten, question } from './support/checks.ts'
+import { aChecker, aCheckerWith, documentsSchema, flatten, question } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const company = [
@@ -121,7 +122,7 @@ describe('cycles and depth', () => {
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(company.map(create))
 
-    await expect(aChecker(url, undefined, 0).check(question('document:roadmap#view@user:bob'), head)).rejects.toMatchObject({ code: 'deadline_exceeded' })
+    await expect(aChecker(url, documentsSchema, 0).check(question('document:roadmap#view@user:bob'), head)).rejects.toMatchObject({ code: 'deadline_exceeded' })
   })
 })
 
@@ -152,5 +153,104 @@ describe('the walk', () => {
     const answered = flatten(trace).filter(({ direct }) => direct.length > 0)
     expect(answered.map(({ type, relation, direct }) => `${type}:${direct.join(',')}#${relation}`)).toEqual(['group:eng-backend#member'])
     expect(flatten(trace).every(({ ms }) => ms >= 0)).toBe(true)
+  })
+})
+
+describe('stopping early', () => {
+  const groupsOnly = [
+    'definition user {}',
+    'definition group {',
+    '  relation member: user | group#member',
+    '}',
+    'definition document {',
+    '  relation viewer: user | group#member',
+    '  permission view = viewer',
+    '}',
+  ].join('\n')
+  const foldersOnly = [
+    'definition user {}',
+    'definition folder {',
+    '  relation parent: folder',
+    '  relation viewer: user',
+    '  permission view = viewer + parent->view',
+    '}',
+    'definition document {',
+    '  relation folder: folder',
+    '  permission view = folder->view',
+    '}',
+  ].join('\n')
+  const twenty = Array.from({ length: 20 }, (_, n) => String(n).padStart(2, '0'))
+
+  async function checkCounting(tuples: readonly string[], source: string, check: string) {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(tuples.map(create))
+    const { checker, reads } = aCheckerWith(url, { source })
+    const { allowed } = await checker.check(question(check), head)
+    return { allowed, reads }
+  }
+
+  it('stops at the first subgroup that holds the subject instead of walking the other subgroups', async () => {
+    const { allowed, reads } = await checkCounting(
+      [
+        'document:roadmap#viewer@group:all#member',
+        ...twenty.flatMap((team) => [`group:all#member@group:t${team}#member`, `group:t${team}#member@group:s${team}#member`]),
+        'group:t00#member@user:una',
+      ],
+      groupsOnly,
+      'document:roadmap#view@user:una',
+    )
+
+    expect(allowed).toBe(true)
+    expect(reads.queries).toBe(5)
+  })
+
+  it('stops at the first folder that allows the subject instead of following the other folders up', async () => {
+    const { allowed, reads } = await checkCounting(
+      [...twenty.flatMap((n) => [`document:roadmap#folder@folder:f${n}`, `folder:f${n}#parent@folder:p${n}`]), 'folder:f00#viewer@user:una'],
+      foldersOnly,
+      'document:roadmap#view@user:una',
+    )
+
+    expect(allowed).toBe(true)
+    expect(reads.queries).toBe(2)
+  })
+
+  it('stops the sibling walks once one of them finds the subject', async () => {
+    const chains = Array.from({ length: 10 }, (_, chain) => [
+      `document:roadmap#viewer@group:c${String(chain)}l0#member`,
+      ...Array.from({ length: 15 }, (_, level) => `group:c${String(chain)}l${String(level)}#member@group:c${String(chain)}l${String(level + 1)}#member`),
+    ]).flat()
+    const { allowed, reads } = await checkCounting([...chains, 'group:c0l1#member@user:una'], groupsOnly, 'document:roadmap#view@user:una')
+    await sleep(300)
+
+    expect(allowed).toBe(true)
+    expect(reads.queries).toBeLessThan(60)
+  })
+
+  it('orders each node of the trace by type, relation and objects, not by the order the walk asked', async () => {
+    const viewersThenEditors = groupsOnly.replace(
+      '  relation viewer: user | group#member\n  permission view = viewer',
+      '  relation viewer: user | group#member\n  relation editor: user | group#member\n  permission view = viewer + editor',
+    )
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(
+      ['www', 'vvv', 'uuu', 'ttt']
+        .flatMap((team) => [
+          `document:roadmap#viewer@group:${team}#member`,
+          `document:roadmap#editor@group:${team}#member`,
+          `group:${team}#member@group:${team}sub#member`,
+        ])
+        .map(create),
+    )
+    const order = ({ type, relation, objectIds }: TraceNode) => `${type}#${relation}:${objectIds.join(',')}`
+
+    const { allowed, trace } = await aChecker(url, viewersThenEditors).check(question('document:roadmap#view@user:una'), head, { trace: true })
+
+    expect(allowed).toBe(false)
+    expect(flatten(trace).filter(({ children }) => children.length > 1)).not.toEqual([])
+    for (const node of flatten(trace)) {
+      expect(node.objectIds).toEqual(node.objectIds.toSorted())
+      expect(node.children.map(order)).toEqual(node.children.map(order).toSorted())
+    }
   })
 })

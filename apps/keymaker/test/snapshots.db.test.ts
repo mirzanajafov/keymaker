@@ -14,12 +14,21 @@ async function twoWrites(quantumMs: number) {
   return { url, store, snapshots: await Snapshots.load(store, quantumMs) }
 }
 
+async function oneWriteBeforeTheWindowAndOneAfter() {
+  const written = await twoWrites(anHour)
+  await queryRows(
+    written.url,
+    "UPDATE revisions SET written_at = CASE rev WHEN 1 THEN clock_timestamp() - interval '2 hours' ELSE clock_timestamp() + interval '2 hours' END",
+  )
+  return written
+}
+
 describe('resolving a snapshot', () => {
   it('uses the newest revision written before the current window began, the same one for the whole window', async () => {
-    const { snapshots } = await twoWrites(anHour)
+    const { snapshots } = await oneWriteBeforeTheWindowAndOneAfter()
 
-    expect(await snapshots.resolve({ mode: 'minimize_latency' })).toBe(0n)
-    expect(await snapshots.resolve({ mode: 'minimize_latency' })).toBe(0n)
+    expect(await snapshots.resolve({ mode: 'minimize_latency' })).toBe(1n)
+    expect(await snapshots.resolve({ mode: 'minimize_latency' })).toBe(1n)
   })
 
   it('moves to a newer revision once a window has passed', async () => {
@@ -29,19 +38,17 @@ describe('resolving a snapshot', () => {
   })
 
   it('reads head for fully consistent, and takes the zookie as it is for an exact snapshot', async () => {
-    const { snapshots } = await twoWrites(anHour)
+    const { snapshots } = await oneWriteBeforeTheWindowAndOneAfter()
 
     expect(await snapshots.resolve({ mode: 'fully_consistent' })).toBe(2n)
     expect(await snapshots.resolve({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 1n } })).toBe(1n)
   })
 
   it('takes the fresher of the window and the zookie for at least as fresh', async () => {
-    const stale = await twoWrites(anHour)
-    const fresh = await twoWrites(100)
-    await until(async () => (await fresh.snapshots.resolve({ mode: 'minimize_latency' })) === 2n, 'the default snapshot to reach revision 2')
+    const { snapshots } = await oneWriteBeforeTheWindowAndOneAfter()
 
-    expect(await stale.snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 1n } })).toBe(1n)
-    expect(await fresh.snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 1n } })).toBe(2n)
+    expect(await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 2n } })).toBe(2n)
+    expect(await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 0n } })).toBe(1n)
   })
 
   it.each(['at_least_as_fresh', 'at_exact_snapshot'] as const)('refuses a zookie above head in %s', async (mode) => {

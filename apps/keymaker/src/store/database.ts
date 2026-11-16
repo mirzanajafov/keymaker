@@ -16,8 +16,8 @@ export class Database implements Queryable {
   private readonly pool: pg.Pool
   private readonly logger = new Logger(Database.name)
 
-  constructor(url: string) {
-    this.pool = new pg.Pool({ connectionString: url })
+  constructor(url: string, statementTimeoutMs: number) {
+    this.pool = new pg.Pool({ connectionString: url, statement_timeout: statementTimeoutMs })
     this.pool.on('error', (error) => {
       this.logger.error(`idle database connection failed: ${error.message}`)
     })

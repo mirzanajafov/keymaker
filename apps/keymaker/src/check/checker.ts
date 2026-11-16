@@ -1,6 +1,6 @@
 import { KeymakerError } from '../errors.ts'
 import type { Member, Rewrite, Schema } from '../schema/schema.ts'
-import type { CheckReads } from '../store/check-reads.ts'
+import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
 
@@ -27,19 +27,23 @@ export interface CheckAnswer {
   trace: TraceNode | undefined
 }
 
+type Need = 'any' | 'all'
+
 interface Walk {
   subject: SubjectRef
   snapshot: Revision
   gate: Gate
-  signal: AbortSignal
+  deadline: AbortSignal
 }
 
 interface Frame {
   ancestors: ReadonlySet<string>
   chain: readonly string[]
   depth: number
+  signal: AbortSignal
 }
 
+export const checkDeadlineMs = 5000
 const maxDepth = 64
 const readsInFlight = 8
 
@@ -47,11 +51,37 @@ function nodeKey(type: string, id: string, relation: string): string {
   return `${type}:${id}#${relation}`
 }
 
-function fanOut(here: Frame, type: string, objectId: string): Frame {
+function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal): Frame {
   return {
     ancestors: new Set([...here.ancestors, ...here.chain.map((relation) => nodeKey(type, objectId, relation))]),
     chain: [],
     depth: here.depth + 1,
+    signal,
+  }
+}
+
+function traceOrder(node: TraceNode): string {
+  return `${node.type}#${node.relation}:${node.objectIds.join(',')}`
+}
+
+async function settle<T>(items: readonly T[], need: Need, signal: AbortSignal, work: (item: T, signal: AbortSignal) => Promise<boolean>): Promise<T[]> {
+  const siblings = new AbortController()
+  const branchSignal = AbortSignal.any([signal, siblings.signal])
+  const found: T[] = []
+  const firstFound = Promise.withResolvers<undefined>()
+  const branches = Promise.all(
+    items.map(async (item) => {
+      if (!(await work(item, branchSignal))) return
+      found.push(item)
+      if (need === 'any') firstFound.resolve(undefined)
+    }),
+  )
+  void branches.catch(() => undefined)
+  try {
+    await Promise.race([branches, firstFound.promise])
+    return found
+  } finally {
+    siblings.abort()
   }
 }
 
@@ -59,7 +89,7 @@ export class Checker {
   constructor(
     private readonly schema: Schema,
     private readonly reads: CheckReads,
-    private readonly deadlineMs = 5000,
+    private readonly deadlineMs = checkDeadlineMs,
   ) {}
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
@@ -67,9 +97,11 @@ export class Checker {
     if (!this.schema.types.get(objectType)?.members.has(permission)) {
       throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
     }
-    const walk = { subject, snapshot, gate: new Gate(readsInFlight), signal: AbortSignal.timeout(this.deadlineMs) }
+    const deadline = AbortSignal.timeout(this.deadlineMs)
+    const walk = { subject, snapshot, gate: new Gate(readsInFlight), deadline }
     const traced: TraceNode[] | undefined = trace ? [] : undefined
-    const allowed = await this.evaluate(walk, objectType, permission, [objectId], { ancestors: new Set(), chain: [], depth: 0 }, traced)
+    const root = { ancestors: new Set<string>(), chain: [], depth: 0, signal: deadline }
+    const allowed = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
     return { allowed: allowed.has(objectId), trace: traced?.[0] }
   }
 
@@ -79,107 +111,107 @@ export class Checker {
     relation: string,
     ids: readonly string[],
     frame: Frame,
+    need: Need,
     trace: TraceNode[] | undefined,
   ): Promise<Set<string>> {
-    this.refuseIfLate(walk)
+    this.checkpoint(walk, frame.signal)
     if (frame.depth > maxDepth) throw new KeymakerError('depth_exceeded', `the check went deeper than ${String(maxDepth)} steps`)
     const started = performance.now()
-    const node: TraceNode | undefined = trace && { type, relation, objectIds: [...ids], allowed: [], direct: [], cut: [], children: [], ms: 0 }
+    const node: TraceNode | undefined = trace && { type, relation, objectIds: ids.toSorted(), allowed: [], direct: [], cut: [], children: [], ms: 0 }
     if (node) trace?.push(node)
     const cut = new Set(ids.filter((id) => frame.ancestors.has(nodeKey(type, id, relation))))
     const open = ids.filter((id) => !cut.has(id))
-    const here = { ancestors: frame.ancestors, chain: [...frame.chain, relation], depth: frame.depth }
+    const here = { ...frame, chain: [...frame.chain, relation] }
     const member = this.member(type, relation)
     let allowed = new Set<string>()
     if (open.length > 0) {
       allowed =
         member.kind === 'relation'
-          ? await this.relation(walk, type, relation, open, here, node)
-          : await this.rewrite(walk, type, member.rewrite, open, here, node?.children)
+          ? await this.relation(walk, type, relation, open, here, need, node)
+          : await this.rewrite(walk, type, member.rewrite, open, here, need, node?.children)
     }
     if (node) {
       node.cut = [...cut]
       node.allowed = [...allowed]
+      node.children.sort((a, b) => (traceOrder(a) < traceOrder(b) ? -1 : 1))
       node.ms = performance.now() - started
     }
     return allowed
   }
 
-  private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, node: TraceNode | undefined): Promise<Set<string>> {
-    const allowed = new Set(await this.read(walk, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
+  private async relation(
+    walk: Walk,
+    type: string,
+    relation: string,
+    ids: string[],
+    here: Frame,
+    need: Need,
+    node: TraceNode | undefined,
+  ): Promise<Set<string>> {
+    const allowed = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
     if (node) node.direct = [...allowed]
     const rest = ids.filter((id) => !allowed.has(id))
-    if (rest.length === 0) return allowed
-    const usersets = await this.read(walk, () => this.reads.usersets(type, rest, relation, walk.snapshot))
-    const reached = await Promise.all(
-      [...Map.groupBy(usersets, ({ objectId }) => objectId)].map(async ([objectId, sets]) => {
-        const found = await this.anyAllowed(
-          walk,
-          sets.map(({ subject }) => subject),
-          fanOut(here, type, objectId),
-          node?.children,
-        )
-        return found ? objectId : undefined
-      }),
-    )
-    for (const objectId of reached) if (objectId !== undefined) allowed.add(objectId)
+    if (rest.length === 0 || (need === 'any' && allowed.size > 0)) return allowed
+    const usersets = await this.read(walk, here.signal, () => this.reads.subjects(type, rest, relation, walk.snapshot, 'usersets'))
+    for (const objectId of await this.fanOutTo(walk, type, usersets, here, need, node?.children)) allowed.add(objectId)
     return allowed
   }
 
-  private async rewrite(walk: Walk, type: string, rewrite: Rewrite, ids: readonly string[], here: Frame, trace: TraceNode[] | undefined): Promise<Set<string>> {
+  private async rewrite(
+    walk: Walk,
+    type: string,
+    rewrite: Rewrite,
+    ids: readonly string[],
+    here: Frame,
+    need: Need,
+    trace: TraceNode[] | undefined,
+  ): Promise<Set<string>> {
     switch (rewrite.kind) {
       case 'computed':
-        return this.evaluate(walk, type, rewrite.name, ids, { ...here, depth: here.depth + 1 }, trace)
-      case 'arrow':
-        return this.arrow(walk, type, rewrite.tupleset, rewrite.target, ids, here, trace)
+        return this.evaluate(walk, type, rewrite.name, ids, { ...here, depth: here.depth + 1 }, need, trace)
+      case 'arrow': {
+        const pointers = await this.read(walk, here.signal, () => this.reads.subjects(type, ids, rewrite.tupleset, walk.snapshot, 'objects'))
+        const targets = pointers.map(({ objectId, subject }) => ({ objectId, subject: { ...subject, relation: rewrite.target } }))
+        return new Set(await this.fanOutTo(walk, type, targets, here, need, trace))
+      }
       case 'union': {
         const allowed = new Set<string>()
         for (const child of rewrite.children) {
           const rest = ids.filter((id) => !allowed.has(id))
-          if (rest.length === 0) break
-          for (const id of await this.rewrite(walk, type, child, rest, here, trace)) allowed.add(id)
+          if (rest.length === 0 || (need === 'any' && allowed.size > 0)) break
+          for (const id of await this.rewrite(walk, type, child, rest, here, need, trace)) allowed.add(id)
         }
         return allowed
       }
       case 'intersection': {
         let remaining = new Set(ids)
-        for (const child of rewrite.children) {
+        for (const [index, child] of rewrite.children.entries()) {
           if (remaining.size === 0) break
-          remaining = await this.rewrite(walk, type, child, [...remaining], here, trace)
+          const last = index === rewrite.children.length - 1
+          remaining = await this.rewrite(walk, type, child, [...remaining], here, last ? need : 'all', trace)
         }
         return remaining
       }
       case 'exclusion': {
-        const base = await this.rewrite(walk, type, rewrite.base, ids, here, trace)
+        const base = await this.rewrite(walk, type, rewrite.base, ids, here, 'all', trace)
         if (base.size === 0) return base
-        const subtracted = await this.rewrite(walk, type, rewrite.subtracted, [...base], here, trace)
+        const subtracted = await this.rewrite(walk, type, rewrite.subtracted, [...base], here, 'all', trace)
         return new Set([...base].filter((id) => !subtracted.has(id)))
       }
     }
   }
 
-  private async arrow(
-    walk: Walk,
-    type: string,
-    tupleset: string,
-    target: string,
-    ids: readonly string[],
-    here: Frame,
-    trace: TraceNode[] | undefined,
-  ): Promise<Set<string>> {
-    const pointers = await this.read(walk, () => this.reads.pointers(type, ids, tupleset, walk.snapshot))
-    const reached = await Promise.all(
-      [...Map.groupBy(pointers, ({ objectId }) => objectId)].map(async ([objectId, targets]) => {
-        const found = await this.anyAllowed(
-          walk,
-          targets.map(({ type: targetType, id }) => ({ type: targetType, id, relation: target })),
-          fanOut(here, type, objectId),
-          trace,
-        )
-        return found ? objectId : undefined
-      }),
+  private async fanOutTo(walk: Walk, type: string, held: readonly HeldSubject[], here: Frame, need: Need, trace: TraceNode[] | undefined): Promise<string[]> {
+    const byParent = [...Map.groupBy(held, ({ objectId }) => objectId)]
+    const reached = await settle(byParent, need, here.signal, ([objectId, subjects], signal) =>
+      this.anyAllowed(
+        walk,
+        subjects.map(({ subject }) => subject),
+        fanOut(here, type, objectId, signal),
+        trace,
+      ),
     )
-    return new Set(reached.filter((objectId) => objectId !== undefined))
+    return reached.map(([objectId]) => objectId)
   }
 
   private async anyAllowed(walk: Walk, targets: readonly SubjectRef[], frame: Frame, trace: TraceNode[] | undefined): Promise<boolean> {
@@ -190,20 +222,21 @@ export class Checker {
       else groups.set(`${type}#${relation}`, { type, relation, ids: [id] })
     }
     for (const { type, relation, ids } of groups.values()) {
-      if ((await this.evaluate(walk, type, relation, ids, frame, trace)).size > 0) return true
+      if ((await this.evaluate(walk, type, relation, ids, frame, 'any', trace)).size > 0) return true
     }
     return false
   }
 
-  private async read<T>(walk: Walk, query: () => Promise<T>): Promise<T> {
+  private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {
     return walk.gate.run(() => {
-      this.refuseIfLate(walk)
+      this.checkpoint(walk, signal)
       return query()
     })
   }
 
-  private refuseIfLate(walk: Walk): void {
-    if (walk.signal.aborted) throw new KeymakerError('deadline_exceeded', `the check ran past its ${String(this.deadlineMs)} ms deadline`)
+  private checkpoint(walk: Walk, signal: AbortSignal): void {
+    if (walk.deadline.aborted) throw new KeymakerError('deadline_exceeded', `the check ran past its ${String(this.deadlineMs)} ms deadline`)
+    signal.throwIfAborted()
   }
 
   private member(type: string, relation: string): Member {

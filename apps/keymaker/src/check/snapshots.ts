@@ -3,6 +3,8 @@ import type { Epoch, TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 import type { Zookie } from './zookie.ts'
 
+export type RevisionSource = Pick<TupleStore, 'head' | 'quantizedRevision' | 'epochs'>
+
 export type Consistency = { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Zookie }
 
 export class Snapshots {
@@ -11,13 +13,13 @@ export class Snapshots {
   private knownCommitted: Revision = 0n
 
   private constructor(
-    private readonly store: TupleStore,
+    private readonly store: RevisionSource,
     private readonly epochs: readonly Epoch[],
     readonly epoch: number,
     private readonly quantumMs: number,
   ) {}
 
-  static async load(store: TupleStore, quantumMs: number): Promise<Snapshots> {
+  static async load(store: RevisionSource, quantumMs: number): Promise<Snapshots> {
     const epochs = await store.epochs()
     const current = epochs.at(-1)
     if (!current) throw new Error('the epochs table has no row')
@@ -64,8 +66,8 @@ export class Snapshots {
     if (this.window && Date.now() < this.window.endsAt) return this.window.revision
     this.refreshing ??= this.store
       .quantizedRevision(this.quantumMs)
-      .then(({ boundary, revision }) => {
-        this.window = { endsAt: boundary.getTime() + this.quantumMs, revision }
+      .then(({ boundary, now, revision }) => {
+        this.window = { endsAt: Date.now() + boundary.getTime() + this.quantumMs - now.getTime(), revision }
         this.note(revision)
         return revision
       })

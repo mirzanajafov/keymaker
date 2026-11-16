@@ -1,4 +1,5 @@
 import { onTestFinished } from 'vitest'
+import { checkDeadlineMs } from '../../src/check/checker.ts'
 import { nothingPlanted, type Planted } from '../../src/planted/planted.ts'
 import { Database } from '../../src/store/database.ts'
 import { migrate } from '../../src/store/migrations.ts'
@@ -28,7 +29,7 @@ export async function aMigratedDatabase(): Promise<string> {
 }
 
 export function aStore(url: string, planted: Planted = nothingPlanted): TupleStore {
-  const database = new Database(url)
+  const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
   return new TupleStore(database, planted)
 }
