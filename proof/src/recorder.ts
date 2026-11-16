@@ -79,7 +79,7 @@ export class Recorder {
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
-    const checker = new Checker(schema, new CheckReads(database), planted, deadlineMs)
+    const checker = new Checker(schema, new CheckReads(database), planted, undefined, deadlineMs)
     return new Recorder({ database, store, snapshots, checker }, clock, pauseLog, quantumMs)
   }
 

@@ -1,4 +1,5 @@
 import { KeymakerError } from '../errors.ts'
+import type { GroupIndex, IndexCoverage } from '../groups/group-index.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { Member, Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
@@ -24,6 +25,7 @@ export interface TraceNode {
   joined: string[]
   readCached: string[]
   readJoined: string[]
+  index: IndexCoverage | undefined
   cut: string[]
   children: TraceNode[]
   ms: number
@@ -42,6 +44,8 @@ export interface CacheStats {
   joinsRefused: number
   inexactJoinsRedone: number
   joinedReads: number
+  indexAnswers: number
+  walksPastIndex: number
 }
 
 type Need = 'any' | 'all'
@@ -150,7 +154,17 @@ async function settle<T>(
 }
 
 export class Checker {
-  readonly stats: CacheStats = { answerHits: 0, readHits: 0, inexactRefused: 0, joinedAnswers: 0, joinsRefused: 0, inexactJoinsRedone: 0, joinedReads: 0 }
+  readonly stats: CacheStats = {
+    answerHits: 0,
+    readHits: 0,
+    inexactRefused: 0,
+    joinedAnswers: 0,
+    joinsRefused: 0,
+    inexactJoinsRedone: 0,
+    joinedReads: 0,
+    indexAnswers: 0,
+    walksPastIndex: 0,
+  }
   private readonly answers = new Lru<boolean>(cachedAnswers)
   private readonly sharedReads = new Lru<HeldSubject[]>(cachedSubjects, (held) => Math.max(1, held.length))
   private readonly answerKeysWithoutRevision: boolean
@@ -159,6 +173,7 @@ export class Checker {
   private readonly flightsWithoutRevision: boolean
   private readonly waitsForAnyCheck: boolean
   private readonly usesInexactShares: boolean
+  private readonly servesStaleIndex: boolean
   private readonly answersInFlight = new InFlight<Shared>()
   private readonly readsInFlight = new InFlight<HeldSubject[]>()
   private checks = 0
@@ -167,6 +182,7 @@ export class Checker {
     private readonly schema: Schema,
     private readonly reads: CheckReads,
     private readonly planted: Planted,
+    private readonly groups: GroupIndex | undefined,
     private readonly deadlineMs = checkDeadlineMs,
   ) {
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
@@ -175,6 +191,7 @@ export class Checker {
     this.flightsWithoutRevision = planted.bugs.has('dedup-across-revisions')
     this.waitsForAnyCheck = planted.bugs.has('dedup-any-check')
     this.usesInexactShares = planted.bugs.has('cut-shared')
+    this.servesStaleIndex = planted.bugs.has('stale-index')
   }
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
@@ -226,6 +243,7 @@ export class Checker {
       joined: [],
       readCached: [],
       readJoined: [],
+      index: undefined,
       cut: [],
       children: [],
       ms: 0,
@@ -393,6 +411,16 @@ export class Checker {
   }
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
+    if (this.groups?.indexes(type, relation)) {
+      const coverage = this.groups.coverage(walk.snapshot)
+      if (node) node.index = coverage
+      if (coverage === 'covered' || (coverage === 'behind' && this.servesStaleIndex)) {
+        this.stats.indexAnswers += ids.length
+        const allowed = this.groups.containing(type, relation, ids, walk.subject, walk.snapshot)
+        return { allowed, denied: new Map(ids.filter((id) => !allowed.has(id)).map((id) => [id, Infinity])) }
+      }
+      this.stats.walksPastIndex += ids.length
+    }
     const direct = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
     if (node) node.direct = [...direct].sort()
     const rest = ids.filter((id) => !direct.has(id))

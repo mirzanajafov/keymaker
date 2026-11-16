@@ -103,7 +103,7 @@ describe('the group index', () => {
     index.apply([], 8n)
     index.prune(6n)
 
-    expect([5n, 6n, 8n, 9n].map((snapshot) => index.covers(snapshot))).toEqual([false, true, true, false])
+    expect([5n, 6n, 8n, 9n].map((snapshot) => index.coverage(snapshot))).toEqual(['pruned', 'covered', 'covered', 'behind'])
   })
 
   it.each([1, 2, 3, 4, 5])('agrees with a walk over the tuples at every revision of random history %i', (seed) => {

@@ -40,7 +40,7 @@ export class CheckModule {
         { provide: Snapshots, useFactory: (store: TupleStore, planted: Planted) => Snapshots.load(store, quantumMs, planted), inject: [TupleStore, PLANTED] },
         {
           provide: Checker,
-          useFactory: (schema: Schema, reads: CheckReads, planted: Planted) => new Checker(schema, reads, planted),
+          useFactory: (schema: Schema, reads: CheckReads, planted: Planted) => new Checker(schema, reads, planted, undefined),
           inject: [SCHEMA, CheckReads, PLANTED],
         },
       ],

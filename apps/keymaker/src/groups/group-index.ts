@@ -1,6 +1,8 @@
 import type { Planted } from '../planted/planted.ts'
 import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
 
+export type IndexCoverage = 'covered' | 'behind' | 'pruned'
+
 const nothing: ReadonlySet<string> = new Set()
 
 interface Version {
@@ -150,8 +152,9 @@ export class GroupIndex {
     return this.relations.has(`${type}#${relation}`)
   }
 
-  covers(snapshot: Revision): boolean {
-    return this.oldest <= snapshot && snapshot <= this.appliedThrough
+  coverage(snapshot: Revision): IndexCoverage {
+    if (snapshot < this.oldest) return 'pruned'
+    return snapshot <= this.appliedThrough ? 'covered' : 'behind'
   }
 
   containing(type: string, relation: string, groups: readonly string[], subject: SubjectRef, snapshot: Revision): Set<string> {
