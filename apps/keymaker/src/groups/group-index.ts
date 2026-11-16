@@ -18,7 +18,7 @@ class VersionedSets {
   at(key: string, snapshot: Revision): ReadonlySet<string> {
     const now = this.current.get(key)
     if (now && now.from <= snapshot) return now.members
-    return this.history.get(key)?.find(({ from, to }) => from <= snapshot && snapshot < to)?.members ?? nothing
+    return this.history.get(key)?.findLast(({ from, to }) => from <= snapshot && snapshot < to)?.members ?? nothing
   }
 
   latest(key: string): ReadonlySet<string> {
