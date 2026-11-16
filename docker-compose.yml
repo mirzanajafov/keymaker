@@ -24,6 +24,7 @@ services:
     init: true
     environment:
       DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/keymaker
+      SERVICE_TOKEN: dev-only-service-token-not-a-secret
     ports:
       - "127.0.0.1:3160:3160"
     depends_on:

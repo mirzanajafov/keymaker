@@ -1,5 +1,7 @@
 import type { Position } from './schema-error.ts'
 
+export const namePattern = /^[a-z][a-z0-9_]{1,62}[a-z0-9]$/
+
 export interface Subject {
   type: string
   relation: string | undefined

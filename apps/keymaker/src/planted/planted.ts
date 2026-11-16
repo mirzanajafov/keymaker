@@ -8,3 +8,5 @@ export interface Planted {
 }
 
 export const nothingPlanted: Planted = { bugs: new Set(), pause: () => Promise.resolve() }
+
+export const PLANTED = Symbol('Planted')

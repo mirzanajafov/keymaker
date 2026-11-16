@@ -1,21 +1,34 @@
+import { fileURLToPath } from 'node:url'
+
 export interface Config {
   port: number
   databaseUrl: string
+  serviceToken: string
+  schemaFile: string
+  quantumMs: number
 }
 
+const shortestServiceToken = 32
+const documentsSchema = fileURLToPath(new URL('../schemas/documents.zed', import.meta.url))
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const serviceToken = readRequired(env, 'SERVICE_TOKEN')
+  if (serviceToken.length < shortestServiceToken) throw new Error(`SERVICE_TOKEN must be at least ${String(shortestServiceToken)} characters`)
   return {
-    port: readPort(env, 'PORT', 3160),
+    port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
+    serviceToken,
+    schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchema : env.SCHEMA_FILE,
+    quantumMs: readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000),
   }
 }
 
-function readPort(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+function readInteger(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name]
   if (raw === undefined || raw === '') return fallback
-  const port = Number(raw)
-  if (!/^\d+$/.test(raw) || port < 1 || port > 65_535) throw new Error(`${name} must be an integer between 1 and 65535, got "${raw}"`)
-  return port
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || value < min || value > max) throw new Error(`${name} must be an integer between ${String(min)} and ${String(max)}, got "${raw}"`)
+  return value
 }
 
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {

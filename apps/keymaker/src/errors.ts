@@ -1,4 +1,17 @@
-export type ErrorCode = 'invalid_argument' | 'already_exists' | 'precondition_failed' | 'revision_from_future' | 'depth_exceeded' | 'deadline_exceeded'
+export type ErrorCode =
+  | 'invalid_argument'
+  | 'schema_violation'
+  | 'revision_from_future'
+  | 'unauthenticated'
+  | 'not_found'
+  | 'already_exists'
+  | 'precondition_failed'
+  | 'payload_too_large'
+  | 'unsupported_media_type'
+  | 'depth_exceeded'
+  | 'internal'
+  | 'unavailable'
+  | 'deadline_exceeded'
 
 export class KeymakerError extends Error {
   constructor(

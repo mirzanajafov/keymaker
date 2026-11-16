@@ -67,7 +67,8 @@ running() {
 
 docker exec "$run-postgres" createdb -U keymaker image
 docker run -d --init --label keymaker-ci --name "$run-keymaker" --network "$run" --memory 256m \
-  -e DATABASE_URL="postgresql://keymaker:keymaker@$run-postgres:5432/image" -e NO_COLOR=1 keymaker:"$run" > /dev/null
+  -e DATABASE_URL="postgresql://keymaker:keymaker@$run-postgres:5432/image" -e SERVICE_TOKEN=ci-only-service-token-not-a-secret -e NO_COLOR=1 \
+  keymaker:"$run" > /dev/null
 deadline=$(($(date +%s) + 60))
 until timeout 5 docker exec "$run-keymaker" node -e \
   "fetch('http://127.0.0.1:3160/health', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))" \

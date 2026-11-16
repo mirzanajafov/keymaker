@@ -7,6 +7,9 @@ describe('the database pool', () => {
     const database = new Database(await anEmptyDatabase(), 200)
     onTestFinished(() => database.close())
 
-    await expect(database.query('SELECT pg_sleep(2)')).rejects.toMatchObject({ code: '57014' })
+    await expect(database.query('SELECT pg_sleep(2)')).rejects.toMatchObject({
+      code: 'deadline_exceeded',
+      message: 'a query ran past the 200 ms statement timeout',
+    })
   })
 })

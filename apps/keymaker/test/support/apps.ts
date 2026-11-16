@@ -1,0 +1,31 @@
+import { fileURLToPath } from 'node:url'
+import type { NestFastifyApplication } from '@nestjs/platform-fastify'
+import { onTestFinished } from 'vitest'
+import { createApp } from '../../src/bootstrap.ts'
+import type { Config } from '../../src/config.ts'
+
+export const serviceToken = 'test-only-service-token-not-a-secret'
+export const documentsSchemaFile = fileURLToPath(new URL('../../schemas/documents.zed', import.meta.url))
+
+export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
+  const app = await createApp({ port: 0, databaseUrl: url, serviceToken, schemaFile: documentsSchemaFile, quantumMs: 3_600_000, ...overrides })
+  onTestFinished(() => app.close())
+  await app.init()
+  await app.getHttpAdapter().getInstance().ready()
+  return app
+}
+
+export interface Reply {
+  status: number
+  body: Record<string, unknown>
+}
+
+export async function call(app: NestFastifyApplication, path: string, payload: unknown, token: string | null = serviceToken): Promise<Reply> {
+  const response = await app.inject({
+    method: 'POST',
+    url: path,
+    payload: JSON.stringify(payload),
+    headers: { 'content-type': 'application/json', ...(token === null ? {} : { authorization: `Bearer ${token}` }) },
+  })
+  return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
+}

@@ -41,6 +41,10 @@ export class Snapshots {
     }
   }
 
+  noteCommitted(revision: Revision): void {
+    if (revision > this.knownCommitted) this.knownCommitted = revision
+  }
+
   private async committed({ epoch, revision }: Zookie): Promise<Revision> {
     const fromTheFuture = new KeymakerError(
       'revision_from_future',
@@ -58,7 +62,7 @@ export class Snapshots {
 
   private async head(): Promise<Revision> {
     const head = await this.store.head()
-    this.note(head)
+    this.noteCommitted(head)
     return head
   }
 
@@ -68,16 +72,12 @@ export class Snapshots {
       .quantizedRevision(this.quantumMs)
       .then(({ boundary, now, revision }) => {
         this.window = { endsAt: Date.now() + boundary.getTime() + this.quantumMs - now.getTime(), revision }
-        this.note(revision)
+        this.noteCommitted(revision)
         return revision
       })
       .finally(() => {
         this.refreshing = undefined
       })
     return this.refreshing
-  }
-
-  private note(revision: Revision): void {
-    if (revision > this.knownCommitted) this.knownCommitted = revision
   }
 }

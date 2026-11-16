@@ -1,10 +1,9 @@
 import { type Token, type Tokens, tokenize } from './lexer.ts'
 import { type Position, SchemaError } from './schema-error.ts'
-import type { Definition, Member, Permission, Relation, Rewrite, Subject } from './schema.ts'
+import { type Definition, type Member, namePattern, type Permission, type Relation, type Rewrite, type Subject } from './schema.ts'
 
 type Operator = '+' | '&' | '-'
 
-const namePattern = /^[a-z][a-z0-9_]{1,62}[a-z0-9]$/
 const spicedbKeywords = new Set(['definition', 'caveat', 'relation', 'permission', 'nil', 'with', 'self', 'expiration'])
 
 export function parse(source: string): Definition[] {

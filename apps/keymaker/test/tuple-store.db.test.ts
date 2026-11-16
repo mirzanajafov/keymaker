@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { describe, expect, it } from 'vitest'
-import type { Planted, PlantedBug } from '../src/planted/planted.ts'
-import type { TupleStore } from '../src/store/tuple-store.ts'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { nothingPlanted, type Planted, type PlantedBug } from '../src/planted/planted.ts'
+import { Database } from '../src/store/database.ts'
+import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, shown, touch } from './support/stores.ts'
@@ -288,5 +289,25 @@ describe('sequence-revision', () => {
 
     expect(before).toEqual(['document:roadmap#viewer@user:bob'])
     expect(after).toEqual([])
+  })
+})
+
+describe('the stored shapes', () => {
+  it('lists the shape of every row still in the table, deleted or not, without the check deadline', async () => {
+    const url = await aMigratedDatabase()
+    const writer = aStore(url)
+    await writer.write(Array.from({ length: 30_000 }, (_, n) => create(`document:d${String(n)}#viewer@user:bob`)))
+    await writer.write([create('document:roadmap#banned@group:eng#member')])
+    await writer.write([remove('document:roadmap#banned@group:eng#member')])
+    const scanner = new Database(url, 1)
+    onTestFinished(() => scanner.close())
+
+    await expect(scanner.query('SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples')).rejects.toMatchObject({
+      code: 'deadline_exceeded',
+    })
+    expect(await new TupleStore(scanner, nothingPlanted).storedShapes()).toEqual([
+      { objectType: 'document', relation: 'banned', subjectType: 'group', subjectRelation: 'member' },
+      { objectType: 'document', relation: 'viewer', subjectType: 'user', subjectRelation: '' },
+    ])
   })
 })
