@@ -1,12 +1,14 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import type { Planted, PlantedBug } from '../src/planted/planted.ts'
+import type { TupleStore } from '../src/store/tuple-store.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, shown, touch } from './support/stores.ts'
 import { until } from './support/until.ts'
 
 const roadmap = { objectType: 'document', objectId: 'roadmap' }
-const jittered: Planted = { bugs: new Set(), pause: () => new Promise((resolve) => setTimeout(resolve, Math.random() * 3)) }
+const jittered: Planted = { bugs: new Set(), pause: () => sleep(Math.random() * 3) }
 
 async function waitingOnLock(url: string): Promise<boolean> {
   const [row] = await queryRows<{ waiting: boolean }>(
@@ -172,10 +174,37 @@ describe('the change log', () => {
   })
 })
 
+interface TimedWrite {
+  revision: Revision
+  started: number
+  acknowledged: number
+}
+
+async function writeConcurrently(store: TupleStore, writers: number, writesEach: number): Promise<TimedWrite[]> {
+  const writes: TimedWrite[] = []
+  await Promise.all(
+    Array.from({ length: writers }, async (_, writer) => {
+      for (let n = 0; n < writesEach; n += 1) {
+        const started = performance.now()
+        const revision = await store.write([create(`document:doc-${String(writer)}-${String(n)}#viewer@user:bob`)])
+        writes.push({ revision, started, acknowledged: performance.now() })
+      }
+    }),
+  )
+  return writes
+}
+
+function expectGaplessAndInRealTimeOrder(writes: readonly TimedWrite[]): void {
+  expect(writes.map(({ revision }) => revision).toSorted((a, b) => Number(a - b))).toEqual(
+    Array.from({ length: writes.length }, (_, index) => BigInt(index + 1)),
+  )
+  const outOfOrder = writes.flatMap((earlier) => writes.filter((later) => earlier.acknowledged < later.started && earlier.revision >= later.revision))
+  expect(outOfOrder).toEqual([])
+}
+
 describe('revisions under concurrent writers', () => {
   it('hands out revisions without gaps and in real-time order, and a snapshot that was read never changes', async () => {
     const store = aStore(await aMigratedDatabase(), jittered)
-    const writes: { revision: Revision; started: number; acknowledged: number }[] = []
     const observed: { snapshot: Revision; tuples: string[] }[] = []
     const writersDone = new AbortController()
     const readDocuments = async (snapshot: Revision) => shown(await store.read({ objectType: 'document' }, snapshot, { limit: 1000 }))
@@ -186,21 +215,11 @@ describe('revisions under concurrent writers', () => {
         observed.push({ snapshot, tuples: await readDocuments(snapshot) })
       }
     })()
-    await Promise.all(
-      Array.from({ length: 8 }, async (_, writer) => {
-        for (let n = 0; n < 25; n += 1) {
-          const started = performance.now()
-          const revision = await store.write([create(`document:doc-${String(writer)}-${String(n)}#viewer@user:bob`)])
-          writes.push({ revision, started, acknowledged: performance.now() })
-        }
-      }),
-    )
+    const writes = await writeConcurrently(store, 8, 25)
     writersDone.abort()
     await observer
 
-    expect(writes.map(({ revision }) => revision).toSorted((a, b) => Number(a - b))).toEqual(Array.from({ length: 200 }, (_, index) => BigInt(index + 1)))
-    const outOfOrder = writes.flatMap((earlier) => writes.filter((later) => earlier.acknowledged < later.started && earlier.revision >= later.revision))
-    expect(outOfOrder).toEqual([])
+    expectGaplessAndInRealTimeOrder(writes)
     expect(observed.filter(({ snapshot }) => snapshot > 0n && snapshot < 200n).length).toBeGreaterThan(10)
     for (const { snapshot, tuples } of observed) {
       expect(tuples).toHaveLength(Number(snapshot))
@@ -216,16 +235,11 @@ describe('revisions under concurrent writers', () => {
     )
     const store = aStore(url, jittered)
 
-    const revisions = await Promise.all(
-      Array.from({ length: 8 }, async (_, writer) => {
-        const mine: Revision[] = []
-        for (let n = 0; n < 10; n += 1) mine.push(await store.write([create(`document:doc-${String(writer)}-${String(n)}#viewer@user:bob`)]))
-        return mine
-      }),
-    )
+    const writes = await writeConcurrently(store, 8, 10)
 
     expect(await queryRows(url, 'SHOW default_transaction_isolation')).toEqual([{ default_transaction_isolation: 'repeatable read' }])
-    expect(revisions.flat().toSorted((a, b) => Number(a - b))).toEqual(Array.from({ length: 80 }, (_, index) => BigInt(index + 1)))
+    expect(writes).toHaveLength(80)
+    expectGaplessAndInRealTimeOrder(writes)
   })
 })
 
