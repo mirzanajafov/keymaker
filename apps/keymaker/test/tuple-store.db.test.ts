@@ -189,9 +189,9 @@ describe('garbage collection', () => {
     const before = await Promise.all([2n, 3n].map((snapshot) => store.read(roadmap, snapshot, { limit: 10 })))
 
     await store.raiseHorizon(2n)
-    const collected = await store.collect(2n, 1)
+    const batches = [await store.collectTuples(2n, 1), await store.collectTuples(2n, 1)]
 
-    expect(collected).toBe(1)
+    expect(batches).toEqual([1, 0])
     expect(await Promise.all([2n, 3n].map((snapshot) => store.read(roadmap, snapshot, { limit: 10 })))).toEqual(before)
     expect(await queryRows(url, 'SELECT subject_id FROM tuples ORDER BY subject_id')).toEqual([{ subject_id: 'bob' }, { subject_id: 'cat' }])
   })
@@ -202,7 +202,7 @@ describe('garbage collection', () => {
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
 
     await store.raiseHorizon(2n)
-    await store.collect(2n, 100)
+    expect([await store.collectRevisions(2n, 1), await store.collectRevisions(2n, 1)]).toEqual([1, 0])
     await store.raiseHorizon(1n)
 
     expect(await store.horizon()).toBe(2n)

@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { checkDeadlineMs } from '../src/check/checker.ts'
 import { Snapshots } from '../src/check/snapshots.ts'
 import { Sweeper } from '../src/gc/sweeper.ts'
 import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
+import { Database } from '../src/store/database.ts'
+import { TupleStore } from '../src/store/tuple-store.ts'
+import type { Revision } from '../src/store/tuples.ts'
 import { documentsSchema } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
@@ -20,7 +24,17 @@ async function twoRevokes() {
   const snapshots = await Snapshots.load(store, anHour, nothingPlanted)
   const rows = async () =>
     (await queryRows<{ subject_id: string }>(url, 'SELECT subject_id FROM tuples ORDER BY subject_id')).map(({ subject_id }) => subject_id)
-  return { store, snapshots, rows }
+  return { url, store, snapshots, rows }
+}
+
+class StoreWhoseCollectionFailsOnce extends TupleStore {
+  private failed = false
+
+  override async collectTuples(horizon: Revision, limit: number): Promise<number> {
+    if (this.failed) return super.collectTuples(horizon, limit)
+    this.failed = true
+    throw new Error('the connection dropped')
+  }
 }
 
 function anIndexThrough(applied: bigint): GroupIndex {
@@ -70,5 +84,18 @@ describe('the garbage collection sweep', () => {
     expect(await sweeper.sweep()).toBe(2n)
     expect(await rows()).toEqual(['bob'])
     expect(sweeper.stats.heldByIndex).toBe(1)
+  })
+
+  it('finishes on the next sweep the work of one that failed partway', async () => {
+    const { url, snapshots, rows } = await twoRevokes()
+    const database = new Database(url, checkDeadlineMs)
+    onTestFinished(() => database.close())
+    const sweeper = Sweeper.start(new StoreWhoseCollectionFailsOnce(database, nothingPlanted), snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: 0 })
+
+    await expect(sweeper.sweep()).rejects.toThrow('the connection dropped')
+    expect(await rows()).toEqual(['ann', 'bob'])
+    expect(await sweeper.sweep()).toBe(3n)
+    expect(await rows()).toEqual([])
+    expect(sweeper.stats).toMatchObject({ horizonRaises: 1, rowsCollected: 2 })
   })
 })

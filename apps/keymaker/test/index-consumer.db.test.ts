@@ -154,7 +154,7 @@ describe('the index consumer', () => {
     const left = await store.write([remove('group:eng#member@user:una')])
     await reached.promise
     await aStore(url).raiseHorizon(left)
-    await aStore(url).collect(left, 100)
+    await aStore(url).collectTuples(left, 100)
     released.resolve(undefined)
     await until(() => Promise.resolve(consumer.index.applied >= left), 'the index to rebuild past the horizon')
 

@@ -262,18 +262,20 @@ export class TupleStore {
     await this.database.query('UPDATE gc_horizon SET rev = $1 WHERE rev < $1', [to])
   }
 
-  async collect(horizon: Revision, batchSize: number): Promise<number> {
-    let collected = 0
-    for (;;) {
-      const rows = await this.database.query(
-        `DELETE FROM tuples WHERE ctid IN (SELECT ctid FROM tuples WHERE deleted_rev <= $1 AND NOT (${alive}) LIMIT $2) RETURNING 1`,
-        [horizon, batchSize],
-      )
-      collected += rows.length
-      if (rows.length < batchSize) break
-    }
-    await this.database.query('DELETE FROM revisions WHERE rev < $1', [horizon])
-    return collected
+  async collectTuples(horizon: Revision, limit: number): Promise<number> {
+    const rows = await this.database.query(
+      `DELETE FROM tuples WHERE ctid IN (SELECT ctid FROM tuples WHERE deleted_rev <= $1 AND NOT (${alive}) LIMIT $2) RETURNING 1`,
+      [horizon, limit],
+    )
+    return rows.length
+  }
+
+  async collectRevisions(horizon: Revision, limit: number): Promise<number> {
+    const rows = await this.database.query('DELETE FROM revisions WHERE rev IN (SELECT rev FROM revisions WHERE rev < $1 ORDER BY rev LIMIT $2) RETURNING 1', [
+      horizon,
+      limit,
+    ])
+    return rows.length
   }
 
   async epochs(): Promise<Epoch[]> {

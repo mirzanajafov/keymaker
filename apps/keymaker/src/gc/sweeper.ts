@@ -31,6 +31,7 @@ export class Sweeper {
   private failing = false
   private timer: NodeJS.Timeout | undefined
   private running: Promise<void> = Promise.resolve()
+  private collectedThrough = 0n
   private readonly ignoresInFlight: boolean
   private readonly ignoresIndex: boolean
 
@@ -59,12 +60,13 @@ export class Sweeper {
     this.stats.sweeps += 1
     if (held !== undefined && held < lowest(windowed, applied)) this.stats.heldByInFlight += 1
     if (applied !== undefined && applied < lowest(windowed, held)) this.stats.heldByIndex += 1
-    if (horizon <= this.snapshots.horizon) return undefined
+    if (horizon <= this.collectedThrough) return undefined
+    if (horizon > this.snapshots.horizon) this.stats.horizonRaises += 1
     this.snapshots.raiseHorizon(horizon)
     await this.store.raiseHorizon(horizon)
     this.index.prune(horizon)
-    this.stats.rowsCollected += await this.store.collect(horizon, rowsPerBatch)
-    this.stats.horizonRaises += 1
+    await this.collect(horizon)
+    this.collectedThrough = horizon
     return horizon
   }
 
@@ -76,6 +78,16 @@ export class Sweeper {
     this.stopped = true
     clearTimeout(this.timer)
     await this.running
+  }
+
+  private async collect(horizon: Revision): Promise<void> {
+    let collected = rowsPerBatch
+    while (collected === rowsPerBatch) {
+      collected = await this.store.collectTuples(horizon, rowsPerBatch)
+      this.stats.rowsCollected += collected
+    }
+    let forgotten = rowsPerBatch
+    while (forgotten === rowsPerBatch) forgotten = await this.store.collectRevisions(horizon, rowsPerBatch)
   }
 
   private schedule(everyMs: number): void {
