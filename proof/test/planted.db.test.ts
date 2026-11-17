@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
-import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
+import type { PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
+import { aHold } from '@keymaker/service/test-support/holds'
 import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
 import type { Revision, Update } from '@keymaker/service/store/tuples'
@@ -57,26 +58,6 @@ async function versionOf(content: Promise<Version | undefined>): Promise<Version
   const version = await content
   if (!version) throw new Error('a content write the test depends on was refused')
   return version
-}
-
-function aHoldOnTheFirstMiss(detail: string) {
-  const reached = Promise.withResolvers<undefined>()
-  const released = Promise.withResolvers<undefined>()
-  let held = false
-  const delay: Delay = async (point, at) => {
-    if (held || point !== 'between-miss-and-fill' || at !== detail) return false
-    held = true
-    reached.resolve(undefined)
-    await released.promise
-    return true
-  }
-  return {
-    delay,
-    reached: reached.promise,
-    release: () => {
-      released.resolve(undefined)
-    },
-  }
 }
 
 describe('sequence-revision', () => {
@@ -240,8 +221,9 @@ describe('cut-cached', () => {
 
 describe('dedup-across-revisions', () => {
   async function aCheckAfterARevokeWhileOneFromBeforeIsInFlight(bugs: readonly PlantedBug[]) {
-    const hold = aHoldOnTheFirstMiss('document#view:roadmap')
-    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { delay: hold.delay })
+    const hold = aHold('between-miss-and-fill', 'document#view:roadmap')
+    hold.arm()
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { delay: hold.pause })
     const granted = await revisionOf(recorder.write(0, [touch('document:roadmap#viewer@user:bob')]))
     const before = recorder.check(1, bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: granted })
     await hold.reached
@@ -302,8 +284,9 @@ describe('dedup-any-check', () => {
 
 describe('cut-shared', () => {
   async function aJoinerOfADenialMadeUnderACut(bugs: readonly PlantedBug[]) {
-    const hold = aHoldOnTheFirstMiss('group#member:bbb')
-    const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: hold.delay })
+    const hold = aHold('between-miss-and-fill', 'group#member:bbb')
+    hold.arm()
+    const recorder = await Recorder.start(await aMigratedDatabase(), teams, { bugs, quantumMs: anHour, delay: hold.pause })
     onTestFinished(() => recorder.close())
     const written = await revisionOf(recorder.write(0, aGroupCycle))
     const outer = recorder.check(
@@ -404,33 +387,10 @@ describe('index-delete-shortcut', () => {
   })
 })
 
-function aHoldAt(point: DelayPoint) {
-  let armed = false
-  const reached = Promise.withResolvers<undefined>()
-  const released = Promise.withResolvers<undefined>()
-  const delay: Delay = async (at) => {
-    if (!armed || at !== point) return false
-    armed = false
-    reached.resolve(undefined)
-    await released.promise
-    return true
-  }
-  return {
-    delay,
-    reached: reached.promise,
-    arm: () => {
-      armed = true
-    },
-    release: () => {
-      released.resolve(undefined)
-    },
-  }
-}
-
 describe('gc-early', () => {
   async function aCheckHeldWhileItsRevokeIsSwept(bugs: readonly PlantedBug[]) {
-    const hold = aHoldAt('between-snapshot-and-evaluation')
-    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { world: [touch('document:roadmap#viewer@user:bob')], delay: hold.delay })
+    const hold = aHold('between-snapshot-and-evaluation')
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs, { world: [touch('document:roadmap#viewer@user:bob')], delay: hold.pause })
     hold.arm()
     const check = recorder.check(1, bobViewsRoadmap, { mode: 'fully_consistent' })
     await hold.reached
@@ -458,10 +418,10 @@ describe('gc-early', () => {
 
 describe('gc-past-index', () => {
   async function aRevokeSweptBeforeTheIndexReadsIt(bugs: readonly PlantedBug[]) {
-    const hold = aHoldAt('before-index-apply')
+    const hold = aHold('before-index-apply')
     const recorder = await aRecorder(await aMigratedDatabase(), bugs, {
       world: [touch('document:roadmap#viewer@group:eng#member'), touch('group:eng#member@user:bob')],
-      delay: hold.delay,
+      delay: hold.pause,
     })
     hold.arm()
     await recorder.write(1, [touch('document:plans#viewer@user:ann')])

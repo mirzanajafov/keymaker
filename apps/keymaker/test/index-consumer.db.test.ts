@@ -12,6 +12,7 @@ import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Change, Revision, Tuple, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
+import { aHold } from './support/holds.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
@@ -158,16 +159,11 @@ describe('the index consumer', () => {
 
   it('rebuilds from a full read when garbage collection has passed the revision it applied', async () => {
     const url = await aMigratedDatabase()
-    let armed = false
-    const reached = Promise.withResolvers<undefined>()
-    const released = Promise.withResolvers<undefined>()
+    const hold = aHold('before-change-read')
     const planted: Planted = {
       bugs: new Set(),
-      pause: async (point) => {
-        if (!armed || point !== 'before-change-read') return
-        armed = false
-        reached.resolve(undefined)
-        await released.promise
+      pause: async (point, detail) => {
+        await hold.pause(point, detail)
       },
     }
     const store = aStore(url, planted)
@@ -175,12 +171,12 @@ describe('the index consumer', () => {
     const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 100 })
     onTestFinished(() => consumer.stop())
 
-    armed = true
+    hold.arm()
     const left = await store.write([remove('group:eng#member@user:una')])
-    await reached.promise
+    await hold.reached
     await aStore(url).raiseHorizon(left)
     await aStore(url).collectTuples(left, 100)
-    released.resolve(undefined)
+    hold.release()
     await until(() => Promise.resolve(consumer.index.applied >= left), 'the index to rebuild past the horizon')
 
     expect([...groupMembers(consumer.index).containing(['eng'], una, left)]).toEqual([])
