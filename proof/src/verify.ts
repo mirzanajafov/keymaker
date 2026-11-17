@@ -151,6 +151,10 @@ function holds(node: ExpandNode, atom: string): boolean {
   }
 }
 
+function containsCut(node: ExpandNode): boolean {
+  return node.kind === 'truncated' || ((node.kind === 'relation' || node.kind === 'arrow') && node.truncated === true) || childrenOf(node).some(containsCut)
+}
+
 function containsCycle(node: ExpandNode): boolean {
   return node.kind === 'cycle' || childrenOf(node).some(containsCycle)
 }
@@ -175,8 +179,11 @@ function childrenOf(node: ExpandNode): ExpandNode[] {
 }
 
 function listingProblem(node: ExpandNode, owner: string, stored: ReadonlyMap<string, readonly Tuple[]>): string | undefined {
+  const cut = (node.kind === 'relation' || node.kind === 'arrow') && node.truncated === true
   const differ = (listed: string[], expected: string[], what: string) =>
-    listed.join(' ') === expected.join(' ') ? undefined : `lists [${listed.join(', ')}] ${what}, and the reference has [${expected.join(', ')}]`
+    (cut ? listed.every((atom) => expected.includes(atom)) : listed.join(' ') === expected.join(' '))
+      ? undefined
+      : `lists [${listed.join(', ')}] ${what}, and the reference has [${expected.join(', ')}]`
   let problem: string | undefined
   if (node.kind === 'relation') {
     const listed = [...node.subjects, ...node.usersets.map(nodeAtom)].sort()
@@ -202,6 +209,8 @@ function expandProblem(
   model: ReferenceModel,
 ): string | undefined {
   const { objectType, objectId, permission } = expand.question
+  const cut = containsCut(expand.tree)
+  if (cut !== expand.truncated) return `says truncated is ${String(expand.truncated)}, and its tree ${cut ? 'has a' : 'has no'} cut`
   const listing = listingProblem(expand.tree, `${objectType}:${objectId}`, stored)
   if (listing !== undefined || expand.truncated) return listing
   const members = model.members(objectType, objectId, permission)
@@ -261,7 +270,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     sweepsHeldByIndex: gc.heldByIndex,
     expiredRefused: 0,
     expandsEvaluated: expands.filter(({ truncated }) => !truncated).length,
-    expandsWithCycle: expands.filter(({ tree }) => containsCycle(tree)).length,
+    expandsWithCycle: expands.filter(({ tree, truncated }) => !truncated && containsCycle(tree)).length,
     lookupsPaged: lookups.filter(({ after }) => after !== undefined).length,
     candidatesRefused: lookup.candidatesRefused,
   }

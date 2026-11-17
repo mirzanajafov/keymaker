@@ -150,7 +150,7 @@ function relation(object: string, name: string, subjects: string[], usersets: Ex
   return { kind: 'relation', object, relation: name, subjects, usersets }
 }
 
-function anExpandOfEng(tree: ExpandNode): Entry {
+function anExpandOfEng(tree: ExpandNode, truncated = false): Entry {
   return {
     kind: 'expand',
     client: 4,
@@ -159,7 +159,7 @@ function anExpandOfEng(tree: ExpandNode): Entry {
     question: { objectType: 'group', objectId: 'eng', permission: 'member' },
     snapshot: 1n,
     tree,
-    truncated: false,
+    truncated,
   }
 }
 
@@ -182,6 +182,22 @@ describe('an expand', () => {
 
     expect(violations.map(({ message }) => message)).toEqual([
       'client 4: an expand of group:eng#member at 1 lists [user:ann] for group:eng#member, and the reference has [group:ops#member, user:ann]',
+    ])
+  })
+
+  it('accepts a cut relation that lists part of what is stored, and evaluates nothing when truncated', () => {
+    const cut: ExpandNode = { kind: 'relation', object: 'group:eng', relation: 'member', subjects: ['user:ann'], usersets: [], truncated: true }
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(cut, true)])).violations).toEqual([])
+  })
+
+  it('is wrong when it says it was truncated and nothing in its tree was cut, or the other way round', () => {
+    const whole = relation('group:eng', 'member', ['user:ann'], [relation('group:ops', 'member', ['user:bob'])])
+    const cut = relation('group:eng', 'member', ['user:ann'], [{ kind: 'truncated', object: 'group:ops', relation: 'member' }])
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(whole, true), anExpandOfEng(cut, false)])).violations.map(({ message }) => message)).toEqual([
+      'client 4: an expand of group:eng#member at 1 says truncated is true, and its tree has no cut',
+      'client 4: an expand of group:eng#member at 1 says truncated is false, and its tree has a cut',
     ])
   })
 
