@@ -1,6 +1,7 @@
 import { type Checker, checkDeadlineMs, maxDepth } from '../check/checker.ts'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
+import { refuseUnknownMember } from '../schema/members.ts'
 import type { Schema } from '../schema/schema.ts'
 import type { CheckReads, ObjectRef } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
@@ -37,9 +38,7 @@ export class Lookup {
   }
 
   async page({ resourceType, permission, subject }: LookupQuestion, snapshot: Revision, after: string | undefined, limit: number): Promise<string[]> {
-    if (!this.schema.types.get(resourceType)?.members.has(permission)) {
-      throw new KeymakerError('invalid_argument', `type '${resourceType}' has no relation or permission '${permission}'`)
-    }
+    refuseUnknownMember(this.schema, resourceType, permission)
     const deadline = AbortSignal.timeout(this.deadlineMs)
     const candidates = (await this.candidates(resourceType, subject, snapshot, deadline)).filter((id) => after === undefined || id > after).sort()
     const found: string[] = []

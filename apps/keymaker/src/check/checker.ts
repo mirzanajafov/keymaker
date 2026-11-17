@@ -1,7 +1,8 @@
 import { KeymakerError } from '../errors.ts'
 import type { GroupIndex, IndexCoverage } from '../groups/group-index.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { Member, Rewrite, Schema } from '../schema/schema.ts'
+import { memberOf, refuseUnknownMember } from '../schema/members.ts'
+import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
@@ -228,9 +229,7 @@ export class Checker {
     snapshot: Revision,
     { reusesAnswers, deadline }: { reusesAnswers: boolean; deadline: AbortSignal },
   ): Walk {
-    if (!this.schema.types.get(objectType)?.members.has(permission)) {
-      throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
-    }
+    refuseUnknownMember(this.schema, objectType, permission)
     this.checks += 1
     const revision = `${String(snapshot)}|`
     return {
@@ -344,7 +343,7 @@ export class Checker {
       async (share) => {
         if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
         const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
-        const member = this.member(type, relation)
+        const member = memberOf(this.schema, type, relation)
         const computed =
           member.kind === 'relation'
             ? await this.relation(walk, type, relation, ids, here, need, node)
@@ -632,11 +631,5 @@ export class Checker {
   private checkpoint(walk: Walk, signal: AbortSignal): void {
     if (walk.deadline.aborted) throw new KeymakerError('deadline_exceeded', `the check ran past its ${String(this.deadlineMs)} ms deadline`)
     signal.throwIfAborted()
-  }
-
-  private member(type: string, relation: string): Member {
-    const member = this.schema.types.get(type)?.members.get(relation)
-    if (!member) throw new Error(`the schema has no ${type}#${relation}, which a stored tuple reaches`)
-    return member
   }
 }

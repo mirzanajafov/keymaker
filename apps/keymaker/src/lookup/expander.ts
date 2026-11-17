@@ -1,7 +1,8 @@
 import { checkDeadlineMs, maxDepth } from '../check/checker.ts'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { Member, Rewrite, Schema } from '../schema/schema.ts'
+import { memberOf, refuseUnknownMember } from '../schema/members.ts'
+import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads } from '../store/check-reads.ts'
 import type { Revision, SubjectRef } from '../store/tuples.ts'
 
@@ -51,9 +52,7 @@ export class Expander {
   }
 
   async expand(objectType: string, objectId: string, permission: string, snapshot: Revision): Promise<Expansion> {
-    if (!this.schema.types.get(objectType)?.members.has(permission)) {
-      throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
-    }
+    refuseUnknownMember(this.schema, objectType, permission)
     const run: Run = { snapshot, deadline: AbortSignal.timeout(this.deadlineMs), nodes: 0, truncated: false, shared: new Map(), read: new Map() }
     const tree = await this.member(run, objectType, objectId, permission, new Set())
     return { tree, truncated: run.truncated }
@@ -73,7 +72,7 @@ export class Expander {
     }
     run.nodes += 1
     const inside = new Set([...path, key])
-    const member = this.memberOf(type, name)
+    const member = memberOf(this.schema, type, name)
     const node: ExpandNode =
       member.kind === 'relation'
         ? await this.relation(run, type, id, name, inside)
@@ -122,11 +121,5 @@ export class Expander {
     const read = this.reads.subjectsOf(type, id, relation, run.snapshot).then((subjects) => subjects.toSorted(bySubject))
     run.read.set(key, read)
     return read
-  }
-
-  private memberOf(type: string, name: string): Member {
-    const member = this.schema.types.get(type)?.members.get(name)
-    if (!member) throw new Error(`the schema has no ${type}#${name}, which a stored tuple reaches`)
-    return member
   }
 }
