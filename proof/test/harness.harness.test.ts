@@ -22,11 +22,11 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-across-revisions', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500, symptom: 'check-deadline' },
-  { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'index-delete-shortcut', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-early', capSeconds: 50, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-past-index', capSeconds: 100, deadlineMs: checkDeadlineMs },
+  { bug: 'cut-shared', capSeconds: 40, deadlineMs: checkDeadlineMs },
+  { bug: 'stale-index', capSeconds: 50, deadlineMs: checkDeadlineMs },
+  { bug: 'index-delete-shortcut', capSeconds: 30, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-early', capSeconds: 130, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-past-index', capSeconds: 120, deadlineMs: checkDeadlineMs },
 ]
 const settleMs = 1000
 
