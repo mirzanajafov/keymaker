@@ -12,6 +12,7 @@ export interface Config {
 }
 
 const shortestServiceToken = 32
+const shortestGcWindowInQuanta = 2
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
@@ -24,7 +25,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchemaFile : env.SCHEMA_FILE,
     quantumMs,
     indexFullReadTimeoutMs: readInteger(env, 'INDEX_FULL_READ_TIMEOUT_MS', 60_000, 1000, 3_600_000),
-    gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, quantumMs, 604_800_000),
+    gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
   }
 }
