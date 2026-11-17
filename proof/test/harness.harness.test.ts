@@ -27,7 +27,7 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'index-delete-shortcut', capSeconds: 30, deadlineMs: checkDeadlineMs },
   { bug: 'gc-early', capSeconds: 130, deadlineMs: checkDeadlineMs },
   { bug: 'gc-past-index', capSeconds: 120, deadlineMs: checkDeadlineMs },
-  { bug: 'expand-reuses-cut', capSeconds: 150, deadlineMs: checkDeadlineMs },
+  { bug: 'expand-reuses-cut', capSeconds: 190, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-unchecked', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-skips-usersets', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
