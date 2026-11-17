@@ -168,12 +168,12 @@ describe('the index consumer', () => {
     }
     const store = aStore(url, planted)
     await store.write([create('group:eng#member@user:una'), create('group:eng#member@user:bob')])
+    hold.arm()
     const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 100 })
     onTestFinished(() => consumer.stop())
 
-    hold.arm()
-    const left = await store.write([remove('group:eng#member@user:una')])
     await hold.reached
+    const left = await store.write([remove('group:eng#member@user:una')])
     await aStore(url).raiseHorizon(left)
     await aStore(url).collectTuples(left, 100)
     hold.release()
