@@ -447,3 +447,85 @@ describe('gc-past-index', () => {
     expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 3 answered true, and the reference says false'])
   })
 })
+
+describe('expand-reuses-cut', () => {
+  async function anExpandOfAPlanBannedThroughACycle(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [
+        touch('document:plan#editor@group:a#member'),
+        touch('document:plan#banned@group:b#member'),
+        touch('group:a#member@user:alice'),
+        touch('group:a#member@group:b#member'),
+        touch('group:b#member@user:bob'),
+        touch('group:b#member@group:a#member'),
+      ]),
+    )
+    await recorder.expand(1, { objectType: 'document', objectId: 'plan', permission: 'edit' }, { mode: 'at_exact_snapshot', zookie: written })
+    return verify(schema, recorder.history())
+  }
+
+  it('expands a node in full on every path where it is not its own ancestor', async () => {
+    const { violations, coverage } = await anExpandOfAPlanBannedThroughACycle([])
+
+    expect(violations).toEqual([])
+    expect(coverage).toMatchObject({ expandsEvaluated: 1, expandsWithCycle: 1 })
+  })
+
+  it('catches a group expanded under a cut on the editors path and reused for the banned, which lets a banned member edit', async () => {
+    const { violations } = await anExpandOfAPlanBannedThroughACycle(['expand-reuses-cut'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: an expand of document:plan#edit at 1 gives true for user:alice, and the reference says false',
+    ])
+  })
+})
+
+describe('lookup-unchecked', () => {
+  async function bobsDocumentsWithOneBanned(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [touch('document:d1#viewer@user:bob'), touch('document:d2#viewer@user:bob'), touch('document:d2#banned@user:bob')]),
+    )
+    await recorder.lookup(1, { resourceType: 'document', permission: 'view', subject: bob }, { mode: 'at_exact_snapshot', zookie: written }, 3)
+    return verify(schema, recorder.history())
+  }
+
+  it('leaves out a candidate the check refuses', async () => {
+    const { violations, coverage } = await bobsDocumentsWithOneBanned([])
+
+    expect(violations).toEqual([])
+    expect(coverage.candidatesRefused).toBe(1)
+  })
+
+  it('catches a banned document returned because nothing checked the candidates', async () => {
+    const { violations } = await bobsDocumentsWithOneBanned(['lookup-unchecked'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: a lookup of document#view for user:bob at 1 returned [d1, d2], and the reference has [d1]',
+    ])
+  })
+})
+
+describe('lookup-skips-usersets', () => {
+  async function bobsDocumentsDirectAndThroughAGroup(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [touch('group:eng#member@user:bob'), touch('document:d1#viewer@group:eng#member'), touch('document:d2#viewer@user:bob')]),
+    )
+    await recorder.lookup(1, { resourceType: 'document', permission: 'view', subject: bob }, { mode: 'at_exact_snapshot', zookie: written }, 3)
+    return verify(schema, recorder.history())
+  }
+
+  it('walks back through a group the subject is in', async () => {
+    expect((await bobsDocumentsDirectAndThroughAGroup([])).violations).toEqual([])
+  })
+
+  it('catches a document shared with a group of the subject, missed by a walk that follows only plain subjects', async () => {
+    const { violations } = await bobsDocumentsDirectAndThroughAGroup(['lookup-skips-usersets'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: a lookup of document#view for user:bob at 1 returned [d2], and the reference has [d1, d2]',
+    ])
+  })
+})
