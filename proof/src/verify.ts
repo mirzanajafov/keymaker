@@ -43,7 +43,7 @@ export interface Coverage {
 
 export type Violation = { kind: 'wrong'; at: number; message: string } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
 
-export type Symptom = 'violation' | 'check-deadline'
+export type Symptom = 'violation' | 'check-deadline' | 'tuples-check'
 
 export type CatchOutcome = { kind: 'caught'; by: Violation } | { kind: 'failed'; by: Violation } | { kind: 'missed' }
 
@@ -397,7 +397,9 @@ export function settledPart(history: History): History {
 
 export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {
   const isSymptom = (violation: Violation) =>
-    violation.kind === 'wrong' || (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded')
+    violation.kind === 'wrong' ||
+    (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded') ||
+    (symptom === 'tuples-check' && violation.operation === 'write' && violation.code === 'violates_tuples_check')
   const first = violations.find(isSymptom)
   const failed = violations.find((violation) => !isSymptom(violation) && (first === undefined || violation.at <= first.at))
   if (failed) return { kind: 'failed', by: failed }

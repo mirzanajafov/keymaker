@@ -18,6 +18,12 @@ type WriteEntry = Extract<Entry, { kind: 'write' }>
 
 export type Delay = (point: DelayPoint, detail: string) => Promise<boolean>
 
+function codeOf(error: unknown): string {
+  if (error instanceof KeymakerError) return error.code
+  if (error instanceof Error && 'constraint' in error && typeof error.constraint === 'string') return `violates_${error.constraint}`
+  return 'unexpected'
+}
+
 function preciseNow(): number {
   return performance.timeOrigin + performance.now()
 }
@@ -257,7 +263,7 @@ export class Recorder {
   }
 
   private failed(client: number, operation: Operation, sentAt: number, error: unknown, consistency?: RecordedConsistency): void {
-    const code = error instanceof KeymakerError ? error.code : 'unexpected'
+    const code = codeOf(error)
     const message = error instanceof Error ? error.message : String(error)
     const exactSnapshot = consistency?.mode === 'at_exact_snapshot' ? consistency.zookie : undefined
     this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })

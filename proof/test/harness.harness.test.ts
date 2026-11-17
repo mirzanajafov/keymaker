@@ -15,7 +15,7 @@ import { judgeCatch, type Symptom, settledPart, verify } from '../src/verify.ts'
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
 const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; symptom?: Symptom }[] = [
-  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs, symptom: 'tuples-check' },
   { bug: 'quantize-ignores-zookie', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },

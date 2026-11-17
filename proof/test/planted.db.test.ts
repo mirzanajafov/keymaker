@@ -10,7 +10,7 @@ import type { Revision, Update } from '@keymaker/service/store/tuples'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Version } from '../src/history.ts'
 import { type Delay, Recorder } from '../src/recorder.ts'
-import { verify } from '../src/verify.ts'
+import { judgeCatch, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const anHour = 3_600_000
@@ -99,6 +99,34 @@ describe('sequence-revision', () => {
 
     expect(violations).toEqual([])
     expect(coverage).toMatchObject({ checks: 3, newEnemyCases: 1 })
+  })
+
+  it('counts a revoke the database refuses, because the grant it revokes committed first at a higher revision, as its catch', async () => {
+    const revisionTaken = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    let holdNext = false
+    const recorder = await aRecorder(await aMigratedDatabase(), ['sequence-revision'], {
+      delay: async (point) => {
+        if (!holdNext || point !== 'write-after-revision') return false
+        holdNext = false
+        revisionTaken.resolve(undefined)
+        await release.promise
+        return true
+      },
+    })
+
+    await recorder.write(0, [touch('document:plans#viewer@user:carol')])
+    holdNext = true
+    const revoke = recorder.write(1, [remove('document:roadmap#viewer@user:bob')])
+    await revisionTaken.promise
+    await recorder.write(2, [touch('document:roadmap#viewer@user:bob')])
+    release.resolve(undefined)
+    await revoke
+    const { violations } = verify(schema, recorder.history())
+
+    expect(violations).toMatchObject([{ kind: 'failed', operation: 'write', code: 'violates_tuples_check' }])
+    expect(judgeCatch(violations, 'tuples-check')).toMatchObject({ kind: 'caught' })
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed' })
   })
 
   it('catches a snapshot that changes after it was answered and cached, and the new enemy it lets through, when revisions come from a sequence', async () => {
