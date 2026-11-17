@@ -131,7 +131,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
 
 export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
-  let nextStall = Date.now() + firstStallAfterMs
+  let nextStall = Number.POSITIVE_INFINITY
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
@@ -153,6 +153,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
   })
   try {
     const deadline = Date.now() + durationMs
+    nextStall = Date.now() + firstStallAfterMs
     const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
     let rebuilds = setTimeout(function rebuild() {
