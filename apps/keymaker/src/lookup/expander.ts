@@ -9,9 +9,9 @@ import type { Revision, SubjectRef } from '../store/tuples.ts'
 export type ExpandNode =
   | { kind: 'union' | 'intersection'; children: ExpandNode[] }
   | { kind: 'exclusion'; base: ExpandNode; subtracted: ExpandNode }
-  | { kind: 'relation'; object: string; relation: string; subjects: string[]; usersets: ExpandNode[] }
+  | { kind: 'relation'; object: string; relation: string; subjects: string[]; usersets: ExpandNode[]; truncated?: true }
   | { kind: 'permission'; object: string; permission: string; rewrite: ExpandNode }
-  | { kind: 'arrow'; tupleset: string; target: string; through: ExpandNode[] }
+  | { kind: 'arrow'; tupleset: string; target: string; through: ExpandNode[]; truncated?: true }
   | { kind: 'cycle' | 'truncated'; object: string; relation: string }
 
 export interface Expansion {
@@ -21,22 +21,22 @@ export interface Expansion {
 
 export const maxExpandNodes = 1000
 
+interface Read {
+  subjects: SubjectRef[]
+  complete: boolean
+}
+
 interface Run {
   snapshot: Revision
   deadline: AbortSignal
-  nodes: number
+  left: number
   truncated: boolean
   shared: Map<string, ExpandNode>
-  read: Map<string, Promise<SubjectRef[]>>
+  reads: Map<string, Promise<Read>>
 }
 
 function atomOf({ type, id, relation }: SubjectRef): string {
   return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
-}
-
-function bySubject(a: SubjectRef, b: SubjectRef): number {
-  const [left, right] = [atomOf(a), atomOf(b)]
-  return left < right ? -1 : left > right ? 1 : 0
 }
 
 export class Expander {
@@ -53,7 +53,8 @@ export class Expander {
 
   async expand(objectType: string, objectId: string, permission: string, snapshot: Revision): Promise<Expansion> {
     refuseUnknownMember(this.schema, objectType, permission)
-    const run: Run = { snapshot, deadline: AbortSignal.timeout(this.deadlineMs), nodes: 0, truncated: false, shared: new Map(), read: new Map() }
+    const deadline = AbortSignal.timeout(this.deadlineMs)
+    const run: Run = { snapshot, deadline, left: maxExpandNodes, truncated: false, shared: new Map(), reads: new Map() }
     const tree = await this.member(run, objectType, objectId, permission, new Set())
     return { tree, truncated: run.truncated }
   }
@@ -66,11 +67,11 @@ export class Expander {
     if (shared) return shared
     if (path.size > maxDepth) throw new KeymakerError('depth_exceeded', `the expansion went deeper than ${String(maxDepth)} steps`)
     if (run.deadline.aborted) throw new KeymakerError('deadline_exceeded', `the expansion ran past its ${String(this.deadlineMs)} ms deadline`)
-    if (run.nodes >= maxExpandNodes) {
+    if (run.left <= 0) {
       run.truncated = true
       return { kind: 'truncated', object, relation: name }
     }
-    run.nodes += 1
+    run.left -= 1
     const inside = new Set([...path, key])
     const member = memberOf(this.schema, type, name)
     const node: ExpandNode =
@@ -82,11 +83,18 @@ export class Expander {
   }
 
   private async relation(run: Run, type: string, id: string, relation: string, inside: ReadonlySet<string>): Promise<ExpandNode> {
-    const subjects = await this.subjectsOf(run, type, id, relation)
+    const subjects: string[] = []
     const usersets: ExpandNode[] = []
-    for (const subject of subjects.filter(({ relation: via }) => via !== ''))
-      usersets.push(await this.member(run, subject.type, subject.id, subject.relation, inside))
-    return { kind: 'relation', object: `${type}:${id}`, relation, subjects: subjects.filter(({ relation: via }) => via === '').map(atomOf), usersets }
+    const cut = await this.within(run, await this.subjectsOf(run, type, id, relation), async (subject) => {
+      if (subject.relation !== '') {
+        usersets.push(await this.member(run, subject.type, subject.id, subject.relation, inside))
+        return
+      }
+      run.left -= 1
+      subjects.push(atomOf(subject))
+    })
+    const node = { kind: 'relation' as const, object: `${type}:${id}`, relation, subjects, usersets }
+    return cut ? { ...node, truncated: true } : node
   }
 
   private async rewrite(run: Run, type: string, id: string, rewrite: Rewrite, inside: ReadonlySet<string>): Promise<ExpandNode> {
@@ -94,10 +102,14 @@ export class Expander {
       case 'computed':
         return this.member(run, type, id, rewrite.name, inside)
       case 'arrow': {
-        const pointed = (await this.subjectsOf(run, type, id, rewrite.tupleset)).filter(({ relation }) => relation === '')
+        const read = await this.subjectsOf(run, type, id, rewrite.tupleset)
         const through: ExpandNode[] = []
-        for (const subject of pointed) through.push(await this.member(run, subject.type, subject.id, rewrite.target, inside))
-        return { kind: 'arrow', tupleset: rewrite.tupleset, target: rewrite.target, through }
+        const pointed = { ...read, subjects: read.subjects.filter(({ relation }) => relation === '') }
+        const cut = await this.within(run, pointed, async (subject) => {
+          through.push(await this.member(run, subject.type, subject.id, rewrite.target, inside))
+        })
+        const node = { kind: 'arrow' as const, tupleset: rewrite.tupleset, target: rewrite.target, through }
+        return cut ? { ...node, truncated: true } : node
       }
       case 'union':
       case 'intersection': {
@@ -114,12 +126,25 @@ export class Expander {
     }
   }
 
-  private async subjectsOf(run: Run, type: string, id: string, relation: string): Promise<SubjectRef[]> {
+  private async within(run: Run, { subjects, complete }: Read, add: (subject: SubjectRef) => Promise<void>): Promise<boolean> {
+    for (const subject of subjects) {
+      if (run.left <= 0) {
+        run.truncated = true
+        return true
+      }
+      await add(subject)
+    }
+    if (!complete) run.truncated = true
+    return !complete
+  }
+
+  private async subjectsOf(run: Run, type: string, id: string, relation: string): Promise<Read> {
     const key = `${type}:${id}#${relation}`
-    const cached = run.read.get(key)
+    const cached = run.reads.get(key)
     if (cached) return cached
-    const read = this.reads.subjectsOf(type, id, relation, run.snapshot).then((subjects) => subjects.toSorted(bySubject))
-    run.read.set(key, read)
+    const limit = run.left + 1
+    const read = this.reads.subjectsOf(type, id, relation, run.snapshot, limit).then((subjects) => ({ subjects, complete: subjects.length < limit }))
+    run.reads.set(key, read)
     return read
   }
 }

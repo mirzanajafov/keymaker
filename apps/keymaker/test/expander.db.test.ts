@@ -110,11 +110,18 @@ describe('expanding a permission', () => {
     const { tree, truncated } = await expander.expand('group', 'all', 'member', head)
 
     expect(truncated).toBe(true)
-    expect(tree.kind === 'relation' && tree.usersets.slice(-3)).toEqual([
-      relation('group:s0998', 'member'),
-      { kind: 'truncated', object: 'group:s0999', relation: 'member' },
-      { kind: 'truncated', object: 'group:s1000', relation: 'member' },
-    ])
+    expect(tree).toMatchObject({ kind: 'relation', truncated: true })
+    expect(tree.kind === 'relation' && [tree.usersets.length, tree.usersets.at(-1)]).toEqual([maxExpandNodes - 1, relation('group:s0998', 'member')])
+  })
+
+  it('counts subjects toward the cap too, and reads no more of them than it can show', async () => {
+    const members = Array.from({ length: 1500 }, (_, n) => `group:all#member@user:u${String(n).padStart(4, '0')}`)
+    const { expander, head } = await aWorld(members)
+
+    const { tree, truncated } = await expander.expand('group', 'all', 'member', head)
+
+    expect(truncated).toBe(true)
+    expect(tree.kind === 'relation' && [tree.subjects.length, tree.subjects.at(-1), tree.truncated]).toEqual([maxExpandNodes - 1, 'user:u0998', true])
   })
 
   it('expands the snapshot it is given', async () => {

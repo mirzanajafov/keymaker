@@ -30,9 +30,9 @@ export class CountingReads extends CheckReads {
     return super.subjects(objectType, objectIds, relation, snapshot, kind)
   }
 
-  override async subjectsOf(objectType: string, objectId: string, relation: string, snapshot: Revision): Promise<SubjectRef[]> {
+  override async subjectsOf(objectType: string, objectId: string, relation: string, snapshot: Revision, limit: number): Promise<SubjectRef[]> {
     this.queries += 1
-    return super.subjectsOf(objectType, objectId, relation, snapshot)
+    return super.subjectsOf(objectType, objectId, relation, snapshot, limit)
   }
 }
 
