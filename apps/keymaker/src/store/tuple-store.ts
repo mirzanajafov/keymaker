@@ -263,17 +263,17 @@ export class TupleStore {
 
   async collectTuples(horizon: Revision, limit: number): Promise<number> {
     const rows = await this.database.query(
-      `DELETE FROM tuples WHERE ctid IN (SELECT ctid FROM tuples WHERE deleted_rev <= $1 AND NOT (${alive}) LIMIT $2) RETURNING 1`,
+      `DELETE FROM tuples WHERE ctid = ANY(ARRAY(SELECT ctid FROM tuples WHERE deleted_rev <= $1 AND NOT (${alive}) LIMIT $2)) RETURNING 1`,
       [horizon, limit],
     )
     return rows.length
   }
 
   async collectRevisions(horizon: Revision, limit: number): Promise<number> {
-    const rows = await this.database.query('DELETE FROM revisions WHERE rev IN (SELECT rev FROM revisions WHERE rev < $1 ORDER BY rev LIMIT $2) RETURNING 1', [
-      horizon,
-      limit,
-    ])
+    const rows = await this.database.query(
+      'DELETE FROM revisions WHERE rev = ANY(ARRAY(SELECT rev FROM revisions WHERE rev < $1 ORDER BY rev LIMIT $2)) RETURNING 1',
+      [horizon, limit],
+    )
     return rows.length
   }
 
