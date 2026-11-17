@@ -124,6 +124,20 @@ describe('expanding a permission', () => {
     expect(tree.kind === 'relation' && [tree.subjects.length, tree.subjects.at(-1), tree.truncated]).toEqual([maxExpandNodes - 1, 'user:u0998', true])
   })
 
+  it('counts cycle leaves toward the cap, so groups that name all their ancestors still come back bounded', async () => {
+    const groups = Array.from({ length: 51 }, (_, n) => `g${String(n).padStart(2, '0')}`)
+    const chain = groups.slice(1).map((inner, n) => `group:${groups[n] ?? ''}#member@group:${inner}#member`)
+    const backwards = groups.flatMap((group, n) => groups.slice(0, n).map((ancestor) => `group:${group}#member@group:${ancestor}#member`))
+    const { expander, head } = await aWorld([...chain, ...backwards])
+
+    const { tree, truncated } = await expander.expand('group', 'g00', 'member', head)
+    const size = (node: ExpandNode): number =>
+      1 + (node.kind === 'relation' ? node.subjects.length + node.usersets.reduce((sum, child) => sum + size(child), 0) : 0)
+
+    expect(truncated).toBe(true)
+    expect(size(tree)).toBeLessThanOrEqual(maxExpandNodes)
+  })
+
   it('expands the snapshot it is given', async () => {
     const { expander, store, head } = await aWorld(['group:eng#member@user:alice'])
     await store.write([remove('group:eng#member@user:alice'), create('group:eng#member@user:bob')])
