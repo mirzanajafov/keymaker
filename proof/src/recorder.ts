@@ -3,6 +3,8 @@ import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/
 import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
+import { lookupPage } from '@keymaker/service/api/lookup-page'
+import { decodeZookie, encodeZookie } from '@keymaker/service/check/zookie'
 import { KeymakerError } from '@keymaker/service/errors'
 import { Expander } from '@keymaker/service/lookup/expander'
 import { Lookup, type LookupQuestion } from '@keymaker/service/lookup/lookup'
@@ -185,18 +187,25 @@ export class Recorder {
   }
 
   async lookup(client: number, question: LookupQuestion, consistency: RecordedConsistency, limit: number): Promise<void> {
+    const { resourceType, permission, subject } = question
+    const asked = {
+      resourceType,
+      permission,
+      subject: subject.relation === '' ? `${subject.type}:${subject.id}` : `${subject.type}:${subject.id}#${subject.relation}`,
+      limit,
+    }
+    let request: Record<string, unknown> = { ...asked, consistency: this.forApi(consistency) }
     let pageConsistency = consistency
     let after: string | undefined
     for (;;) {
       const sentAt = this.clock.now()
       try {
-        const { revision: snapshot, release } = await this.system.snapshots.hold(this.forService(pageConsistency))
-        const found = await this.system.lookup.page(question, snapshot, after, limit).finally(release)
-        const resourceIds = found.slice(0, limit)
-        const more = found.length > limit
-        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, after, limit, resourceIds, more })
+        const { resourceIds, lookedUpAt, cursor } = await lookupPage(request, this.system.snapshots, this.system.lookup)
+        const snapshot = decodeZookie(lookedUpAt).revision
+        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, after, limit, resourceIds, more: cursor !== null })
         after = resourceIds.at(-1)
-        if (!more || after === undefined) return
+        if (cursor === null) return
+        request = { ...asked, cursor }
         pageConsistency = { mode: 'at_exact_snapshot', zookie: snapshot }
       } catch (error) {
         this.failed(client, 'lookup', sentAt, error, pageConsistency)
@@ -255,6 +264,11 @@ export class Recorder {
     this.entries.push({ kind: 'write', ...write })
     this.acknowledged.push(write.revision)
     return write.revision
+  }
+
+  private forApi(consistency: RecordedConsistency): { mode: string; zookie?: string } {
+    if (consistency.mode === 'minimize_latency' || consistency.mode === 'fully_consistent') return consistency
+    return { mode: consistency.mode, zookie: encodeZookie({ epoch: this.system.snapshots.epoch, revision: consistency.zookie }) }
   }
 
   private forService(consistency: RecordedConsistency): Consistency {

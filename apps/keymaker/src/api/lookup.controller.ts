@@ -3,7 +3,8 @@ import { Snapshots } from '../check/snapshots.ts'
 import { encodeZookie } from '../check/zookie.ts'
 import { type ExpandNode, Expander } from '../lookup/expander.ts'
 import { Lookup } from '../lookup/lookup.ts'
-import { lookupCursor, parseExpand, parseLookup } from './requests.ts'
+import { type LookupPage, lookupPage } from './lookup-page.ts'
+import { parseExpand } from './requests.ts'
 import { ServiceTokenGuard } from './service-token.guard.ts'
 
 @Controller('v1')
@@ -26,13 +27,7 @@ export class LookupController {
 
   @Post('lookup-resources')
   @HttpCode(200)
-  async lookupResources(@Body() body: unknown): Promise<{ resourceIds: string[]; lookedUpAt: string; cursor: string | null }> {
-    const { question, consistency, after, limit } = parseLookup(body)
-    const held = await this.snapshots.hold(consistency)
-    const found = await this.lookup.page(question, held.revision, after, limit).finally(held.release)
-    const resourceIds = found.slice(0, limit)
-    const lookedUpAt = encodeZookie({ epoch: this.snapshots.epoch, revision: held.revision })
-    const last = resourceIds.at(-1)
-    return { resourceIds, lookedUpAt, cursor: found.length > limit && last !== undefined ? lookupCursor(lookedUpAt, last, question) : null }
+  async lookupResources(@Body() body: unknown): Promise<LookupPage> {
+    return lookupPage(body, this.snapshots, this.lookup)
   }
 }
