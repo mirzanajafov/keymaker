@@ -87,7 +87,7 @@ export class IndexConsumer {
         await this.nap('notification')
       } catch (error) {
         const expired = error instanceof KeymakerError && error.code === 'revision_expired'
-        if (rebuilding || expired) this.rebuildWanted = true
+        if (expired) this.rebuildWanted = true
         if (!this.failing) this.logFailure(expired, error)
         this.failing = true
         await this.nap('stop')
@@ -102,7 +102,10 @@ export class IndexConsumer {
   }
 
   private async rebuildFromAFullRead(): Promise<void> {
-    const { tuples, at } = await fullRead(this.store, this.groupLike, this.fullReadTimeoutMs)
+    const { tuples, at } = await fullRead(this.store, this.groupLike, this.fullReadTimeoutMs).catch((error: unknown) => {
+      this.rebuildWanted = true
+      throw error
+    })
     this.index.rebuild(tuples, at)
   }
 

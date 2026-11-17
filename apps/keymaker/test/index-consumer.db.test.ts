@@ -51,7 +51,14 @@ class StoreThatWritesDuringARead extends TupleStore {
 class StoreThatCountsFullReads extends TupleStore {
   fullReads = 0
   failing = false
+  droppedChangeReads = 0
+  private dropTheChangeReadAfterAFullRead = false
+  private dropTheNextChangeRead = false
   private held: Promise<undefined> | undefined
+
+  dropTheChangeReadAfterTheNextFullRead(): void {
+    this.dropTheChangeReadAfterAFullRead = true
+  }
 
   holdTheNextFullRead(): () => void {
     const gate = Promise.withResolvers<undefined>()
@@ -67,7 +74,17 @@ class StoreThatCountsFullReads extends TupleStore {
     this.held = undefined
     if (held) await held
     if (this.failing) throw new Error('the database is gone')
-    return super.readGroupLike(relations, timeoutMs)
+    const read = await super.readGroupLike(relations, timeoutMs)
+    this.dropTheNextChangeRead = this.dropTheChangeReadAfterAFullRead
+    this.dropTheChangeReadAfterAFullRead = false
+    return read
+  }
+
+  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+    if (!this.dropTheNextChangeRead) return super.readChanges(after, maxRevisions)
+    this.dropTheNextChangeRead = false
+    this.droppedChangeReads += 1
+    throw new Error('the connection dropped')
   }
 }
 
@@ -252,5 +269,30 @@ describe('the index consumer', () => {
     release()
 
     await until(() => Promise.resolve(store.fullReads === 3), 'the rebuild asked for during the read to run')
+  })
+
+  it('does not redo a good rebuild when the change read after it fails', async () => {
+    const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    const consumer = await aConsumer(store, 50)
+    store.dropTheChangeReadAfterTheNextFullRead()
+
+    consumer.rebuild()
+    await until(() => Promise.resolve(store.droppedChangeReads === 1), 'the change read after the rebuild to fail')
+    await sleep(300)
+
+    expect(store.fullReads).toBe(2)
+  })
+
+  it('stops at once while it waits out a failure, however long the poll', async () => {
+    const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
+    store.failing = true
+    consumer.rebuild()
+    await until(() => Promise.resolve(store.fullReads === 2), 'the rebuild to fail')
+
+    const started = performance.now()
+    await consumer.stop()
+
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 })
