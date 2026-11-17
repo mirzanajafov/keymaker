@@ -156,13 +156,20 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     nextStall = Date.now() + firstStallAfterMs
     const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
+    let stopCheckFailure: Error | undefined
     let rebuilds = setTimeout(function rebuild() {
       recorder.rebuildIndex()
       rebuilds = setTimeout(rebuild, rebuildEveryMs)
     }, firstRebuildAfterMs)
     let watcher = setTimeout(function watch() {
       const started = performance.now()
-      if (stopWhen?.(recorder.history())) stopped = true
+      try {
+        if (stopWhen?.(recorder.history())) stopped = true
+      } catch (error) {
+        stopCheckFailure = new Error(`the run's stop check failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        stopped = true
+        return
+      }
       watcher = setTimeout(watch, Math.max(watchEveryMs, watchIdleFactor * (performance.now() - started)))
     }, watchEveryMs)
     try {
@@ -176,6 +183,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
       clearTimeout(watcher)
       clearTimeout(rebuilds)
     }
+    if (stopCheckFailure) throw stopCheckFailure
     return recorder.history()
   } finally {
     await recorder.close()

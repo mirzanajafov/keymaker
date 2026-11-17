@@ -52,6 +52,24 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
+  it('stops a run whose stop check throws, and fails it with the reason', async () => {
+    const url = await aMigratedDatabase()
+    const started = performance.now()
+
+    await expect(
+      runHarness({
+        url,
+        schema,
+        seed: aSeed(),
+        durationMs: 60_000,
+        stopWhen: () => {
+          throw new Error('the verifier broke')
+        },
+      }),
+    ).rejects.toThrow("the run's stop check failed: the verifier broke")
+    expect(performance.now() - started).toBeLessThan(15_000)
+  })
+
   it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs, symptom = 'violation' }) => {
     const seed = aSeed()
     const history = await runHarness({
