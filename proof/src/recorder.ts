@@ -215,10 +215,7 @@ export class Recorder {
   private failed(client: number, operation: Operation, sentAt: number, error: unknown, consistency?: RecordedConsistency): void {
     const code = error instanceof KeymakerError ? error.code : 'unexpected'
     const message = error instanceof Error ? error.message : String(error)
-    const expired =
-      code === 'revision_expired' && consistency?.mode === 'at_exact_snapshot'
-        ? { asked: consistency.zookie, horizon: this.system.snapshots.horizon }
-        : undefined
-    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, expired })
+    const exactSnapshot = consistency?.mode === 'at_exact_snapshot' ? consistency.zookie : undefined
+    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })
   }
 }

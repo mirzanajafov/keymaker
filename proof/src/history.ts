@@ -26,7 +26,7 @@ export type Entry =
       version: Version | undefined
     })
   | (Timed & { kind: 'read'; filter: TupleFilter; snapshot: Revision; tuples: Tuple[] })
-  | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; expired: { asked: Revision; horizon: Revision } | undefined })
+  | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
 export interface Version {
   document: string

@@ -106,6 +106,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
   const writeAt = new Map(writes.map((write) => [write.revision, write]))
   const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
+  const sent = new HighestBefore(writes.map(({ sentAt, revision }) => ({ at: sentAt, revision })))
   const violations: Violation[] = []
   const coverage: Coverage = {
     writes: writes.length,
@@ -135,7 +136,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
 
   for (const entry of entries) {
     if (entry.kind !== 'failure') continue
-    if (entry.code === 'revision_expired' && entry.expired && entry.expired.asked < entry.expired.horizon) coverage.expiredRefused += 1
+    if (entry.code === 'revision_expired' && entry.exactSnapshot !== undefined && sent.before(entry.ackAt) > entry.exactSnapshot) coverage.expiredRefused += 1
     else flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
   }
 
