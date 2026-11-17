@@ -223,23 +223,36 @@ function expandProblem(
   return undefined
 }
 
+function inChangeOrder(a: Change, b: Change): number {
+  if (a.revision !== b.revision) return a.revision < b.revision ? -1 : 1
+  if (a.op !== b.op) return a.op === 'delete' ? -1 : 1
+  const key = ({ tuple }: Change) =>
+    [tuple.objectType, tuple.objectId, tuple.relation, tuple.subjectType, tuple.subjectId, tuple.subjectRelation].join('\u0000')
+  const [left, right] = [key(a), key(b)]
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function without(lines: readonly string[], taken: readonly string[]): string[] {
+  const left = [...lines]
+  for (const line of taken) {
+    const at = left.indexOf(line)
+    if (at >= 0) left.splice(at, 1)
+  }
+  return left
+}
+
 function watchProblem({ after, next, changes }: WatchEntry, effectiveAt: ReadonlyMap<Revision, readonly Change[]>, acknowledged: Revision): string | undefined {
   if (next < acknowledged) return `stopped at ${String(next)}, below revision ${String(acknowledged)}, acknowledged before it was sent`
   const line = ({ revision, op, tuple }: Change) => `${String(revision)} ${op} ${formatTuple(tuple)}`
-  const expected: string[] = []
-  for (let revision = after + 1n; revision <= next; revision += 1n) expected.push(...(effectiveAt.get(revision) ?? []).map(line))
+  const reference: Change[] = []
+  for (let revision = after + 1n; revision <= next; revision += 1n) reference.push(...(effectiveAt.get(revision) ?? []))
+  const expected = reference.toSorted(inChangeOrder).map(line)
   const listed = changes.map(line)
-  const missing = expected.filter((change) => !listed.includes(change))
+  const missing = without(expected, listed)
   if (missing.length > 0) return `through ${String(next)} misses [${missing.join(', ')}]`
-  const extra = listed.filter((change) => !expected.includes(change))
+  const extra = without(listed, expected)
   if (extra.length > 0) return `through ${String(next)} has [${extra.join(', ')}], which the reference does not`
-  const outOfOrder = changes.some((change, index) => {
-    const before = changes[index - 1]
-    return (
-      before !== undefined && (change.revision < before.revision || (change.revision === before.revision && before.op === 'create' && change.op === 'delete'))
-    )
-  })
-  return outOfOrder ? `through ${String(next)} lists a revision out of order, or a create before a delete` : undefined
+  return listed.join('\n') === expected.join('\n') ? undefined : `through ${String(next)} lists its changes out of order`
 }
 
 function lookupProblem(

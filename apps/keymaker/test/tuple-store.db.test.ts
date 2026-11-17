@@ -175,11 +175,20 @@ describe('the change log', () => {
     ])
       await store.write(users.map((user) => create(`document:roadmap#viewer@user:${user}`)))
 
-    const three = await store.readChanges(0n, 10, 3)
-    const four = await store.readChanges(0n, 10, 4)
+    const three = await store.readChangesUpTo(0n, 10, 3)
+    const four = await store.readChangesUpTo(0n, 10, 4)
 
     expect([three.through, three.changes.map(({ tuple }) => tuple.subjectId)]).toEqual([1n, ['ann', 'bob']])
     expect([four.through, four.changes.map(({ tuple }) => tuple.subjectId)]).toEqual([2n, ['ann', 'bob', 'cat', 'dan']])
+  })
+
+  it('returns a first revision bigger than the limit on changes whole, so a reader is never stuck before it', async () => {
+    const store = aStore(await aMigratedDatabase())
+    const written = await store.write(['ann', 'bob', 'cat', 'dan', 'eve'].map((user) => create(`document:roadmap#viewer@user:${user}`)))
+
+    const read = await store.readChangesUpTo(0n, 10, 3)
+
+    expect([read.through, read.changes.length]).toEqual([written, 5])
   })
 
   it('refuses to start below the GC horizon, since changes after that point may be gone', async () => {

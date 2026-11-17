@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Logger } from '@nestjs/common'
+import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { Snapshots } from '../src/check/snapshots.ts'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
@@ -13,6 +14,11 @@ import { until } from './support/until.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
+
+async function watchOn(app: NestFastifyApplication, query: string, token: string | null = serviceToken): Promise<Reply> {
+  const response = await app.inject({ method: 'GET', url: `/v1/watch?${query}`, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
+  return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
+}
 
 async function anAppOnAnEmptyDatabase() {
   return anApp(await aMigratedDatabase())
@@ -240,10 +246,7 @@ describe('the HTTP API', () => {
         ],
       }),
     )
-    const watch = async (query: string, token: string | null = serviceToken) => {
-      const response = await app.inject({ method: 'GET', url: `/v1/watch?${query}`, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
-      return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
-    }
+    const watch = async (query: string, token: string | null = serviceToken) => watchOn(app, query, token)
 
     expect(await watch(`after=${first}`)).toEqual({
       status: 200,
@@ -261,6 +264,23 @@ describe('the HTTP API', () => {
       body: { code: 'invalid_argument', message: 'waitMs must be an integer from 0 to 30000' },
     })
     expect((await watch(`after=${first}`, null)).status).toBe(401)
+  })
+
+  it('refuses a watch from below the GC horizon with 410, and one from a revision not yet written with 400', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url)
+    const { body } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann'))
+    await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:bob'))
+    await queryRows(url, 'UPDATE gc_horizon SET rev = 2')
+
+    expect(await watchOn(app, `after=${typeof body.writtenAt === 'string' ? body.writtenAt : ''}&waitMs=0`)).toEqual({
+      status: 410,
+      body: { code: 'revision_expired', message: 'changes after revision 1 may be gone, since the GC horizon is 2' },
+    })
+    expect(await watchOn(app, `after=${encodeZookie({ epoch: 1, revision: 99n })}&waitMs=0`)).toMatchObject({
+      status: 400,
+      body: { code: 'revision_from_future' },
+    })
   })
 
   it('lets go of the snapshot of a check or a read that fails, so a failure never holds garbage collection back', async () => {

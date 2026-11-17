@@ -1,10 +1,8 @@
 import { Controller, Get, Inject, Query, UseGuards } from '@nestjs/common'
 import { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
-import { type Change, formatTuple, type Revision } from '../store/tuples.ts'
 import { Watch } from '../watch/watch.ts'
-import { parseWatch } from './requests.ts'
 import { ServiceTokenGuard } from './service-token.guard.ts'
+import { type WatchPage, watchPage } from './watch-page.ts'
 
 @Controller('v1')
 @UseGuards(ServiceTokenGuard)
@@ -15,10 +13,7 @@ export class WatchController {
   ) {}
 
   @Get('watch')
-  async changes(@Query() query: unknown): Promise<{ changes: { revision: string; op: Change['op']; tuple: string }[]; next: string }> {
-    const { after, waitMs } = parseWatch(query)
-    const { changes, through } = await this.watch.changesAfter(await this.snapshots.committed(after), waitMs)
-    const zookie = (revision: Revision) => encodeZookie({ epoch: this.snapshots.epoch, revision })
-    return { changes: changes.map(({ revision, op, tuple }) => ({ revision: zookie(revision), op, tuple: formatTuple(tuple) })), next: zookie(through) }
+  async changes(@Query() query: unknown): Promise<WatchPage> {
+    return (await watchPage(query, this.snapshots, this.watch)).page
   }
 }

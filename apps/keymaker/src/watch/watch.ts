@@ -2,7 +2,7 @@ import type { Listener } from '../store/listener.ts'
 import type { ChangesRead, TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 
-export const changesPerWatch = 1000
+const changesPerWatch = 1000
 export const longestWaitMs = 30_000
 const revisionsPerWatch = 1000
 
@@ -11,7 +11,7 @@ export interface Watched extends ChangesRead {
 }
 
 export class Watch {
-  private readonly waiting = new Set<() => void>()
+  private readonly waiting = new Set<(byAWrite: boolean) => void>()
   private listener: Listener | undefined
   private stopped = false
 
@@ -20,7 +20,7 @@ export class Watch {
   static async start(store: TupleStore): Promise<Watch> {
     const watch = new Watch(store)
     watch.listener = await store.onChanges(() => {
-      watch.wakeEveryone()
+      watch.wakeEveryone(true)
     })
     return watch
   }
@@ -31,7 +31,7 @@ export class Watch {
     for (;;) {
       const nextWrite = this.nextWrite(Math.max(0, givesUpAt - performance.now()))
       try {
-        const read = await this.store.readChanges(after, revisionsPerWatch, changesPerWatch)
+        const read = await this.store.readChangesUpTo(after, revisionsPerWatch, changesPerWatch)
         if (read.through > after || performance.now() >= givesUpAt || this.stopped) return { ...read, woken }
         woken = await nextWrite.done
       } finally {
@@ -46,30 +46,27 @@ export class Watch {
 
   async stop(): Promise<void> {
     this.stopped = true
-    this.wakeEveryone()
+    this.wakeEveryone(false)
     await this.listener?.stop()
   }
 
   private nextWrite(waitMs: number): { done: Promise<boolean>; cancel: () => void } {
     const { promise, resolve } = Promise.withResolvers<boolean>()
-    const wake = () => {
-      resolve(true)
-    }
     const timer = setTimeout(() => {
       resolve(false)
     }, waitMs)
-    this.waiting.add(wake)
+    this.waiting.add(resolve)
     return {
       done: promise,
       cancel: () => {
         clearTimeout(timer)
-        this.waiting.delete(wake)
+        this.waiting.delete(resolve)
       },
     }
   }
 
-  private wakeEveryone(): void {
-    for (const wake of this.waiting) wake()
+  private wakeEveryone(byAWrite: boolean): void {
+    for (const wake of this.waiting) wake(byAWrite)
     this.waiting.clear()
   }
 }

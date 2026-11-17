@@ -101,7 +101,7 @@ function parseSubject(value: string): SubjectRef {
   return { ...parseObject(object, 'subject'), relation: relation === undefined ? '' : name(relation, "subject's relation") }
 }
 
-function parseTuple(value: unknown): Tuple {
+export function parseTuple(value: unknown): Tuple {
   const tuple = text(value, 'tuple')
   const [resource = '', subject, ...rest] = tuple.split('@')
   const [object = '', relation, ...more] = resource.split('#')

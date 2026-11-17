@@ -4,6 +4,8 @@ import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { lookupPage } from '@keymaker/service/api/lookup-page'
+import { parseTuple } from '@keymaker/service/api/requests'
+import { watchPage } from '@keymaker/service/api/watch-page'
 import { decodeZookie, encodeZookie } from '@keymaker/service/check/zookie'
 import { KeymakerError } from '@keymaker/service/errors'
 import { Expander } from '@keymaker/service/lookup/expander'
@@ -224,8 +226,10 @@ export class Recorder {
   async watch(client: number, after: Revision, waitMs: number): Promise<void> {
     const sentAt = this.clock.now()
     try {
-      const { changes, through, woken } = await this.system.watch.changesAfter(after, waitMs)
-      this.entries.push({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: through, changes, woken })
+      const query = { after: encodeZookie({ epoch: this.system.snapshots.epoch, revision: after }), waitMs: String(waitMs) }
+      const { page, woken } = await watchPage(query, this.system.snapshots, this.system.watch)
+      const changes = page.changes.map(({ revision, op, tuple }) => ({ revision: decodeZookie(revision).revision, op, tuple: parseTuple(tuple) }))
+      this.entries.push({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: decodeZookie(page.next).revision, changes, woken })
     } catch (error) {
       this.failed(client, 'watch', sentAt, error, { mode: 'at_exact_snapshot', zookie: after })
     }

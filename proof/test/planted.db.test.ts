@@ -12,9 +12,10 @@ import { TupleStore } from '@keymaker/service/store/tuple-store'
 import type { Revision, Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { Entry, History, Version } from '../src/history.ts'
+import type { Entry, Version } from '../src/history.ts'
 import { type Delay, Recorder } from '../src/recorder.ts'
 import { judgeCatch, verify } from '../src/verify.ts'
+import { aHistoryOf } from './histories.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const anHour = 3_600_000
@@ -627,28 +628,13 @@ describe('Expand and LookupResources through an intersection, an exclusion and a
 })
 
 describe('watch-head-read-late', () => {
-  function aHistoryOf(entries: Entry[]): History {
-    const cache = { answerHits: 0, readHits: 0, inexactRefused: 0, joinedAnswers: 0, joinsRefused: 0, inexactJoinsRedone: 0, joinedReads: 0 }
-    return {
-      startedAt: 0,
-      entries,
-      versions: [],
-      pauses: [],
-      quantumMs: anHour,
-      clockSlackMs: 2,
-      cache: { ...cache, indexAnswers: 0, walksPastIndex: 0, walksBelowIndex: 0 },
-      gc: { sweeps: 0, horizonRaises: 0, rowsCollected: 0, heldByInFlight: 0, heldByIndex: 0 },
-      lookup: { candidatesRefused: 0 },
-    }
-  }
-
   async function aWriteCommittedWhileTheWatchReads(bugs: readonly PlantedBug[]) {
     const rowsRead = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     const planted = {
       bugs: new Set(bugs),
       pause: async (point: DelayPoint) => {
-        if (point !== 'between-change-rows-and-head') return
+        if (point !== 'during-change-read') return
         rowsRead.resolve(undefined)
         await release.promise
       },
@@ -670,20 +656,23 @@ describe('watch-head-read-late', () => {
     const first = await write(1, 'document:roadmap#viewer@user:ann')
     const sentAt = Date.now()
     const watching = watch.changesAfter(first, 0)
-    await Promise.race([rowsRead.promise, watching])
+    await rowsRead.promise
     await write(2, 'document:roadmap#viewer@user:bob')
     release.resolve(undefined)
     const { changes, through, woken } = await watching
     entries.push({ kind: 'watch', client: 3, sentAt, ackAt: Date.now(), after: first, next: through, changes, woken })
-    return verify(schema, aHistoryOf(entries))
+    return { next: through, verdict: verify(schema, aHistoryOf(entries, { quantumMs: anHour })) }
   }
 
-  it('reads the rows and head in one snapshot, so whatever it says it covered it sent', async () => {
-    expect((await aWriteCommittedWhileTheWatchReads([])).violations).toEqual([])
+  it('reads the rows and head in one snapshot, so a write committed during the read is left for the next watch', async () => {
+    const { next, verdict } = await aWriteCommittedWhileTheWatchReads([])
+
+    expect(next).toBe(1n)
+    expect(verdict.violations).toEqual([])
   })
 
   it("catches a write committed between reading the rows and head, by Watch's own check with no index involved", async () => {
-    const { violations } = await aWriteCommittedWhileTheWatchReads(['watch-head-read-late'])
+    const { violations } = (await aWriteCommittedWhileTheWatchReads(['watch-head-read-late'])).verdict
 
     expect(violations).toMatchObject([{ property: 'watch', message: 'client 3: a watch after 1 through 2 misses [2 create document:roadmap#viewer@user:bob]' }])
   })
