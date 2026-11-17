@@ -34,6 +34,10 @@ describe('the configuration', () => {
     expect(() => loadConfig({ ...env, QUANTUM_MS: raw })).toThrow(`QUANTUM_MS must be an integer between 1 and 3600000, got "${raw}"`)
   })
 
+  it.each(['-1', '604800001'])('rejects a GC window of %s ms', (raw) => {
+    expect(() => loadConfig({ ...env, GC_WINDOW_MS: raw })).toThrow(`GC_WINDOW_MS must be an integer between 0 and 604800000, got "${raw}"`)
+  })
+
   it.each(['49', '3600001'])('rejects a sweep every %s ms', (raw) => {
     expect(() => loadConfig({ ...env, GC_SWEEP_MS: raw })).toThrow(`GC_SWEEP_MS must be an integer between 50 and 3600000, got "${raw}"`)
   })
