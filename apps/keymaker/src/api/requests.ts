@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import type { CheckQuestion } from '../check/checker.ts'
 import type { Consistency } from '../check/snapshots.ts'
-import { decodeZookie } from '../check/zookie.ts'
+import { decodeZookie, type Zookie } from '../check/zookie.ts'
 import { KeymakerError } from '../errors.ts'
 import type { LookupQuestion } from '../lookup/lookup.ts'
 import { namePattern } from '../schema/schema.ts'
 import type { Precondition, SubjectRef, Tuple, TupleFilter, Update } from '../store/tuples.ts'
+import { longestWaitMs } from '../watch/watch.ts'
 
 type Body = Record<string, unknown>
 
@@ -38,6 +39,11 @@ export interface ExpandRequest {
   objectId: string
   permission: string
   consistency: Consistency
+}
+
+export interface WatchRequest {
+  after: Zookie
+  waitMs: number
 }
 
 export interface LookupRequest {
@@ -223,6 +229,14 @@ export function parseRead(value: unknown): ReadRequest {
   if (request.consistency !== undefined) throw invalid('a read with a cursor reads the snapshot of the first page, so it takes no consistency')
   const { consistency, after } = decodeCursor(request.cursor, filterDigest(filter), 'filter')
   return { filter, consistency, after: parseTuple(after), limit }
+}
+
+export function parseWatch(value: unknown): WatchRequest {
+  const request = body(value, 'the watch', ['after', 'waitMs'])
+  const raw = request.waitMs === undefined ? String(longestWaitMs) : text(request.waitMs, 'waitMs')
+  const waitMs = Number(raw)
+  if (!/^\d+$/.test(raw) || waitMs > longestWaitMs) throw invalid(`waitMs must be an integer from 0 to ${String(longestWaitMs)}`)
+  return { after: decodeZookie(text(request.after, 'after')), waitMs }
 }
 
 export function parseExpand(value: unknown): ExpandRequest {

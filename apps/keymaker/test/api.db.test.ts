@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { Snapshots } from '../src/check/snapshots.ts'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
 import { documentsSchemaFile } from '../src/schema/documents.ts'
-import { anApp, call, serviceToken } from './support/apps.ts'
+import { anApp, call, type Reply, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
@@ -226,6 +226,41 @@ describe('the HTTP API', () => {
       status: 400,
       body: { code: 'invalid_argument', message: 'the cursor was made for a different question' },
     })
+  })
+
+  it('watches the changes after a zookie in whole revisions, and answers an empty long poll with the same zookie', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const zookieOf = ({ body }: Reply) => (typeof body.writtenAt === 'string' ? body.writtenAt : '')
+    const first = zookieOf(await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann')))
+    const second = zookieOf(
+      await call(app, '/v1/write', {
+        updates: [
+          { op: 'delete', tuple: 'document:roadmap#viewer@user:ann' },
+          { op: 'touch', tuple: 'document:roadmap#viewer@user:bob' },
+        ],
+      }),
+    )
+    const watch = async (query: string, token: string | null = serviceToken) => {
+      const response = await app.inject({ method: 'GET', url: `/v1/watch?${query}`, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
+      return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
+    }
+
+    expect(await watch(`after=${first}`)).toEqual({
+      status: 200,
+      body: {
+        changes: [
+          { revision: second, op: 'delete', tuple: 'document:roadmap#viewer@user:ann' },
+          { revision: second, op: 'create', tuple: 'document:roadmap#viewer@user:bob' },
+        ],
+        next: second,
+      },
+    })
+    expect(await watch(`after=${second}&waitMs=50`)).toEqual({ status: 200, body: { changes: [], next: second } })
+    expect(await watch(`after=${second}&waitMs=30001`)).toEqual({
+      status: 400,
+      body: { code: 'invalid_argument', message: 'waitMs must be an integer from 0 to 30000' },
+    })
+    expect((await watch(`after=${first}`, null)).status).toBe(401)
   })
 
   it('lets go of the snapshot of a check or a read that fails, so a failure never holds garbage collection back', async () => {

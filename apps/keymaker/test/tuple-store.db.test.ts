@@ -166,6 +166,22 @@ describe('the change log', () => {
     expect(changes.map(({ tuple }) => tuple.subjectId)).toEqual(['bob'])
   })
 
+  it('stops before the revision that would take it past a limit on changes, so no revision is ever cut in half', async () => {
+    const store = aStore(await aMigratedDatabase())
+    for (const users of [
+      ['ann', 'bob'],
+      ['cat', 'dan'],
+      ['eve', 'fay'],
+    ])
+      await store.write(users.map((user) => create(`document:roadmap#viewer@user:${user}`)))
+
+    const three = await store.readChanges(0n, 10, 3)
+    const four = await store.readChanges(0n, 10, 4)
+
+    expect([three.through, three.changes.map(({ tuple }) => tuple.subjectId)]).toEqual([1n, ['ann', 'bob']])
+    expect([four.through, four.changes.map(({ tuple }) => tuple.subjectId)]).toEqual([2n, ['ann', 'bob', 'cat', 'dan']])
+  })
+
   it('refuses to start below the GC horizon, since changes after that point may be gone', async () => {
     const store = aStore(await aMigratedDatabase())
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])

@@ -40,6 +40,7 @@ const pauses: Record<DelayPoint, PauseRule> = {
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
   'before-index-apply': { chance: 0.1, upToMs: 200 },
   'before-change-read': { everyMs: 4000, forMs: 1000 },
+  'between-change-rows-and-head': { chance: 0.3, upToMs: 100 },
 }
 const firstStallAfterMs = 1000
 const firstRebuildAfterMs = 2000
