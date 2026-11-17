@@ -7,6 +7,8 @@ import type { Revision } from '../store/tuples.ts'
 
 export const rowsPerBatch = 1000
 
+export type SweepOutcome = { kind: 'nothing-new' } | { kind: 'collected' | 'stopped'; horizon: Revision }
+
 export interface SweepStats {
   sweeps: number
   horizonRaises: number
@@ -53,7 +55,7 @@ export class Sweeper {
     return sweeper
   }
 
-  async sweep(): Promise<Revision | undefined> {
+  async sweep(): Promise<SweepOutcome> {
     const windowed = await this.store.newestWrittenBefore(this.windowMs)
     const held = this.ignoresInFlight ? undefined : this.snapshots.oldestHeld()
     const applied = this.ignoresIndex ? undefined : this.index.applied
@@ -61,13 +63,14 @@ export class Sweeper {
     this.stats.sweeps += 1
     if (held !== undefined && held < lowest(windowed, applied)) this.stats.heldByInFlight += 1
     if (applied !== undefined && applied < lowest(windowed, held)) this.stats.heldByIndex += 1
-    if (horizon <= this.collectedThrough) return undefined
+    if (horizon <= this.collectedThrough) return { kind: 'nothing-new' }
     if (horizon > this.snapshots.horizon) this.stats.horizonRaises += 1
     this.snapshots.raiseHorizon(horizon)
     await this.store.raiseHorizon(horizon)
     this.index.prune(horizon)
-    if (await this.collect(horizon)) this.collectedThrough = horizon
-    return horizon
+    if (!(await this.collect(horizon))) return { kind: 'stopped', horizon }
+    this.collectedThrough = horizon
+    return { kind: 'collected', horizon }
   }
 
   async beforeApplicationShutdown(): Promise<void> {

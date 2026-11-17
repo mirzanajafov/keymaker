@@ -37,6 +37,21 @@ class StoreWhoseCollectionFailsOnce extends TupleStore {
   }
 }
 
+class StoreThatCallsBackAfterEachBatch extends TupleStore {
+  constructor(
+    database: Database,
+    private readonly afterABatch: () => Promise<void>,
+  ) {
+    super(database, nothingPlanted)
+  }
+
+  override async collectTuples(horizon: Revision, limit: number): Promise<number> {
+    const collected = await super.collectTuples(horizon, limit)
+    await this.afterABatch()
+    return collected
+  }
+}
+
 async function revisionsThatChangeNothing(url: string, count: number): Promise<void> {
   await queryRows(
     url,
@@ -68,8 +83,8 @@ describe('the garbage collection sweep', () => {
     const index = anIndexThrough(3n)
     const sweeper = new Sweeper(store, snapshots, index, nothingPlanted, 0)
 
-    expect(await sweeper.sweep()).toBe(3n)
-    expect(await sweeper.sweep()).toBeUndefined()
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: 3n })
+    expect(await sweeper.sweep()).toEqual({ kind: 'nothing-new' })
     expect([snapshots.horizon, await store.horizon()]).toEqual([3n, 3n])
     expect(await rows()).toEqual([])
     expect(index.coverage(2n)).toBe('pruned')
@@ -80,7 +95,7 @@ describe('the garbage collection sweep', () => {
     const { store, snapshots, rows } = await twoRevokes()
     const sweeper = new Sweeper(store, snapshots, anIndexThrough(3n), nothingPlanted, anHour)
 
-    expect(await sweeper.sweep()).toBeUndefined()
+    expect(await sweeper.sweep()).toEqual({ kind: 'nothing-new' })
     expect(await rows()).toEqual(['ann', 'bob'])
   })
 
@@ -89,10 +104,10 @@ describe('the garbage collection sweep', () => {
     const sweeper = new Sweeper(store, snapshots, anIndexThrough(3n), nothingPlanted, 0)
     const held = await snapshots.hold({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 1n } })
 
-    expect(await sweeper.sweep()).toBe(1n)
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: 1n })
     expect(await rows()).toEqual(['ann', 'bob'])
     held.release()
-    expect(await sweeper.sweep()).toBe(3n)
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: 3n })
     expect(sweeper.stats.heldByInFlight).toBe(1)
   })
 
@@ -100,7 +115,7 @@ describe('the garbage collection sweep', () => {
     const { store, snapshots, rows } = await twoRevokes()
     const sweeper = new Sweeper(store, snapshots, anIndexThrough(2n), nothingPlanted, 0)
 
-    expect(await sweeper.sweep()).toBe(2n)
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: 2n })
     expect(await rows()).toEqual(['bob'])
     expect(sweeper.stats.heldByIndex).toBe(1)
   })
@@ -113,16 +128,37 @@ describe('the garbage collection sweep', () => {
 
     await expect(sweeper.sweep()).rejects.toThrow('the connection dropped')
     expect(await rows()).toEqual(['ann', 'bob'])
-    expect(await sweeper.sweep()).toBe(3n)
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: 3n })
     expect(await rows()).toEqual([])
     expect(sweeper.stats).toMatchObject({ horizonRaises: 1, rowsCollected: 2 })
+  })
+
+  it('stops between batches without counting the horizon as collected, and the next process finishes the backlog', async () => {
+    const { url, store, snapshots, head } = await aBacklogOfMoreThanOneBatch()
+    const database = new Database(url, checkDeadlineMs)
+    onTestFinished(() => database.close())
+    const stopping: Sweeper = new Sweeper(
+      new StoreThatCallsBackAfterEachBatch(database, () => stopping.stop()),
+      snapshots,
+      anIndexThrough(head),
+      nothingPlanted,
+      0,
+    )
+    const tuplesLeft = async () => (await queryRows<{ left: number }>(url, 'SELECT count(*)::int AS left FROM tuples'))[0]?.left
+
+    expect(await stopping.sweep()).toEqual({ kind: 'stopped', horizon: head })
+    expect(await stopping.sweep()).toEqual({ kind: 'stopped', horizon: head })
+    expect(await tuplesLeft()).toBe(1)
+    expect(await new Sweeper(store, snapshots, anIndexThrough(head), nothingPlanted, 0).sweep()).toEqual({ kind: 'collected', horizon: head })
+    expect(await tuplesLeft()).toBe(0)
+    expect(await queryRows(url, 'SELECT rev FROM revisions')).toEqual([{ rev: String(head) }])
   })
 
   it('collects a backlog of more than one batch of tuples and of revisions, batch by batch', async () => {
     const { url, store, snapshots, head } = await aBacklogOfMoreThanOneBatch()
     const sweeper = new Sweeper(store, snapshots, anIndexThrough(head), nothingPlanted, 0)
 
-    expect(await sweeper.sweep()).toBe(head)
+    expect(await sweeper.sweep()).toEqual({ kind: 'collected', horizon: head })
     expect(sweeper.stats.rowsCollected).toBe(rowsPerBatch + 1)
     expect(await queryRows(url, 'SELECT rev FROM revisions')).toEqual([{ rev: String(head) }])
   })

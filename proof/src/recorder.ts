@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
-import { Sweeper } from '@keymaker/service/gc/sweeper'
+import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { KeymakerError } from '@keymaker/service/errors'
@@ -189,7 +189,7 @@ export class Recorder {
     return this.system.consumer.index.applied
   }
 
-  async sweep(): Promise<Revision | undefined> {
+  async sweep(): Promise<SweepOutcome> {
     return this.system.sweeper.sweep()
   }
 
