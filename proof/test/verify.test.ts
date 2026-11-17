@@ -99,10 +99,16 @@ describe('a planted run', () => {
     expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed', by: { operation: 'write', code: 'deadline_exceeded' } })
   })
 
-  it('is still a harness failure when an error follows a wrong answer', () => {
+  it('is a harness failure when an error was sent before its first wrong answer', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), bobDeniedTheRoadmapAt(1n, 20), aDeadlineOn('check', 5015)]))
+
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed', by: { at: 15, operation: 'check', code: 'deadline_exceeded' } })
+  })
+
+  it('stays caught when an error comes after its first wrong answer', () => {
     const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), bobDeniedTheRoadmapAt(1n, 20), aDeadlineOn('check', 6000)]))
 
-    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed', by: { operation: 'check', code: 'deadline_exceeded' } })
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'caught', by: { kind: 'wrong', at: 20 } })
   })
 
   it('is caught by a wrong answer', () => {
