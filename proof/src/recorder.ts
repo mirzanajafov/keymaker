@@ -13,6 +13,7 @@ import type { Schema } from '@keymaker/service/schema/schema'
 import { CheckReads } from '@keymaker/service/store/check-reads'
 import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
+import { Watch } from '@keymaker/service/watch/watch'
 import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
@@ -53,6 +54,7 @@ interface System {
   checker: Checker
   expander: Expander
   lookup: Lookup
+  watch: Watch
 }
 
 class PauseLog {
@@ -125,7 +127,8 @@ export class Recorder {
     const checker = new Checker(schema, reads, planted, consumer.index, deadlineMs)
     const expander = new Expander(schema, reads, planted, deadlineMs)
     const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
-    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker, expander, lookup }, clock, pauseLog, quantumMs)
+    const watch = await Watch.start(store)
+    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker, expander, lookup, watch }, clock, pauseLog, quantumMs)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -214,6 +217,16 @@ export class Recorder {
     }
   }
 
+  async watch(client: number, after: Revision, waitMs: number): Promise<void> {
+    const sentAt = this.clock.now()
+    try {
+      const { changes, through, woken } = await this.system.watch.changesAfter(after, waitMs)
+      this.entries.push({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: through, changes, woken })
+    } catch (error) {
+      this.failed(client, 'watch', sentAt, error, { mode: 'at_exact_snapshot', zookie: after })
+    }
+  }
+
   async writeContent(client: number, document: string, editor: string): Promise<Version | undefined> {
     const checkStartedAt = this.clock.now()
     const answer = await this.check(
@@ -254,6 +267,7 @@ export class Recorder {
   }
 
   async close(): Promise<void> {
+    await this.system.watch.stop()
     await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()

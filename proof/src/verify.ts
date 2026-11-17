@@ -1,7 +1,7 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Schema } from '@keymaker/service/schema/schema'
-import { formatTuple, type Revision, type SubjectRef, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
+import { type Change, formatTuple, type Revision, type SubjectRef, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
 import type { Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
@@ -10,6 +10,7 @@ type CheckEntry = Extract<Entry, { kind: 'check' }>
 type ReadEntry = Extract<Entry, { kind: 'read' }>
 type ExpandEntry = Extract<Entry, { kind: 'expand' }>
 type LookupEntry = Extract<Entry, { kind: 'lookup' }>
+type WatchEntry = Extract<Entry, { kind: 'watch' }>
 
 const settleMs = 1000
 
@@ -39,9 +40,14 @@ export interface Coverage {
   expandsWithCycle: number
   lookupsPaged: number
   candidatesRefused: number
+  watchesWithChanges: number
+  watchesWoken: number
 }
 
-export type Violation = { kind: 'wrong'; at: number; message: string } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
+export type Property = 'answer' | 'freshness' | 'new-enemy' | 'read' | 'expand' | 'lookup' | 'watch'
+
+export type Violation =
+  { kind: 'wrong'; at: number; message: string; property: Property } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
 
 export type Symptom = 'violation' | 'check-deadline' | 'tuples-check'
 
@@ -221,6 +227,25 @@ function expandProblem(
   return undefined
 }
 
+function watchProblem({ after, next, changes }: WatchEntry, effectiveAt: ReadonlyMap<Revision, readonly Change[]>, acknowledged: Revision): string | undefined {
+  if (next < acknowledged) return `stopped at ${String(next)}, below revision ${String(acknowledged)}, acknowledged before it was sent`
+  const line = ({ revision, op, tuple }: Change) => `${String(revision)} ${op} ${formatTuple(tuple)}`
+  const expected: string[] = []
+  for (let revision = after + 1n; revision <= next; revision += 1n) expected.push(...(effectiveAt.get(revision) ?? []).map(line))
+  const listed = changes.map(line)
+  const missing = expected.filter((change) => !listed.includes(change))
+  if (missing.length > 0) return `through ${String(next)} misses [${missing.join(', ')}]`
+  const extra = listed.filter((change) => !expected.includes(change))
+  if (extra.length > 0) return `through ${String(next)} has [${extra.join(', ')}], which the reference does not`
+  const outOfOrder = changes.some((change, index) => {
+    const before = changes[index - 1]
+    return (
+      before !== undefined && (change.revision < before.revision || (change.revision === before.revision && before.op === 'create' && change.op === 'delete'))
+    )
+  })
+  return outOfOrder ? `through ${String(next)} lists a revision out of order, or a create before a delete` : undefined
+}
+
 function lookupProblem(
   { question: { resourceType, permission, subject }, after, limit, resourceIds, more }: LookupEntry,
   model: ReferenceModel,
@@ -243,6 +268,8 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
   const expands = entries.filter((entry): entry is ExpandEntry => entry.kind === 'expand')
   const lookups = entries.filter((entry): entry is LookupEntry => entry.kind === 'lookup')
+  const watches = entries.filter((entry): entry is WatchEntry => entry.kind === 'watch')
+  const effectiveAt = new Map<Revision, Change[]>()
   const writeAt = new Map(writes.map((write) => [write.revision, write]))
   const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
   const sent = new HighestBefore(writes.map(({ sentAt, revision }) => ({ at: sentAt, revision })))
@@ -273,8 +300,10 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     expandsWithCycle: expands.filter(({ tree, truncated }) => !truncated && containsCycle(tree)).length,
     lookupsPaged: lookups.filter(({ after }) => after !== undefined).length,
     candidatesRefused: lookup.candidatesRefused,
+    watchesWithChanges: watches.filter(({ changes }) => changes.length > 0).length,
+    watchesWoken: watches.filter(({ changes, woken }) => woken && changes.length > 0).length,
   }
-  const flag = (at: number, message: string) => violations.push({ kind: 'wrong', at, message })
+  const flag = (at: number, message: string, property: Property) => violations.push({ kind: 'wrong', at, message, property })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
   for (const entry of entries) {
@@ -291,19 +320,20 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     if (check.chosenBy === 'zookie') coverage.zookieAboveWindow += 1
     switch (consistency.mode) {
       case 'at_least_as_fresh':
-        if (snapshot < consistency.zookie) flag(sentAt, `${where(check)} is older than its zookie ${String(consistency.zookie)}`)
+        if (snapshot < consistency.zookie) flag(sentAt, `${where(check)} is older than its zookie ${String(consistency.zookie)}`, 'freshness')
         break
       case 'at_exact_snapshot':
-        if (snapshot !== consistency.zookie) flag(sentAt, `${where(check)} is not the exact snapshot ${String(consistency.zookie)} it asked for`)
+        if (snapshot !== consistency.zookie) flag(sentAt, `${where(check)} is not the exact snapshot ${String(consistency.zookie)} it asked for`, 'freshness')
         break
       case 'fully_consistent': {
         const floor = acknowledged.before(sentAt)
-        if (snapshot < floor) flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged before the check was sent`)
+        if (snapshot < floor) flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged before the check was sent`, 'freshness')
         break
       }
       case 'minimize_latency': {
         const floor = acknowledged.before(sentAt - quantumMs - clockSlackMs)
-        if (snapshot < floor) flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged more than a quantum before the check was sent`)
+        if (snapshot < floor)
+          flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged more than a quantum before the check was sent`, 'freshness')
         break
       }
     }
@@ -316,7 +346,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   const readsAt = Map.groupBy(reads, ({ snapshot }) => snapshot)
   const expandsAt = Map.groupBy(expands, ({ snapshot }) => snapshot)
   const lookupsAt = Map.groupBy(lookups, ({ snapshot }) => snapshot)
-  const last = [...writeAt.keys(), ...checksAt.keys(), ...readsAt.keys(), ...expandsAt.keys(), ...lookupsAt.keys()].reduce(
+  const last = [...writeAt.keys(), ...checksAt.keys(), ...readsAt.keys(), ...expandsAt.keys(), ...lookupsAt.keys(), ...watches.map(({ next }) => next)].reduce(
     (highest, revision) => (revision > highest ? revision : highest),
     0n,
   )
@@ -325,15 +355,19 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   for (let revision = 0n; revision <= last; revision += 1n) {
     const write = writeAt.get(revision)
     if (write) {
+      const effective: Change[] = []
       for (const { op, tuple } of write.updates) {
-        if (op === 'delete') state.delete(formatTuple(tuple))
-        else state.set(formatTuple(tuple), tuple)
+        const key = formatTuple(tuple)
+        if (op === 'delete' ? state.delete(key) : !state.has(key)) effective.push({ revision, op: op === 'delete' ? 'delete' : 'create', tuple })
+        if (op !== 'delete') state.set(key, tuple)
       }
+      effectiveAt.set(revision, effective)
       model = evaluate(schema, [...state.values()])
     }
     for (const check of checksAt.get(revision) ?? []) {
       const reference = answers(model, check.question)
-      if (reference !== check.allowed) flag(check.sentAt, `${where(check)} answered ${String(check.allowed)}, and the reference says ${String(reference)}`)
+      if (reference !== check.allowed)
+        flag(check.sentAt, `${where(check)} answered ${String(check.allowed)}, and the reference says ${String(reference)}`, 'answer')
     }
     for (const read of readsAt.get(revision) ?? []) {
       const expected = [...state.values()]
@@ -345,6 +379,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
         flag(
           read.sentAt,
           `client ${String(read.client)}: a read of ${JSON.stringify(read.filter)} at ${String(revision)} returned ${String(actual.length)} tuples, and the reference has ${String(expected.length)}`,
+          'read',
         )
       }
     }
@@ -356,7 +391,11 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
         const problem = expandProblem(expand, stored, atoms, model)
         const { objectType, objectId, permission } = expand.question
         if (problem)
-          flag(expand.sentAt, `client ${String(expand.client)}: an expand of ${objectType}:${objectId}#${permission} at ${String(revision)} ${problem}`)
+          flag(
+            expand.sentAt,
+            `client ${String(expand.client)}: an expand of ${objectType}:${objectId}#${permission} at ${String(revision)} ${problem}`,
+            'expand',
+          )
       }
     }
     for (const found of lookupsAt.get(revision) ?? []) {
@@ -367,6 +406,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
         flag(
           found.sentAt,
           `client ${String(found.client)}: a lookup of ${resourceType}#${permission} for ${atomOf(subject)} at ${String(revision)}${from} ${problem}`,
+          'lookup',
         )
     }
     for (const [key, question] of watched) {
@@ -389,6 +429,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
       flag(
         check.sentAt,
         `client ${String(check.client)}: new enemy: ${asked(check.question)} saw the version written at ${String(version.zookie)}, though revision ${String(atZookie.revision)} revoked it before that version's content check`,
+        'new-enemy',
       )
     }
   }
@@ -396,6 +437,11 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   coverage.writesThatWaited = writes.filter((write) =>
     pauses.some((pause) => pause.write !== write.id && write.sentAt > pause.startedAt && write.sentAt < pause.endedAt && write.ackAt >= pause.endedAt),
   ).length
+  for (const watch of watches) {
+    const problem = watchProblem(watch, effectiveAt, acknowledged.before(watch.sentAt))
+    if (problem) flag(watch.sentAt, `client ${String(watch.client)}: a watch after ${String(watch.after)} ${problem}`, 'watch')
+  }
+
   return { violations: violations.toSorted((a, b) => a.at - b.at), coverage }
 }
 

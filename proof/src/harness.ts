@@ -48,6 +48,7 @@ const rebuildEveryMs = 10_000
 const watchEveryMs = 1000
 const watchIdleFactor = 4
 const lookupPageSize = 3
+const watchUpToMs = 300
 
 const sweeps = [
   { objectType: 'group', objectIds: allGroups, permission: 'member' },
@@ -113,7 +114,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
     await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
-  } else if (roll < 0.82) {
+  } else if (roll < 0.78) {
     const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
@@ -126,14 +127,18 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
         await recorder.check(client, question, randomConsistency(random, recorder))
       }
     }
-  } else if (roll < 0.9) {
+  } else if (roll < 0.86) {
     await recorder.read(client, randomFilter(random), randomConsistency(random, recorder))
-  } else if (roll < 0.96) {
+  } else if (roll < 0.92) {
     const { objectType, objectId, permission } = randomQuestion(random)
     await recorder.expand(client, { objectType, objectId, permission }, randomConsistency(random, recorder))
-  } else {
+  } else if (roll < 0.96) {
     const { objectType, permission, subject } = randomQuestion(random)
     await recorder.lookup(client, { resourceType: objectType, permission, subject }, randomConsistency(random, recorder), lookupPageSize)
+  } else {
+    const waitMs = random.below(watchUpToMs)
+    const recent = recentRevision(random, recorder) ?? 0n
+    await recorder.watch(client, recent > recorder.indexApplied ? recent : recorder.indexApplied, waitMs)
   }
 }
 
