@@ -197,16 +197,20 @@ export class Recorder {
     let request: Record<string, unknown> = { ...asked, consistency: this.forApi(consistency) }
     let pageConsistency = consistency
     let after: string | undefined
+    let first: Revision | undefined
     for (;;) {
       const sentAt = this.clock.now()
       try {
         const { resourceIds, lookedUpAt, cursor } = await lookupPage(request, this.system.snapshots, this.system.lookup)
         const snapshot = decodeZookie(lookedUpAt).revision
-        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, after, limit, resourceIds, more: cursor !== null })
-        after = resourceIds.at(-1)
-        if (cursor === null) return
+        first ??= snapshot
+        const more = cursor !== null
+        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
+        const last = resourceIds.at(-1)
+        if (!more || last === undefined || (after !== undefined && last <= after)) return
+        after = last
         request = { ...asked, cursor }
-        pageConsistency = { mode: 'at_exact_snapshot', zookie: snapshot }
+        pageConsistency = { mode: 'at_exact_snapshot', zookie: first }
       } catch (error) {
         this.failed(client, 'lookup', sentAt, error, pageConsistency)
         return

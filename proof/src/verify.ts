@@ -222,9 +222,12 @@ function expandProblem(
 }
 
 function lookupProblem(
-  { question: { resourceType, permission, subject }, after, limit, resourceIds, more }: LookupEntry,
+  { question: { resourceType, permission, subject }, snapshot, first, after, limit, resourceIds, more }: LookupEntry,
   model: ReferenceModel,
 ): string | undefined {
+  if (snapshot !== first) return `was read at ${String(snapshot)}, not at its first page's snapshot ${String(first)}`
+  if (after !== undefined && resourceIds.some((id) => id <= after)) return `returned [${resourceIds.join(', ')}], which doesn't move past its cursor`
+  if (more && resourceIds.length === 0) return 'said more pages follow from an empty page'
   const atom = atomOf(subject)
   const allowed = model
     .objectsOf(resourceType)
