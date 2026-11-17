@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'payload_too_large'
   | 'unsupported_media_type'
   | 'depth_exceeded'
+  | 'too_many_candidates'
   | 'internal'
   | 'unavailable'
   | 'deadline_exceeded'

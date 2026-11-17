@@ -1,0 +1,134 @@
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { checkDeadlineMs } from '../src/check/checker.ts'
+import { Expander, type ExpandNode, maxExpandNodes } from '../src/lookup/expander.ts'
+import { nothingPlanted } from '../src/planted/planted.ts'
+import { compileSchema } from '../src/schema/compile.ts'
+import { CheckReads } from '../src/store/check-reads.ts'
+import { Database } from '../src/store/database.ts'
+import { documentsSchema } from './support/checks.ts'
+import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
+
+const schema = compileSchema(documentsSchema)
+
+async function aWorld(tuples: readonly string[]) {
+  const url = await aMigratedDatabase()
+  const store = aStore(url)
+  const head = await store.write(tuples.map(create))
+  const database = new Database(url, checkDeadlineMs)
+  onTestFinished(() => database.close())
+  return { store, head, expander: new Expander(schema, new CheckReads(database), nothingPlanted) }
+}
+
+function relation(object: string, name: string, subjects: string[] = [], usersets: ExpandNode[] = []): ExpandNode {
+  return { kind: 'relation', object, relation: name, subjects, usersets }
+}
+
+function noFolder(target: string): ExpandNode {
+  return { kind: 'arrow', tupleset: 'folder', target, through: [] }
+}
+
+function documentEdit(object: string, { owners = [], editors = [], banned }: { owners?: string[]; editors?: ExpandNode[]; banned: ExpandNode }): ExpandNode {
+  return {
+    kind: 'permission',
+    object,
+    permission: 'edit',
+    rewrite: {
+      kind: 'exclusion',
+      base: { kind: 'union', children: [relation(object, 'owner', owners), relation(object, 'editor', [], editors), noFolder('edit')] },
+      subtracted: banned,
+    },
+  }
+}
+
+describe('expanding a permission', () => {
+  it('gives the rewrite as a tree, each relation with its subjects and every userset expanded below it', async () => {
+    const { expander, head } = await aWorld([
+      'group:eng#member@user:alice',
+      'group:eng#member@group:eng-backend#member',
+      'group:eng-backend#member@user:bob',
+      'document:roadmap#viewer@group:eng#member',
+      'document:roadmap#owner@user:charlie',
+      'document:roadmap#banned@user:dana',
+    ])
+    const banned = relation('document:roadmap', 'banned', ['user:dana'])
+    const eng = relation('group:eng', 'member', ['user:alice'], [relation('group:eng-backend', 'member', ['user:bob'])])
+
+    expect(await expander.expand('document', 'roadmap', 'view', head)).toEqual({
+      truncated: false,
+      tree: {
+        kind: 'permission',
+        object: 'document:roadmap',
+        permission: 'view',
+        rewrite: {
+          kind: 'exclusion',
+          base: {
+            kind: 'union',
+            children: [
+              documentEdit('document:roadmap', { owners: ['user:charlie'], banned }),
+              relation('document:roadmap', 'viewer', [], [eng]),
+              noFolder('view'),
+            ],
+          },
+          subtracted: banned,
+        },
+      },
+    })
+  })
+
+  it('cuts a node already on its path, and expands a node in full on every other path that reaches it', async () => {
+    const { expander, head } = await aWorld([
+      'document:plan#editor@group:a#member',
+      'document:plan#banned@group:b#member',
+      'group:a#member@user:alice',
+      'group:a#member@group:b#member',
+      'group:b#member@user:bob',
+      'group:b#member@group:a#member',
+    ])
+    const a = relation(
+      'group:a',
+      'member',
+      ['user:alice'],
+      [relation('group:b', 'member', ['user:bob'], [{ kind: 'cycle', object: 'group:a', relation: 'member' }])],
+    )
+    const b = relation(
+      'group:b',
+      'member',
+      ['user:bob'],
+      [relation('group:a', 'member', ['user:alice'], [{ kind: 'cycle', object: 'group:b', relation: 'member' }])],
+    )
+
+    expect((await expander.expand('document', 'plan', 'edit', head)).tree).toEqual(
+      documentEdit('document:plan', { editors: [a], banned: relation('document:plan', 'banned', [], [b]) }),
+    )
+  })
+
+  it(`stops expanding after ${String(maxExpandNodes)} nodes, and says so`, async () => {
+    const subgroups = Array.from({ length: maxExpandNodes + 1 }, (_, n) => `s${String(n).padStart(4, '0')}`)
+    const { expander, head } = await aWorld(subgroups.map((subgroup) => `group:all#member@group:${subgroup}#member`))
+
+    const { tree, truncated } = await expander.expand('group', 'all', 'member', head)
+
+    expect(truncated).toBe(true)
+    expect(tree.kind === 'relation' && tree.usersets.slice(-3)).toEqual([
+      relation('group:s0998', 'member'),
+      { kind: 'truncated', object: 'group:s0999', relation: 'member' },
+      { kind: 'truncated', object: 'group:s1000', relation: 'member' },
+    ])
+  })
+
+  it('expands the snapshot it is given', async () => {
+    const { expander, store, head } = await aWorld(['group:eng#member@user:alice'])
+    await store.write([remove('group:eng#member@user:alice'), create('group:eng#member@user:bob')])
+
+    expect((await expander.expand('group', 'eng', 'member', head)).tree).toEqual(relation('group:eng', 'member', ['user:alice']))
+  })
+
+  it('refuses a permission the type does not have', async () => {
+    const { expander, head } = await aWorld(['group:eng#member@user:alice'])
+
+    await expect(expander.expand('group', 'eng', 'view', head)).rejects.toMatchObject({
+      code: 'invalid_argument',
+      message: "type 'group' has no relation or permission 'view'",
+    })
+  })
+})

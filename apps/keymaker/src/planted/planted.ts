@@ -11,6 +11,9 @@ export type PlantedBug =
   | 'index-delete-shortcut'
   | 'gc-early'
   | 'gc-past-index'
+  | 'expand-reuses-cut'
+  | 'lookup-unchecked'
+  | 'lookup-skips-usersets'
 
 export type DelayPoint = 'write-after-revision' | 'between-snapshot-and-evaluation' | 'between-miss-and-fill' | 'before-index-apply' | 'before-change-read'
 

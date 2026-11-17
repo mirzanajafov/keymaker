@@ -13,6 +13,7 @@ const statusOf: Record<ErrorCode, number> = {
   payload_too_large: 413,
   unsupported_media_type: 415,
   depth_exceeded: 422,
+  too_many_candidates: 422,
   internal: 500,
   unavailable: 503,
   deadline_exceeded: 504,

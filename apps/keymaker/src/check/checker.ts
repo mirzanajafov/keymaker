@@ -98,7 +98,7 @@ interface Shared {
 }
 
 export const checkDeadlineMs = 5000
-const maxDepth = 64
+export const maxDepth = 64
 const queriesPerCheck = 8
 const cachedAnswers = 100_000
 const cachedSubjects = 200_000
@@ -115,6 +115,10 @@ function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal
     depth: here.depth + 1,
     signal,
   }
+}
+
+function rootOf(walk: Walk): Frame {
+  return { ancestors: new Map(), chain: [], depth: 0, signal: walk.deadline }
 }
 
 function merge(into: Outcome, from: Outcome): void {
@@ -198,29 +202,49 @@ export class Checker {
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
     const { objectType, objectId, permission, subject } = question
+    const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: !trace, deadline: AbortSignal.timeout(this.deadlineMs) })
+    const traced: TraceNode[] | undefined = trace ? [] : undefined
+    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], rootOf(walk), 'any', traced)
+    return { allowed: allowed.has(objectId), trace: traced?.[0] }
+  }
+
+  async allowedAmong(
+    objectType: string,
+    objectIds: readonly string[],
+    permission: string,
+    subject: SubjectRef,
+    snapshot: Revision,
+    deadline: AbortSignal,
+  ): Promise<Set<string>> {
+    const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: true, deadline })
+    const { allowed } = await this.evaluate(walk, objectType, permission, objectIds, rootOf(walk), 'all', undefined)
+    return allowed
+  }
+
+  private startWalk(
+    objectType: string,
+    permission: string,
+    subject: SubjectRef,
+    snapshot: Revision,
+    { reusesAnswers, deadline }: { reusesAnswers: boolean; deadline: AbortSignal },
+  ): Walk {
     if (!this.schema.types.get(objectType)?.members.has(permission)) {
       throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
     }
-    const deadline = AbortSignal.timeout(this.deadlineMs)
-    const subjectKey = subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation)
     this.checks += 1
     const revision = `${String(snapshot)}|`
-    const walk = {
+    return {
       check: this.checks,
       subject,
-      subjectKey,
+      subjectKey: subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation),
       answerPrefix: this.answerKeysWithoutRevision ? '|' : revision,
       flightPrefix: this.flightsWithoutRevision ? '|' : revision,
       readPrefix: this.readKeysWithoutRevision ? '|' : revision,
-      reusesAnswers: !trace,
+      reusesAnswers,
       snapshot,
       gate: new Gate(queriesPerCheck),
       deadline,
     }
-    const traced: TraceNode[] | undefined = trace ? [] : undefined
-    const root = { ancestors: new Map<string, number>(), chain: [], depth: 0, signal: deadline }
-    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
-    return { allowed: allowed.has(objectId), trace: traced?.[0] }
   }
 
   private async evaluate(

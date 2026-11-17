@@ -7,6 +7,11 @@ export interface HeldSubject {
   subject: SubjectRef
 }
 
+export interface ObjectRef {
+  type: string
+  id: string
+}
+
 export class CheckReads {
   constructor(private readonly database: Database) {}
 
@@ -28,5 +33,15 @@ export class CheckReads {
       [objectType, objectIds, relation, snapshot],
     )
     return rows.map((row) => ({ objectId: row.object_id, subject: { type: row.subject_type, id: row.subject_id, relation: row.subject_relation } }))
+  }
+
+  async objectsNaming(objects: readonly ObjectRef[], snapshot: Revision, subjects: 'plain' | 'any'): Promise<ObjectRef[]> {
+    const rows = await this.database.query<{ object_type: string; object_id: string }>(
+      `SELECT DISTINCT object_type, object_id FROM tuples
+       WHERE (subject_type, subject_id) IN (SELECT * FROM unnest($1::text[], $2::text[])) AND ${visibleAt('$3')}
+         ${subjects === 'plain' ? "AND subject_relation = ''" : ''}`,
+      [objects.map(({ type }) => type), objects.map(({ id }) => id), snapshot],
+    )
+    return rows.map((row) => ({ type: row.object_type, id: row.object_id }))
   }
 }
