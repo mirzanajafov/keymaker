@@ -112,7 +112,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
     await recorder.writeContent(client, random.pick(documents), random.pick(users))
   } else if (roll < 0.5) {
     await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
-  } else if (roll < 0.85) {
+  } else if (roll < 0.82) {
     const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
@@ -125,7 +125,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
         await recorder.check(client, question, randomConsistency(random, recorder))
       }
     }
-  } else if (roll < 0.93) {
+  } else if (roll < 0.9) {
     await recorder.read(client, randomFilter(random), randomConsistency(random, recorder))
   } else if (roll < 0.96) {
     const { objectType, objectId, permission } = randomQuestion(random)
