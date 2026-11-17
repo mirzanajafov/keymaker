@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { Snapshots } from '../src/check/snapshots.ts'
-import { Sweeper } from '../src/gc/sweeper.ts'
+import { rowsPerBatch, Sweeper } from '../src/gc/sweeper.ts'
 import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
@@ -35,6 +35,25 @@ class StoreWhoseCollectionFailsOnce extends TupleStore {
     this.failed = true
     throw new Error('the connection dropped')
   }
+}
+
+async function revisionsThatChangeNothing(url: string, count: number): Promise<void> {
+  await queryRows(
+    url,
+    `WITH head AS (UPDATE revision_head SET rev = rev + ${String(count)} RETURNING rev)
+     INSERT INTO revisions (rev, written_at) SELECT rev - n, clock_timestamp() FROM head, generate_series(0, ${String(count - 1)}) AS n`,
+  )
+}
+
+async function aBacklogOfMoreThanOneBatch() {
+  const url = await aMigratedDatabase()
+  const store = aStore(url)
+  const viewers = Array.from({ length: rowsPerBatch + 1 }, (_, n) => `document:roadmap#viewer@user:u${String(n)}`)
+  await store.write(viewers.map(create))
+  await store.write(viewers.map(remove))
+  await revisionsThatChangeNothing(url, rowsPerBatch)
+  const snapshots = await Snapshots.load(store, anHour, nothingPlanted)
+  return { url, store, snapshots, head: await store.head() }
 }
 
 function anIndexThrough(applied: bigint): GroupIndex {
@@ -99,17 +118,12 @@ describe('the garbage collection sweep', () => {
     expect(sweeper.stats).toMatchObject({ horizonRaises: 1, rowsCollected: 2 })
   })
 
-  it('collects a backlog bigger than one batch, batch by batch', async () => {
-    const url = await aMigratedDatabase()
-    const store = aStore(url)
-    const users = ['ann', 'bob', 'cat', 'dan', 'eve']
-    await store.write(users.map((user) => create(`document:roadmap#viewer@user:${user}`)))
-    for (const user of users) await store.write([remove(`document:roadmap#viewer@user:${user}`)])
-    const snapshots = await Snapshots.load(store, anHour, nothingPlanted)
-    const sweeper = new Sweeper(store, snapshots, anIndexThrough(6n), nothingPlanted, 0, 2)
+  it('collects a backlog of more than one batch of tuples and of revisions, batch by batch', async () => {
+    const { url, store, snapshots, head } = await aBacklogOfMoreThanOneBatch()
+    const sweeper = new Sweeper(store, snapshots, anIndexThrough(head), nothingPlanted, 0)
 
-    expect(await sweeper.sweep()).toBe(6n)
-    expect(sweeper.stats.rowsCollected).toBe(5)
-    expect(await queryRows(url, 'SELECT rev FROM revisions')).toEqual([{ rev: '6' }])
+    expect(await sweeper.sweep()).toBe(head)
+    expect(sweeper.stats.rowsCollected).toBe(rowsPerBatch + 1)
+    expect(await queryRows(url, 'SELECT rev FROM revisions')).toEqual([{ rev: String(head) }])
   })
 })

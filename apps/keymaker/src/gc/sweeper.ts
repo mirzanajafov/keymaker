@@ -5,7 +5,7 @@ import type { Planted } from '../planted/planted.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
 
-const rowsPerBatch = 1000
+export const rowsPerBatch = 1000
 
 export interface SweepStats {
   sweeps: number
@@ -36,7 +36,6 @@ export class Sweeper {
     private readonly index: GroupIndex,
     planted: Planted,
     private readonly windowMs: number,
-    private readonly batchSize = rowsPerBatch,
   ) {
     this.ignoresInFlight = planted.bugs.has('gc-early')
     this.ignoresIndex = planted.bugs.has('gc-past-index')
@@ -94,8 +93,8 @@ export class Sweeper {
     let deleted: number
     do {
       if (this.stopped) return false
-      deleted = await batch(this.batchSize)
-    } while (deleted === this.batchSize)
+      deleted = await batch(rowsPerBatch)
+    } while (deleted === rowsPerBatch)
     return true
   }
 
