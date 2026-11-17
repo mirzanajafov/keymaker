@@ -207,7 +207,7 @@ describe('the HTTP API', () => {
 
   it('answers 410 for a page whose snapshot garbage collection has passed', async () => {
     const url = await aMigratedDatabase()
-    const app = await anApp(url, { gcWindowMs: 0, gcSweepMs: 50 })
+    const app = await anApp(url, { quantumMs: 50, gcWindowMs: 100, gcSweepMs: 50 })
     const { body: written } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'))
     const filter = { objectType: 'document', objectId: 'roadmap' }
     const first = await call(app, '/v1/read', { filter, consistency: fresh(written.writtenAt), limit: 1 })
