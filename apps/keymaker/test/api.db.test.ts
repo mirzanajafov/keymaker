@@ -2,17 +2,23 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Logger } from '@nestjs/common'
+import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { Snapshots } from '../src/check/snapshots.ts'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
 import { documentsSchemaFile } from '../src/schema/documents.ts'
-import { anApp, call, serviceToken } from './support/apps.ts'
+import { anApp, call, type Reply, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
+
+async function watchOn(app: NestFastifyApplication, query: string, token: string | null = serviceToken): Promise<Reply> {
+  const response = await app.inject({ method: 'GET', url: `/v1/watch?${query}`, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
+  return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
+}
 
 async function anAppOnAnEmptyDatabase() {
   return anApp(await aMigratedDatabase())
@@ -225,6 +231,55 @@ describe('the HTTP API', () => {
     expect(await call(app, '/v1/lookup-resources', { ...question, permission: 'edit', cursor: first.body.cursor })).toEqual({
       status: 400,
       body: { code: 'invalid_argument', message: 'the cursor was made for a different question' },
+    })
+  })
+
+  it('watches the changes after a zookie in whole revisions, and answers an empty long poll with the same zookie', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const zookieOf = ({ body }: Reply) => (typeof body.writtenAt === 'string' ? body.writtenAt : '')
+    const first = zookieOf(await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann')))
+    const second = zookieOf(
+      await call(app, '/v1/write', {
+        updates: [
+          { op: 'delete', tuple: 'document:roadmap#viewer@user:ann' },
+          { op: 'touch', tuple: 'document:roadmap#viewer@user:bob' },
+        ],
+      }),
+    )
+    const watch = async (query: string, token: string | null = serviceToken) => watchOn(app, query, token)
+
+    expect(await watch(`after=${first}`)).toEqual({
+      status: 200,
+      body: {
+        changes: [
+          { revision: second, op: 'delete', tuple: 'document:roadmap#viewer@user:ann' },
+          { revision: second, op: 'create', tuple: 'document:roadmap#viewer@user:bob' },
+        ],
+        next: second,
+      },
+    })
+    expect(await watch(`after=${second}&waitMs=50`)).toEqual({ status: 200, body: { changes: [], next: second } })
+    expect(await watch(`after=${second}&waitMs=30001`)).toEqual({
+      status: 400,
+      body: { code: 'invalid_argument', message: 'waitMs must be an integer from 0 to 30000' },
+    })
+    expect((await watch(`after=${first}`, null)).status).toBe(401)
+  })
+
+  it('refuses a watch from below the GC horizon with 410, and one from a revision not yet written with 400', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url)
+    const { body } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann'))
+    await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:bob'))
+    await queryRows(url, 'UPDATE gc_horizon SET rev = 2')
+
+    expect(await watchOn(app, `after=${typeof body.writtenAt === 'string' ? body.writtenAt : ''}&waitMs=0`)).toEqual({
+      status: 410,
+      body: { code: 'revision_expired', message: 'changes after revision 1 may be gone, since the GC horizon is 2' },
+    })
+    expect(await watchOn(app, `after=${encodeZookie({ epoch: 1, revision: 99n })}&waitMs=0`)).toMatchObject({
+      status: 400,
+      body: { code: 'revision_from_future' },
     })
   })
 

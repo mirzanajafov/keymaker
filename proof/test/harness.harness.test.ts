@@ -30,6 +30,7 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'expand-reuses-cut', capSeconds: 190, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-unchecked', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-skips-usersets', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'watch-head-read-late', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
 
 function aSeed(): number {
@@ -89,7 +90,8 @@ describe('the random harness', () => {
 
     if (outcome.kind !== 'missed') {
       const what = outcome.kind === 'caught' ? 'first caught' : 'a harness failure'
-      console.info(`${bug}: ${what} after ${String(Math.round(outcome.by.at - history.startedAt))} ms: ${outcome.by.message}`)
+      const by = outcome.by.kind === 'wrong' ? outcome.by.property : outcome.by.code
+      console.info(`${bug}: ${what} after ${String(Math.round(outcome.by.at - history.startedAt))} ms by ${by}: ${outcome.by.message}`)
     }
     expect(outcome, bug).toMatchObject({ kind: 'caught' })
   })

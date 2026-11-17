@@ -14,8 +14,10 @@ export type PlantedBug =
   | 'expand-reuses-cut'
   | 'lookup-unchecked'
   | 'lookup-skips-usersets'
+  | 'watch-head-read-late'
 
-export type DelayPoint = 'write-after-revision' | 'between-snapshot-and-evaluation' | 'between-miss-and-fill' | 'before-index-apply' | 'before-change-read'
+export type DelayPoint =
+  'write-after-revision' | 'between-snapshot-and-evaluation' | 'between-miss-and-fill' | 'before-index-apply' | 'before-change-read' | 'during-change-read'
 
 export interface Planted {
   bugs: ReadonlySet<PlantedBug>

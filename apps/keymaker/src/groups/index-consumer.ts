@@ -114,6 +114,7 @@ export class IndexConsumer {
 
   private async catchUp(): Promise<void> {
     for (;;) {
+      if (this.planted.pause) await this.planted.pause('before-change-read', String(this.index.applied))
       const { changes, through } = await this.store.readChanges(this.index.applied, revisionsPerRead)
       if (through === this.index.applied) return
       if (this.planted.pause) await this.planted.pause('before-index-apply', String(through))

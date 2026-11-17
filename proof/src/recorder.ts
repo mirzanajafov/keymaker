@@ -4,6 +4,8 @@ import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { lookupPage } from '@keymaker/service/api/lookup-page'
+import { parseTuple } from '@keymaker/service/api/requests'
+import { watchPage } from '@keymaker/service/api/watch-page'
 import { decodeZookie, encodeZookie } from '@keymaker/service/check/zookie'
 import { KeymakerError } from '@keymaker/service/errors'
 import { Expander } from '@keymaker/service/lookup/expander'
@@ -14,6 +16,7 @@ import { CheckReads } from '@keymaker/service/store/check-reads'
 import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
 import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
+import { Watch } from '@keymaker/service/watch/watch'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -53,6 +56,7 @@ interface System {
   checker: Checker
   expander: Expander
   lookup: Lookup
+  watch: Watch
 }
 
 class PauseLog {
@@ -125,7 +129,8 @@ export class Recorder {
     const checker = new Checker(schema, reads, planted, consumer.index, deadlineMs)
     const expander = new Expander(schema, reads, planted, deadlineMs)
     const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
-    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker, expander, lookup }, clock, pauseLog, quantumMs)
+    const watch = await Watch.start(store)
+    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker, expander, lookup, watch }, clock, pauseLog, quantumMs)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -218,6 +223,18 @@ export class Recorder {
     }
   }
 
+  async watch(client: number, after: Revision, waitMs: number): Promise<void> {
+    const sentAt = this.clock.now()
+    try {
+      const query = { after: encodeZookie({ epoch: this.system.snapshots.epoch, revision: after }), waitMs: String(waitMs) }
+      const { page, woken } = await watchPage(query, this.system.snapshots, this.system.watch)
+      const changes = page.changes.map(({ revision, op, tuple }) => ({ revision: decodeZookie(revision).revision, op, tuple: parseTuple(tuple) }))
+      this.entries.push({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: decodeZookie(page.next).revision, changes, woken })
+    } catch (error) {
+      this.failed(client, 'watch', sentAt, error, { mode: 'at_exact_snapshot', zookie: after })
+    }
+  }
+
   async writeContent(client: number, document: string, editor: string): Promise<Version | undefined> {
     const checkStartedAt = this.clock.now()
     const answer = await this.check(
@@ -258,6 +275,7 @@ export class Recorder {
   }
 
   async close(): Promise<void> {
+    await this.system.watch.stop()
     await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()

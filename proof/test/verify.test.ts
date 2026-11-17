@@ -2,10 +2,12 @@ import { readFileSync } from 'node:fs'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
+import type { Change } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
-import type { Entry, History, Operation } from '../src/history.ts'
+import type { Entry, Operation } from '../src/history.ts'
 import { judgeCatch, settledPart, verify } from '../src/verify.ts'
+import { aHistoryOf } from './histories.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const tuple = { objectType: 'document', objectId: 'roadmap', relation: 'viewer', subjectType: 'user', subjectId: 'bob', subjectRelation: '' }
@@ -44,31 +46,6 @@ function bobDeniedTheRoadmapAt(snapshot: bigint, sentAt: number): Entry {
     chosenBy: 'exact',
     allowed: false,
     version: undefined,
-  }
-}
-
-function aHistoryOf(entries: Entry[]): History {
-  return {
-    startedAt: 0,
-    entries,
-    versions: [],
-    pauses: [],
-    quantumMs: 200,
-    clockSlackMs: 2,
-    cache: {
-      answerHits: 0,
-      readHits: 0,
-      inexactRefused: 0,
-      joinedAnswers: 0,
-      joinsRefused: 0,
-      inexactJoinsRedone: 0,
-      joinedReads: 0,
-      indexAnswers: 0,
-      walksPastIndex: 0,
-      walksBelowIndex: 0,
-    },
-    gc: { sweeps: 0, horizonRaises: 0, rowsCollected: 0, heldByInFlight: 0, heldByIndex: 0 },
-    lookup: { candidatesRefused: 0 },
   }
 }
 
@@ -119,7 +96,7 @@ describe('a planted run', () => {
 
     expect(judgeCatch(violations, 'violation')).toEqual({
       kind: 'caught',
-      by: { kind: 'wrong', at: 20, message: 'client 3: document:roadmap#view@user:bob at 1 answered false, and the reference says true' },
+      by: { kind: 'wrong', at: 20, message: 'client 3: document:roadmap#view@user:bob at 1 answered false, and the reference says true', property: 'answer' },
     })
   })
 
@@ -249,5 +226,82 @@ describe('a lookup', () => {
     expect(violations.map(({ message }) => message)).toEqual([
       'client 5: a lookup of document#view for user:bob at 1 said no more pages follow, and the reference has 2 ids from there',
     ])
+  })
+})
+
+describe('a watch', () => {
+  const grant = (revision: bigint, sentAt: number, text: string): Entry => ({
+    kind: 'write',
+    id: Number(revision),
+    client: 0,
+    sentAt,
+    ackAt: sentAt + 1,
+    updates: [{ op: 'touch', tuple: parsed(text) }],
+    revision,
+  })
+  const created = (revision: bigint, text: string) => ({ revision, op: 'create' as const, tuple: parsed(text) })
+  const aWatch = (after: bigint, next: bigint, changes: Change[], sentAt = 40): Entry => ({
+    kind: 'watch',
+    client: 6,
+    sentAt,
+    ackAt: sentAt + 1,
+    after,
+    next,
+    changes,
+    woken: false,
+  })
+  const writes = [
+    grant(1n, 10, 'document:roadmap#viewer@user:ann'),
+    grant(2n, 20, 'document:roadmap#viewer@user:bob'),
+    grant(3n, 30, 'document:roadmap#viewer@user:ann'),
+  ]
+
+  it('agrees with the reference when it lists every change after its start, and nothing for a touch of a tuple already there', () => {
+    expect(verify(schema, aHistoryOf([...writes, aWatch(1n, 3n, [created(2n, 'document:roadmap#viewer@user:bob')])])).violations).toEqual([])
+  })
+
+  it('is wrong when it skips a change in the revisions it says it covered', () => {
+    const { violations } = verify(schema, aHistoryOf([...writes, aWatch(1n, 3n, [])]))
+
+    expect(violations).toEqual([
+      { kind: 'wrong', at: 40, message: 'client 6: a watch after 1 through 3 misses [2 create document:roadmap#viewer@user:bob]', property: 'watch' },
+    ])
+  })
+
+  it('is wrong when it lists a change the reference does not have, or one change twice', () => {
+    const twice = created(2n, 'document:roadmap#viewer@user:bob')
+    const { violations } = verify(schema, aHistoryOf([...writes, aWatch(1n, 3n, [twice, twice])]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 6: a watch after 1 through 3 has [2 create document:roadmap#viewer@user:bob], which the reference does not',
+    ])
+  })
+
+  it('is wrong when it lists its changes out of order', () => {
+    const revoked = { revision: 4n, op: 'delete' as const, tuple: parsed('document:roadmap#viewer@user:ann') }
+    const regranted = created(4n, 'document:roadmap#viewer@user:cat')
+    const moved: Entry = {
+      kind: 'write',
+      id: 4,
+      client: 0,
+      sentAt: 35,
+      ackAt: 36,
+      updates: [
+        { op: 'delete', tuple: revoked.tuple },
+        { op: 'touch', tuple: regranted.tuple },
+      ],
+      revision: 4n,
+    }
+    const late = created(2n, 'document:roadmap#viewer@user:bob')
+
+    expect(verify(schema, aHistoryOf([...writes, moved, aWatch(1n, 4n, [late, regranted, revoked])])).violations.map(({ message }) => message)).toEqual([
+      'client 6: a watch after 1 through 4 lists its changes out of order',
+    ])
+  })
+
+  it('is wrong when it stops below a revision acknowledged before it was sent', () => {
+    const { violations } = verify(schema, aHistoryOf([...writes, aWatch(1n, 1n, [])]))
+
+    expect(violations.map(({ message }) => message)).toEqual(['client 6: a watch after 1 stopped at 1, below revision 3, acknowledged before it was sent'])
   })
 })
