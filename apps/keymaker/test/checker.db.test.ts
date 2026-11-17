@@ -425,6 +425,25 @@ describe('the group index in a check', () => {
     expect(checker.stats.walksPastIndex).toBeGreaterThan(0)
   })
 
+  it('walks a snapshot older than the history the index still has, and the trace says it was pruned', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const before = await store.write([create('folder:plans#viewer@group:eng#member'), create('group:eng#member@user:bob')])
+    const after = await store.write([remove('group:eng#member@user:bob')])
+    const groups = new GroupIndex(groupLike, [tuple('folder:plans#viewer@group:eng#member')], after, nothingPlanted)
+    const { checker } = aCheckerWith(url, { groups })
+
+    const { allowed, trace } = await checker.check(question('folder:plans#view@user:bob'), before, { trace: true })
+
+    expect(allowed).toBe(true)
+    expect(
+      flatten(trace)
+        .filter(({ type }) => type === 'group')
+        .map(({ index }) => index),
+    ).toContain('pruned')
+    expect(checker.stats).toMatchObject({ walksBelowIndex: 1, walksPastIndex: 0, indexAnswers: 0 })
+  })
+
   it('answers nesting deeper than the depth limit from the index, and fails closed with depth_exceeded while it has to walk it', async () => {
     const url = await aMigratedDatabase()
     const chain = [

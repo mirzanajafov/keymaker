@@ -1,5 +1,6 @@
 import type { CacheStats, CheckQuestion } from '@keymaker/service/check/checker'
-import type { ResolvedSnapshot } from '@keymaker/service/check/snapshots'
+import type { HeldSnapshot } from '@keymaker/service/check/snapshots'
+import type { SweepStats } from '@keymaker/service/gc/sweeper'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
 export type RecordedConsistency =
@@ -20,12 +21,12 @@ export type Entry =
       question: CheckQuestion
       consistency: RecordedConsistency
       snapshot: Revision
-      chosenBy: ResolvedSnapshot['chosenBy']
+      chosenBy: HeldSnapshot['chosenBy']
       allowed: boolean
       version: Version | undefined
     })
   | (Timed & { kind: 'read'; filter: TupleFilter; snapshot: Revision; tuples: Tuple[] })
-  | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string })
+  | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
 export interface Version {
   document: string
@@ -47,6 +48,7 @@ export interface History {
   quantumMs: number
   clockSlackMs: number
   cache: CacheStats
+  gc: SweepStats
 }
 
 function revive(_key: string, value: unknown): unknown {
@@ -65,8 +67,7 @@ function isHistory(value: unknown): value is History {
   return (
     ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
-    typeof fields.cache === 'object' &&
-    fields.cache !== null
+    ['cache', 'gc'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )
 }
 

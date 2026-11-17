@@ -32,10 +32,10 @@ export class TuplesController {
   @HttpCode(200)
   async read(@Body() body: unknown): Promise<{ tuples: string[]; readAt: string; cursor: string | null }> {
     const { filter, consistency, after, limit } = parseRead(body)
-    const { revision: snapshot } = await this.snapshots.resolve(consistency)
-    const found = await this.store.read(filter, snapshot, { after, limit: limit + 1 })
+    const held = await this.snapshots.hold(consistency)
+    const found = await this.store.read(filter, held.revision, { after, limit: limit + 1 }).finally(held.release)
     const page = found.slice(0, limit).map(formatTuple)
-    const readAt = encodeZookie({ epoch: this.snapshots.epoch, revision: snapshot })
+    const readAt = encodeZookie({ epoch: this.snapshots.epoch, revision: held.revision })
     const last = page.at(-1)
     return { tuples: page, readAt, cursor: found.length > limit && last !== undefined ? encodeCursor(readAt, last, filter) : null }
   }

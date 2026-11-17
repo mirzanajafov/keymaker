@@ -51,7 +51,7 @@ export class CheckModule {
           inject: [SCHEMA, CheckReads, PLANTED, IndexConsumer],
         },
       ],
-      exports: [SCHEMA, Snapshots, Checker],
+      exports: [SCHEMA, Snapshots, IndexConsumer, Checker],
     }
   }
 }

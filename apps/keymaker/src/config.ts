@@ -7,20 +7,26 @@ export interface Config {
   schemaFile: string
   quantumMs: number
   indexFullReadTimeoutMs: number
+  gcWindowMs: number
+  gcSweepMs: number
 }
 
 const shortestServiceToken = 32
+const shortestGcWindowInQuanta = 2
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
   if (serviceToken.length < shortestServiceToken) throw new Error(`SERVICE_TOKEN must be at least ${String(shortestServiceToken)} characters`)
+  const quantumMs = readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000)
   return {
     port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
     serviceToken,
     schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchemaFile : env.SCHEMA_FILE,
-    quantumMs: readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000),
+    quantumMs,
     indexFullReadTimeoutMs: readInteger(env, 'INDEX_FULL_READ_TIMEOUT_MS', 60_000, 1000, 3_600_000),
+    gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
+    gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
   }
 }
 

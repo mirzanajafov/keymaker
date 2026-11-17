@@ -46,6 +46,7 @@ export interface CacheStats {
   joinedReads: number
   indexAnswers: number
   walksPastIndex: number
+  walksBelowIndex: number
 }
 
 type Need = 'any' | 'all'
@@ -164,6 +165,7 @@ export class Checker {
     joinedReads: 0,
     indexAnswers: 0,
     walksPastIndex: 0,
+    walksBelowIndex: 0,
   }
   private readonly answers = new Lru<boolean>(cachedAnswers)
   private readonly sharedReads = new Lru<HeldSubject[]>(cachedSubjects, (held) => Math.max(1, held.length))
@@ -420,7 +422,8 @@ export class Checker {
         const allowed = indexed.containing(ids, walk.subject, walk.snapshot)
         return { allowed, denied: new Map(ids.filter((id) => !allowed.has(id)).map((id) => [id, Infinity])) }
       }
-      this.stats.walksPastIndex += ids.length
+      if (coverage === 'pruned') this.stats.walksBelowIndex += ids.length
+      else this.stats.walksPastIndex += ids.length
     }
     const direct = new Set(await this.read(walk, here.signal, () => this.reads.holding(type, ids, relation, walk.subject, walk.snapshot)))
     if (node) node.direct = [...direct].sort()

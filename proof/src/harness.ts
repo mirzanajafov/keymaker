@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
-import type { Tuple } from '@keymaker/service/store/tuples'
+import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import type { History, RecordedConsistency } from './history.ts'
 import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
@@ -32,11 +32,20 @@ export interface HarnessRun {
 
 const clients = 8
 const quantumMs = 200
-const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
+type PauseRule = { chance: number; upToMs: number } | { everyMs: number; forMs: number }
+
+const pauses: Record<DelayPoint, PauseRule> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
+  'between-snapshot-and-evaluation': { chance: 0.3, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
-  'before-index-apply': { chance: 0.3, upToMs: 200 },
+  'before-index-apply': { chance: 0.1, upToMs: 200 },
+  'before-change-read': { everyMs: 4000, forMs: 1000 },
 }
+const firstStallAfterMs = 1000
+const firstRebuildAfterMs = 2000
+const rebuildEveryMs = 10_000
+const watchEveryMs = 1000
+const watchIdleFactor = 4
 
 const sweeps = [
   { objectType: 'group', objectIds: allGroups, permission: 'member' },
@@ -81,12 +90,19 @@ async function atTheWindowAndTheHead(recorder: Recorder, client: number, questio
   await Promise.all([recorder.check(client, question, { mode: 'minimize_latency' }), recorder.check(client, question, { mode: 'fully_consistent' })])
 }
 
-async function step(recorder: Recorder, random: Random, client: number, recentlySent: Tuple[]): Promise<void> {
+interface Sent {
+  recent: Update[]
+  revoked: Tuple[]
+}
+
+async function step(recorder: Recorder, random: Random, client: number, sent: Sent): Promise<void> {
   const roll = random.next()
   if (roll < 0.25) {
-    const updates = randomUpdates(random)
-    recentlySent.push(...updates.map(({ tuple }) => tuple))
-    recentlySent.splice(0, Math.max(0, recentlySent.length - 4))
+    const updates = randomUpdates(random, sent.recent)
+    sent.recent.push(...updates)
+    sent.recent.splice(0, Math.max(0, sent.recent.length - 4))
+    sent.revoked.push(...updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple))
+    sent.revoked.splice(0, Math.max(0, sent.revoked.length - 16))
     const askAfter = random.chance(0.5)
     const question = questionAbout(random, random.pick(updates).tuple)
     const written = await recorder.write(client, updates)
@@ -101,10 +117,11 @@ async function step(recorder: Recorder, random: Random, client: number, recently
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
     } else {
-      if (random.chance(0.5) && recentlySent.length > 0) {
-        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(recentlySent)))
+      if (random.chance(0.5) && sent.recent.length > 0) {
+        await atTheWindowAndTheHead(recorder, client, questionAbout(random, random.pick(sent.recent).tuple))
       } else {
-        await recorder.check(client, randomQuestion(random), randomConsistency(random, recorder))
+        const question = random.chance(0.3) && sent.revoked.length > 0 ? questionAbout(random, random.pick(sent.revoked)) : randomQuestion(random)
+        await recorder.check(client, question, randomConsistency(random, recorder))
       }
     }
   } else {
@@ -114,35 +131,59 @@ async function step(recorder: Recorder, random: Random, client: number, recently
 
 export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
+  let nextStall = Number.POSITIVE_INFINITY
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
     deadlineMs,
+    sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {
-      const { chance, upToMs } = pauses[point]
-      if (!delays.chance(chance)) return false
-      await sleep(delays.below(upToMs))
+      const rule = pauses[point]
+      if ('everyMs' in rule) {
+        if (Date.now() < nextStall) return false
+        nextStall = Date.now() + rule.everyMs
+        await sleep(rule.forMs)
+        return true
+      }
+      if (!delays.chance(rule.chance)) return false
+      await sleep(delays.below(rule.upToMs))
       return true
     },
   })
   try {
     const deadline = Date.now() + durationMs
-    const recentlySent: Tuple[] = []
+    nextStall = Date.now() + firstStallAfterMs
+    const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
-    const watcher = setInterval(() => {
-      if (stopWhen?.(recorder.history())) stopped = true
-    }, 1000)
+    let stopCheckFailure: Error | undefined
+    let rebuilds = setTimeout(function rebuild() {
+      recorder.rebuildIndex()
+      rebuilds = setTimeout(rebuild, rebuildEveryMs)
+    }, firstRebuildAfterMs)
+    let watcher = setTimeout(function watch() {
+      const started = performance.now()
+      try {
+        if (stopWhen?.(recorder.history())) stopped = true
+      } catch (error) {
+        stopCheckFailure = new Error(`the run's stop check failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+        stopped = true
+        return
+      }
+      watcher = setTimeout(watch, Math.max(watchEveryMs, watchIdleFactor * (performance.now() - started)))
+    }, watchEveryMs)
     try {
       await Promise.all(
         Array.from({ length: clients }, async (_, client) => {
           const random = new Random(seed * 31 + client + 1)
-          while (Date.now() < deadline && !stopped) await step(recorder, random, client, recentlySent)
+          while (Date.now() < deadline && !stopped) await step(recorder, random, client, sent)
         }),
       )
     } finally {
-      clearInterval(watcher)
+      clearTimeout(watcher)
+      clearTimeout(rebuilds)
     }
+    if (stopCheckFailure) throw stopCheckFailure
     return recorder.history()
   } finally {
     await recorder.close()

@@ -1,12 +1,14 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
-import type { Entry, History } from './history.ts'
+import type { Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
 type CheckEntry = Extract<Entry, { kind: 'check' }>
 type ReadEntry = Extract<Entry, { kind: 'read' }>
+
+const settleMs = 1000
 
 export interface Coverage {
   writes: number
@@ -24,12 +26,19 @@ export interface Coverage {
   joinedReads: number
   indexAnswers: number
   walksPastIndex: number
+  walksBelowIndex: number
+  horizonRaises: number
+  rowsCollected: number
+  sweepsHeldByInFlight: number
+  sweepsHeldByIndex: number
+  expiredRefused: number
 }
 
-export interface Violation {
-  at: number
-  message: string
-}
+export type Violation = { kind: 'wrong'; at: number; message: string } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
+
+export type Symptom = 'violation' | 'check-deadline'
+
+export type CatchOutcome = { kind: 'caught'; by: Violation } | { kind: 'failed'; by: Violation } | { kind: 'missed' }
 
 export interface Verdict {
   violations: Violation[]
@@ -94,12 +103,13 @@ class HighestBefore {
   }
 }
 
-export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache }: History): Verdict {
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache, gc }: History): Verdict {
   const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
   const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
   const writeAt = new Map(writes.map((write) => [write.revision, write]))
   const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
+  const sent = new HighestBefore(writes.map(({ sentAt, revision }) => ({ at: sentAt, revision })))
   const violations: Violation[] = []
   const coverage: Coverage = {
     writes: writes.length,
@@ -117,12 +127,23 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     joinedReads: cache.joinedReads,
     indexAnswers: cache.indexAnswers,
     walksPastIndex: cache.walksPastIndex,
+    walksBelowIndex: cache.walksBelowIndex,
+    horizonRaises: gc.horizonRaises,
+    rowsCollected: gc.rowsCollected,
+    sweepsHeldByInFlight: gc.heldByInFlight,
+    sweepsHeldByIndex: gc.heldByIndex,
+    expiredRefused: 0,
   }
-  const flag = (at: number, message: string) => violations.push({ at, message })
+  const flag = (at: number, message: string) => violations.push({ kind: 'wrong', at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
   for (const entry of entries) {
-    if (entry.kind === 'failure') flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
+    if (entry.kind !== 'failure') continue
+    if (entry.code === 'revision_expired' && entry.exactSnapshot !== undefined && sent.before(entry.ackAt) > entry.exactSnapshot) coverage.expiredRefused += 1
+    else {
+      const message = `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`
+      violations.push({ kind: 'failed', at: entry.sentAt, message, operation: entry.operation, code: entry.code })
+    }
   }
 
   for (const check of checks) {
@@ -210,4 +231,18 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     pauses.some((pause) => pause.write !== write.id && write.sentAt > pause.startedAt && write.sentAt < pause.endedAt && write.ackAt >= pause.endedAt),
   ).length
   return { violations: violations.toSorted((a, b) => a.at - b.at), coverage }
+}
+
+export function settledPart(history: History): History {
+  const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
+  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
+}
+
+export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {
+  const isSymptom = (violation: Violation) =>
+    violation.kind === 'wrong' || (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded')
+  const first = violations.find(isSymptom)
+  const failed = violations.find((violation) => !isSymptom(violation) && (first === undefined || violation.at <= first.at))
+  if (failed) return { kind: 'failed', by: failed }
+  return first ? { kind: 'caught', by: first } : { kind: 'missed' }
 }

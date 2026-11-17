@@ -4,7 +4,7 @@ import { loadConfig } from '../src/config.ts'
 const env = { DATABASE_URL: 'postgresql://localhost/keymaker', SERVICE_TOKEN: 'a-service-token-of-at-least-32-chars' }
 
 describe('the configuration', () => {
-  it('listens on 3160 with the documents schema and a one-second quantum unless told otherwise', () => {
+  it('listens on 3160 with the documents schema, a one-second quantum and an hour of history unless told otherwise', () => {
     const config = loadConfig(env)
 
     expect(config).toMatchObject({
@@ -13,12 +13,16 @@ describe('the configuration', () => {
       serviceToken: env.SERVICE_TOKEN,
       quantumMs: 1000,
       indexFullReadTimeoutMs: 60_000,
+      gcWindowMs: 3_600_000,
+      gcSweepMs: 60_000,
     })
     expect(config.schemaFile.replaceAll('\\', '/')).toMatch(/\/schemas\/documents\.zed$/)
-    expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed' })).toMatchObject({
+    expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed', GC_WINDOW_MS: '500', GC_SWEEP_MS: '50' })).toMatchObject({
       port: 8080,
       quantumMs: 250,
       schemaFile: '/etc/keymaker.zed',
+      gcWindowMs: 500,
+      gcSweepMs: 50,
     })
   })
 
@@ -28,6 +32,14 @@ describe('the configuration', () => {
 
   it.each(['0', '3600001'])('rejects the quantum "%s"', (raw) => {
     expect(() => loadConfig({ ...env, QUANTUM_MS: raw })).toThrow(`QUANTUM_MS must be an integer between 1 and 3600000, got "${raw}"`)
+  })
+
+  it.each(['1999', '604800001'])('rejects a GC window of %s ms, shorter than two quanta or longer than a week', (raw) => {
+    expect(() => loadConfig({ ...env, GC_WINDOW_MS: raw })).toThrow(`GC_WINDOW_MS must be an integer between 2000 and 604800000, got "${raw}"`)
+  })
+
+  it.each(['49', '3600001'])('rejects a sweep every %s ms', (raw) => {
+    expect(() => loadConfig({ ...env, GC_SWEEP_MS: raw })).toThrow(`GC_SWEEP_MS must be an integer between 50 and 3600000, got "${raw}"`)
   })
 
   it.each(['DATABASE_URL', 'SERVICE_TOKEN'])('requires %s', (name) => {

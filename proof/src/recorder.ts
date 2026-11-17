@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { KeymakerError } from '@keymaker/service/errors'
@@ -25,6 +26,7 @@ export interface SystemOptions {
   delay: Delay
   deadlineMs?: number
   world?: Update[]
+  sweepEveryMs?: number
 }
 
 interface Clock {
@@ -37,6 +39,7 @@ interface System {
   store: TupleStore
   snapshots: Snapshots
   consumer: IndexConsumer
+  sweeper: Sweeper
   checker: Checker
 }
 
@@ -85,7 +88,7 @@ export class Recorder {
   private static async startOn(
     database: Database,
     schema: Schema,
-    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [] }: SystemOptions,
+    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs }: SystemOptions,
   ): Promise<Recorder> {
     const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
@@ -102,8 +105,12 @@ export class Recorder {
     const worldAt = world.length === 0 ? undefined : await pauseLog.currentWrite.run(worldWrite, () => store.write(world))
     const ackAt = clock.now()
     const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs })
+    const sweeper =
+      sweepEveryMs === undefined
+        ? new Sweeper(store, snapshots, consumer.index, planted, 0)
+        : Sweeper.start(store, snapshots, consumer.index, planted, { windowMs: 0, everyMs: sweepEveryMs })
     const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
-    const recorder = new Recorder({ database, store, snapshots, consumer, checker }, clock, pauseLog, quantumMs)
+    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker }, clock, pauseLog, quantumMs)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -131,12 +138,12 @@ export class Recorder {
   ): Promise<{ allowed: boolean; snapshot: Revision } | undefined> {
     const sentAt = this.clock.now()
     try {
-      const { revision: snapshot, chosenBy } = await this.system.snapshots.resolve(this.forService(consistency))
-      const { allowed } = await this.system.checker.check(question, snapshot)
+      const { revision: snapshot, chosenBy, release } = await this.system.snapshots.hold(this.forService(consistency))
+      const { allowed } = await this.system.checker.check(question, snapshot).finally(release)
       this.entries.push({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
       return { allowed, snapshot }
     } catch (error) {
-      this.failed(client, 'check', sentAt, error)
+      this.failed(client, 'check', sentAt, error, consistency)
       return undefined
     }
   }
@@ -144,11 +151,11 @@ export class Recorder {
   async read(client: number, filter: TupleFilter, consistency: RecordedConsistency): Promise<void> {
     const sentAt = this.clock.now()
     try {
-      const { revision: snapshot } = await this.system.snapshots.resolve(this.forService(consistency))
-      const tuples = await this.system.store.read(filter, snapshot, { limit: 1000 })
+      const { revision: snapshot, release } = await this.system.snapshots.hold(this.forService(consistency))
+      const tuples = await this.system.store.read(filter, snapshot, { limit: 1000 }).finally(release)
       this.entries.push({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
     } catch (error) {
-      this.failed(client, 'read', sentAt, error)
+      this.failed(client, 'read', sentAt, error, consistency)
     }
   }
 
@@ -174,6 +181,7 @@ export class Recorder {
       quantumMs: this.quantumMs,
       clockSlackMs: this.clock.slackMs,
       cache: { ...this.system.checker.stats },
+      gc: { ...this.system.sweeper.stats },
     }
   }
 
@@ -181,7 +189,16 @@ export class Recorder {
     return this.system.consumer.index.applied
   }
 
+  async sweep(): Promise<SweepOutcome> {
+    return this.system.sweeper.sweep()
+  }
+
+  rebuildIndex(): void {
+    this.system.consumer.rebuild()
+  }
+
   async close(): Promise<void> {
+    await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()
   }
@@ -198,9 +215,10 @@ export class Recorder {
     return { mode: consistency.mode, zookie: { epoch: this.system.snapshots.epoch, revision: consistency.zookie } }
   }
 
-  private failed(client: number, operation: Operation, sentAt: number, error: unknown): void {
+  private failed(client: number, operation: Operation, sentAt: number, error: unknown, consistency?: RecordedConsistency): void {
     const code = error instanceof KeymakerError ? error.code : 'unexpected'
     const message = error instanceof Error ? error.message : String(error)
-    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message })
+    const exactSnapshot = consistency?.mode === 'at_exact_snapshot' ? consistency.zookie : undefined
+    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })
   }
 }

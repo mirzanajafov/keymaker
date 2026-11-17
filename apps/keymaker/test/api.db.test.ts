@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Logger } from '@nestjs/common'
 import { beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { Snapshots } from '../src/check/snapshots.ts'
 import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
 import { documentsSchemaFile } from '../src/schema/documents.ts'
 import { anApp, call, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
+import { until } from './support/until.ts'
 
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
@@ -187,6 +189,36 @@ describe('the HTTP API', () => {
 
     expect(first.body).toMatchObject({ tuples: ['document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'], readAt: written.writtenAt })
     expect(second.body).toEqual({ tuples: ['document:roadmap#viewer@user:cat'], readAt: written.writtenAt, cursor: null })
+  })
+
+  it('lets go of the snapshot of a check or a read that fails, so a failure never holds garbage collection back', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url)
+    const chain = Array.from({ length: 70 }, (_, level) => `folder:c${String(level)}#parent@folder:c${String(level + 1)}`)
+    await call(app, '/v1/write', writeOf(...chain, 'folder:c70#viewer@user:bob'))
+
+    const check = await call(app, '/v1/check', { resource: 'folder:c0', permission: 'view', subject: 'user:bob', consistency: { mode: 'fully_consistent' } })
+    await queryRows(url, 'ALTER TABLE tuples RENAME TO tuples_gone')
+    const read = await call(app, '/v1/read', { filter: { objectType: 'folder' }, consistency: { mode: 'fully_consistent' } })
+
+    expect([check.status, check.body.code, read.status]).toEqual([422, 'depth_exceeded', 500])
+    expect(app.get(Snapshots).oldestHeld()).toBeUndefined()
+  })
+
+  it('answers 410 for a page whose snapshot garbage collection has passed', async () => {
+    const url = await aMigratedDatabase()
+    const app = await anApp(url, { quantumMs: 50, gcWindowMs: 100, gcSweepMs: 50 })
+    const { body: written } = await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'))
+    const filter = { objectType: 'document', objectId: 'roadmap' }
+    const first = await call(app, '/v1/read', { filter, consistency: fresh(written.writtenAt), limit: 1 })
+
+    await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:cat'))
+    await until(async () => (await queryRows<{ rev: string }>(url, 'SELECT rev FROM gc_horizon'))[0]?.rev === '2', 'the horizon to pass the first page')
+
+    expect(await call(app, '/v1/read', { filter, cursor: first.body.cursor, limit: 1 })).toEqual({
+      status: 410,
+      body: { code: 'revision_expired', message: 'revision 1 is below the GC horizon 2' },
+    })
   })
 
   it.each([

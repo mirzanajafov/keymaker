@@ -9,32 +9,28 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { runHarness } from '../src/harness.ts'
-import { type History, serialize } from '../src/history.ts'
-import { verify } from '../src/verify.ts'
+import { serialize } from '../src/history.ts'
+import { judgeCatch, type Symptom, settledPart, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
+const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; symptom?: Symptom }[] = [
   { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'quantize-ignores-zookie', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-across-revisions', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500 },
-  { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'index-delete-shortcut', capSeconds: 20, deadlineMs: checkDeadlineMs },
+  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500, symptom: 'check-deadline' },
+  { bug: 'cut-shared', capSeconds: 40, deadlineMs: checkDeadlineMs },
+  { bug: 'stale-index', capSeconds: 50, deadlineMs: checkDeadlineMs },
+  { bug: 'index-delete-shortcut', capSeconds: 30, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-early', capSeconds: 130, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-past-index', capSeconds: 120, deadlineMs: checkDeadlineMs },
 ]
-const settleMs = 1000
 
 function aSeed(): number {
   return Number(process.env.HARNESS_SEED ?? String(Date.now() % 2_147_483_647))
-}
-
-function settledPart(history: History): History {
-  const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
-  return { ...history, entries: history.entries.filter((entry) => (entry.kind !== 'check' && entry.kind !== 'read') || entry.ackAt < latest - settleMs) }
 }
 
 describe('the random harness', () => {
@@ -56,7 +52,25 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
-  it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs }) => {
+  it('stops a run whose stop check throws, and fails it with the reason', async () => {
+    const url = await aMigratedDatabase()
+    const started = performance.now()
+
+    await expect(
+      runHarness({
+        url,
+        schema,
+        seed: aSeed(),
+        durationMs: 60_000,
+        stopWhen: () => {
+          throw new Error('the verifier broke')
+        },
+      }),
+    ).rejects.toThrow("the run's stop check failed: the verifier broke")
+    expect(performance.now() - started).toBeLessThan(15_000)
+  })
+
+  it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs, symptom = 'violation' }) => {
     const seed = aSeed()
     const history = await runHarness({
       url: await aMigratedDatabase(),
@@ -65,12 +79,15 @@ describe('the random harness', () => {
       durationMs: capSeconds * 1000,
       bugs: [bug],
       deadlineMs,
-      stopWhen: (sofar) => verify(schema, settledPart(sofar)).violations.length > 0,
+      stopWhen: (sofar) => judgeCatch(verify(schema, settledPart(sofar)).violations, symptom).kind !== 'missed',
     })
 
-    const [first] = verify(schema, history).violations
+    const outcome = judgeCatch(verify(schema, history).violations, symptom)
 
-    expect(first, bug).toBeDefined()
-    if (first) console.info(`${bug}: first caught after ${String(Math.round(first.at - history.startedAt))} ms: ${first.message}`)
+    if (outcome.kind !== 'missed') {
+      const what = outcome.kind === 'caught' ? 'first caught' : 'a harness failure'
+      console.info(`${bug}: ${what} after ${String(Math.round(outcome.by.at - history.startedAt))} ms: ${outcome.by.message}`)
+    }
+    expect(outcome, bug).toMatchObject({ kind: 'caught' })
   })
 })

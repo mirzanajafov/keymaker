@@ -93,7 +93,12 @@ export function initialTuples(random: Random): Tuple[] {
   return [...unique.values()]
 }
 
-export function randomUpdates(random: Random): Update[] {
+export function randomUpdates(random: Random, recentlySent: readonly Update[]): Update[] {
+  const touched = recentlySent.filter(({ op }) => op !== 'delete')
+  if (random.chance(0.4) && touched.length > 0) {
+    const { tuple } = random.pick(touched)
+    if (!seeded.has(JSON.stringify(tuple))) return [{ op: 'delete', tuple }]
+  }
   if (random.chance(0.15)) {
     const document = random.pick(documents)
     const [from, to] = [random.pick(folders), random.pick(folders)]
