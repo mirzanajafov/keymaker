@@ -36,6 +36,7 @@ export class Sweeper {
     private readonly index: GroupIndex,
     planted: Planted,
     private readonly windowMs: number,
+    private readonly batchSize = rowsPerBatch,
   ) {
     this.ignoresInFlight = planted.bugs.has('gc-early')
     this.ignoresIndex = planted.bugs.has('gc-past-index')
@@ -66,8 +67,7 @@ export class Sweeper {
     this.snapshots.raiseHorizon(horizon)
     await this.store.raiseHorizon(horizon)
     this.index.prune(horizon)
-    await this.collect(horizon)
-    this.collectedThrough = horizon
+    if (await this.collect(horizon)) this.collectedThrough = horizon
     return horizon
   }
 
@@ -81,14 +81,22 @@ export class Sweeper {
     await this.running
   }
 
-  private async collect(horizon: Revision): Promise<void> {
-    let collected = rowsPerBatch
-    while (collected === rowsPerBatch) {
-      collected = await this.store.collectTuples(horizon, rowsPerBatch)
+  private async collect(horizon: Revision): Promise<boolean> {
+    const tuplesCollected = await this.inBatches(async (limit) => {
+      const collected = await this.store.collectTuples(horizon, limit)
       this.stats.rowsCollected += collected
-    }
-    let forgotten = rowsPerBatch
-    while (forgotten === rowsPerBatch) forgotten = await this.store.collectRevisions(horizon, rowsPerBatch)
+      return collected
+    })
+    return tuplesCollected && (await this.inBatches((limit) => this.store.collectRevisions(horizon, limit)))
+  }
+
+  private async inBatches(batch: (limit: number) => Promise<number>): Promise<boolean> {
+    let deleted: number
+    do {
+      if (this.stopped) return false
+      deleted = await batch(this.batchSize)
+    } while (deleted === this.batchSize)
+    return true
   }
 
   private schedule(everyMs: number): void {

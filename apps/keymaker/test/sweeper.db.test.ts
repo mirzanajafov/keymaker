@@ -98,4 +98,18 @@ describe('the garbage collection sweep', () => {
     expect(await rows()).toEqual([])
     expect(sweeper.stats).toMatchObject({ horizonRaises: 1, rowsCollected: 2 })
   })
+
+  it('collects a backlog bigger than one batch, batch by batch', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const users = ['ann', 'bob', 'cat', 'dan', 'eve']
+    await store.write(users.map((user) => create(`document:roadmap#viewer@user:${user}`)))
+    for (const user of users) await store.write([remove(`document:roadmap#viewer@user:${user}`)])
+    const snapshots = await Snapshots.load(store, anHour, nothingPlanted)
+    const sweeper = new Sweeper(store, snapshots, anIndexThrough(6n), nothingPlanted, 0, 2)
+
+    expect(await sweeper.sweep()).toBe(6n)
+    expect(sweeper.stats.rowsCollected).toBe(5)
+    expect(await queryRows(url, 'SELECT rev FROM revisions')).toEqual([{ rev: '6' }])
+  })
 })
