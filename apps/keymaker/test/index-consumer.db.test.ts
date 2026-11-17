@@ -1,13 +1,15 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { IndexConsumer } from '../src/groups/index-consumer.ts'
 import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
+import type { RelationRef } from '../src/schema/schema.ts'
 import { Database } from '../src/store/database.ts'
 import type { Listener } from '../src/store/listener.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
-import type { Change, Revision, Update } from '../src/store/tuples.ts'
+import type { Change, Revision, Tuple, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
@@ -42,6 +44,29 @@ class StoreThatWritesDuringARead extends TupleStore {
       await until(() => Promise.resolve(this.notifications > before), 'the notification of the write')
     }
     return read
+  }
+}
+
+class StoreThatCountsFullReads extends TupleStore {
+  fullReads = 0
+  failing = false
+  private held: Promise<undefined> | undefined
+
+  holdTheNextFullRead(): () => void {
+    const gate = Promise.withResolvers<undefined>()
+    this.held = gate.promise
+    return () => {
+      gate.resolve(undefined)
+    }
+  }
+
+  override async readGroupLike(relations: readonly RelationRef[], timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
+    this.fullReads += 1
+    const held = this.held
+    this.held = undefined
+    if (held) await held
+    if (this.failing) throw new Error('the database is gone')
+    return super.readGroupLike(relations, timeoutMs)
   }
 }
 
@@ -147,7 +172,7 @@ describe('the index consumer', () => {
     }
     const store = aStore(url, planted)
     await store.write([create('group:eng#member@user:una'), create('group:eng#member@user:bob')])
-    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
+    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 100 })
     onTestFinished(() => consumer.stop())
 
     armed = true
@@ -206,5 +231,30 @@ describe('the index consumer', () => {
         expect([...groupMembers(index).containing(groups, asked, snapshot)], `${asked.type}:${asked.id} at ${String(snapshot)}`).toEqual(walked)
       }
     }
+  })
+
+  it('retries a failing full read at the pace of the poll, not in a loop', async () => {
+    const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    const consumer = await aConsumer(store, 50)
+    store.failing = true
+
+    consumer.rebuild()
+    await sleep(300)
+
+    expect(store.fullReads - 1).toBeGreaterThanOrEqual(2)
+    expect(store.fullReads - 1).toBeLessThanOrEqual(8)
+  })
+
+  it('keeps a rebuild asked for while a full read is in flight', async () => {
+    const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    const consumer = await aConsumer(store, 60_000)
+    const release = store.holdTheNextFullRead()
+
+    consumer.rebuild()
+    await until(() => Promise.resolve(store.fullReads === 2), 'the rebuild to start its full read')
+    consumer.rebuild()
+    release()
+
+    await until(() => Promise.resolve(store.fullReads === 3), 'the rebuild asked for during the read to run')
   })
 })

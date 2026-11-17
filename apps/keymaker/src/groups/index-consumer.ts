@@ -77,29 +77,33 @@ export class IndexConsumer {
   private async follow(): Promise<void> {
     while (!this.stopped) {
       this.notified = false
+      const rebuilding = this.rebuildWanted
+      this.rebuildWanted = false
       try {
-        if (this.rebuildWanted) await this.rebuildFromAFullRead()
+        if (rebuilding) await this.rebuildFromAFullRead()
         await this.catchUp()
         if (this.failing) this.logger.log('the group index reads the change log again')
         this.failing = false
+        await this.nap('notification')
       } catch (error) {
-        if (error instanceof KeymakerError && error.code === 'revision_expired') {
-          this.logger.warn(`the group index rebuilds from a full read: ${error.message}`)
-          this.rebuildWanted = true
-          continue
-        }
-        if (!this.failing)
-          this.logger.error(`the group index could not read the change log, and keeps trying: ${error instanceof Error ? error.message : String(error)}`)
+        const expired = error instanceof KeymakerError && error.code === 'revision_expired'
+        if (rebuilding || expired) this.rebuildWanted = true
+        if (!this.failing) this.logFailure(expired, error)
         this.failing = true
+        await this.nap('stop')
       }
-      await this.nap()
     }
+  }
+
+  private logFailure(expired: boolean, error: unknown): void {
+    const reason = error instanceof Error ? error.message : String(error)
+    if (expired) this.logger.warn(`the group index rebuilds from a full read: ${reason}`)
+    else this.logger.error(`the group index could not read the change log, and keeps trying: ${reason}`)
   }
 
   private async rebuildFromAFullRead(): Promise<void> {
     const { tuples, at } = await fullRead(this.store, this.groupLike, this.fullReadTimeoutMs)
     this.index.rebuild(tuples, at)
-    this.rebuildWanted = false
   }
 
   private async catchUp(): Promise<void> {
@@ -111,13 +115,15 @@ export class IndexConsumer {
     }
   }
 
-  private async nap(): Promise<void> {
-    if (this.stopped || this.notified || this.rebuildWanted) return
+  private async nap(wakeOn: 'notification' | 'stop'): Promise<void> {
+    if (this.stopped || (wakeOn === 'notification' && (this.notified || this.rebuildWanted))) return
     const woken = Promise.withResolvers<undefined>()
     const wake = () => {
       woken.resolve(undefined)
     }
-    this.wake = wake
+    this.wake = () => {
+      if (wakeOn === 'notification' || this.stopped) wake()
+    }
     const timer = setTimeout(wake, this.pollMs)
     await woken.promise
     clearTimeout(timer)
