@@ -15,10 +15,12 @@ export interface ConsumerOptions {
   pollMs?: number
 }
 
+class FullReadFailed extends Error {}
+
 async function fullRead(store: TupleStore, groupLike: readonly RelationRef[], timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {
   return store.readGroupLike(groupLike, timeoutMs).catch((error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at ${String(timeoutMs)} ms: ${reason}`, { cause: error })
+    throw new FullReadFailed(`the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at ${String(timeoutMs)} ms: ${reason}`, { cause: error })
   })
 }
 
@@ -98,6 +100,7 @@ export class IndexConsumer {
   private logFailure(expired: boolean, error: unknown): void {
     const reason = error instanceof Error ? error.message : String(error)
     if (expired) this.logger.warn(`the group index rebuilds from a full read: ${reason}`)
+    else if (error instanceof FullReadFailed) this.logger.error(`the group index keeps trying: ${reason}`)
     else this.logger.error(`the group index could not read the change log, and keeps trying: ${reason}`)
   }
 

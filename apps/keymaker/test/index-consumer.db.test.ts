@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { Logger } from '@nestjs/common'
 import pg from 'pg'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { IndexConsumer } from '../src/groups/index-consumer.ts'
 import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
@@ -256,6 +257,23 @@ describe('the index consumer', () => {
 
     expect(store.fullReads - 1).toBeGreaterThanOrEqual(2)
     expect(store.fullReads - 1).toBeLessThanOrEqual(8)
+  })
+
+  it('logs a failing full read once, naming it and its timeout setting', async () => {
+    const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => {
+      errors.mockRestore()
+    })
+    const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
+    const consumer = await aConsumer(store, 50)
+    store.failing = true
+
+    consumer.rebuild()
+    await until(() => Promise.resolve(store.fullReads >= 4), 'the full read to fail three times')
+
+    expect(errors.mock.calls).toEqual([
+      ["the group index keeps trying: the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at 10000 ms: the database is gone"],
+    ])
   })
 
   it('keeps a rebuild asked for while a full read is in flight', async () => {
