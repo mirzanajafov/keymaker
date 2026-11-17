@@ -3,9 +3,8 @@ import { checkDeadlineMs } from '../src/check/checker.ts'
 import { Expander, type ExpandNode, maxExpandNodes } from '../src/lookup/expander.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
-import { CheckReads } from '../src/store/check-reads.ts'
 import { Database } from '../src/store/database.ts'
-import { documentsSchema } from './support/checks.ts'
+import { CountingReads, documentsSchema } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)
@@ -16,7 +15,8 @@ async function aWorld(tuples: readonly string[]) {
   const head = await store.write(tuples.map(create))
   const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
-  return { store, head, expander: new Expander(schema, new CheckReads(database), nothingPlanted) }
+  const reads = new CountingReads(database)
+  return { store, head, reads, expander: new Expander(schema, reads, nothingPlanted) }
 }
 
 function relation(object: string, name: string, subjects: string[] = [], usersets: ExpandNode[] = []): ExpandNode {
@@ -75,8 +75,8 @@ describe('expanding a permission', () => {
     })
   })
 
-  it('cuts a node already on its path, and expands a node in full on every other path that reaches it', async () => {
-    const { expander, head } = await aWorld([
+  it('cuts a node already on its path, expands a node in full on every other path that reaches it, and reads each relation once', async () => {
+    const { expander, reads, head } = await aWorld([
       'document:plan#editor@group:a#member',
       'document:plan#banned@group:b#member',
       'group:a#member@user:alice',
@@ -100,6 +100,7 @@ describe('expanding a permission', () => {
     expect((await expander.expand('document', 'plan', 'edit', head)).tree).toEqual(
       documentEdit('document:plan', { editors: [a], banned: relation('document:plan', 'banned', [], [b]) }),
     )
+    expect(reads.queries).toBe(6)
   })
 
   it(`stops expanding after ${String(maxExpandNodes)} nodes, and says so`, async () => {

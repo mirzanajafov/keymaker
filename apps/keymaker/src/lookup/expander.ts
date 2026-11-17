@@ -2,8 +2,8 @@ import { checkDeadlineMs, maxDepth } from '../check/checker.ts'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { Member, Rewrite, Schema } from '../schema/schema.ts'
-import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
-import type { Revision } from '../store/tuples.ts'
+import type { CheckReads } from '../store/check-reads.ts'
+import type { Revision, SubjectRef } from '../store/tuples.ts'
 
 export type ExpandNode =
   | { kind: 'union' | 'intersection'; children: ExpandNode[] }
@@ -26,11 +26,15 @@ interface Run {
   nodes: number
   truncated: boolean
   shared: Map<string, ExpandNode>
+  read: Map<string, Promise<SubjectRef[]>>
 }
 
-function bySubject(a: HeldSubject, b: HeldSubject): number {
-  const atom = ({ subject }: HeldSubject) => `${subject.type}:${subject.id}#${subject.relation}`
-  const [left, right] = [atom(a), atom(b)]
+function atomOf({ type, id, relation }: SubjectRef): string {
+  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
+}
+
+function bySubject(a: SubjectRef, b: SubjectRef): number {
+  const [left, right] = [atomOf(a), atomOf(b)]
   return left < right ? -1 : left > right ? 1 : 0
 }
 
@@ -50,7 +54,7 @@ export class Expander {
     if (!this.schema.types.get(objectType)?.members.has(permission)) {
       throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
     }
-    const run: Run = { snapshot, deadline: AbortSignal.timeout(this.deadlineMs), nodes: 0, truncated: false, shared: new Map() }
+    const run: Run = { snapshot, deadline: AbortSignal.timeout(this.deadlineMs), nodes: 0, truncated: false, shared: new Map(), read: new Map() }
     const tree = await this.member(run, objectType, objectId, permission, new Set())
     return { tree, truncated: run.truncated }
   }
@@ -79,14 +83,11 @@ export class Expander {
   }
 
   private async relation(run: Run, type: string, id: string, relation: string, inside: ReadonlySet<string>): Promise<ExpandNode> {
-    const [plain, usersets] = await Promise.all([
-      this.reads.subjects(type, [id], relation, run.snapshot, 'objects'),
-      this.reads.subjects(type, [id], relation, run.snapshot, 'usersets'),
-    ])
-    const expanded: ExpandNode[] = []
-    for (const { subject } of usersets.toSorted(bySubject)) expanded.push(await this.member(run, subject.type, subject.id, subject.relation, inside))
-    const subjects = plain.map(({ subject }) => `${subject.type}:${subject.id}`).sort()
-    return { kind: 'relation', object: `${type}:${id}`, relation, subjects, usersets: expanded }
+    const subjects = await this.subjectsOf(run, type, id, relation)
+    const usersets: ExpandNode[] = []
+    for (const subject of subjects.filter(({ relation: via }) => via !== ''))
+      usersets.push(await this.member(run, subject.type, subject.id, subject.relation, inside))
+    return { kind: 'relation', object: `${type}:${id}`, relation, subjects: subjects.filter(({ relation: via }) => via === '').map(atomOf), usersets }
   }
 
   private async rewrite(run: Run, type: string, id: string, rewrite: Rewrite, inside: ReadonlySet<string>): Promise<ExpandNode> {
@@ -94,9 +95,9 @@ export class Expander {
       case 'computed':
         return this.member(run, type, id, rewrite.name, inside)
       case 'arrow': {
-        const pointed = await this.reads.subjects(type, [id], rewrite.tupleset, run.snapshot, 'objects')
+        const pointed = (await this.subjectsOf(run, type, id, rewrite.tupleset)).filter(({ relation }) => relation === '')
         const through: ExpandNode[] = []
-        for (const { subject } of pointed.toSorted(bySubject)) through.push(await this.member(run, subject.type, subject.id, rewrite.target, inside))
+        for (const subject of pointed) through.push(await this.member(run, subject.type, subject.id, rewrite.target, inside))
         return { kind: 'arrow', tupleset: rewrite.tupleset, target: rewrite.target, through }
       }
       case 'union':
@@ -112,6 +113,15 @@ export class Expander {
           subtracted: await this.rewrite(run, type, id, rewrite.subtracted, inside),
         }
     }
+  }
+
+  private async subjectsOf(run: Run, type: string, id: string, relation: string): Promise<SubjectRef[]> {
+    const key = `${type}:${id}#${relation}`
+    const cached = run.read.get(key)
+    if (cached) return cached
+    const read = this.reads.subjectsOf(type, id, relation, run.snapshot).then((subjects) => subjects.toSorted(bySubject))
+    run.read.set(key, read)
+    return read
   }
 
   private memberOf(type: string, name: string): Member {
