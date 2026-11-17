@@ -17,11 +17,11 @@ describe('the configuration', () => {
       gcSweepMs: 60_000,
     })
     expect(config.schemaFile.replaceAll('\\', '/')).toMatch(/\/schemas\/documents\.zed$/)
-    expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed', GC_WINDOW_MS: '0', GC_SWEEP_MS: '50' })).toMatchObject({
+    expect(loadConfig({ ...env, PORT: '8080', QUANTUM_MS: '250', SCHEMA_FILE: '/etc/keymaker.zed', GC_WINDOW_MS: '250', GC_SWEEP_MS: '50' })).toMatchObject({
       port: 8080,
       quantumMs: 250,
       schemaFile: '/etc/keymaker.zed',
-      gcWindowMs: 0,
+      gcWindowMs: 250,
       gcSweepMs: 50,
     })
   })
@@ -34,8 +34,8 @@ describe('the configuration', () => {
     expect(() => loadConfig({ ...env, QUANTUM_MS: raw })).toThrow(`QUANTUM_MS must be an integer between 1 and 3600000, got "${raw}"`)
   })
 
-  it.each(['-1', '604800001'])('rejects a GC window of %s ms', (raw) => {
-    expect(() => loadConfig({ ...env, GC_WINDOW_MS: raw })).toThrow(`GC_WINDOW_MS must be an integer between 0 and 604800000, got "${raw}"`)
+  it.each(['999', '604800001'])('rejects a GC window of %s ms, shorter than the quantum or longer than a week', (raw) => {
+    expect(() => loadConfig({ ...env, GC_WINDOW_MS: raw })).toThrow(`GC_WINDOW_MS must be an integer between 1000 and 604800000, got "${raw}"`)
   })
 
   it.each(['49', '3600001'])('rejects a sweep every %s ms', (raw) => {
