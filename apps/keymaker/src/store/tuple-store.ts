@@ -16,6 +16,7 @@ const tupleColumns = [
   ['subjectRelation', 'subject_relation'],
 ] as const satisfies readonly (readonly [keyof Tuple, string])[]
 const columns = tupleColumns.map(([, column]) => column).join(', ')
+const byColumns = tupleColumns.map(([, column]) => `${column} COLLATE "C"`).join(', ')
 const givenTuples = `unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS given (${columns})`
 
 interface TupleRow {
@@ -46,6 +47,35 @@ function toTuple(row: TupleRow): Tuple {
     subjectId: row.subject_id,
     subjectRelation: row.subject_relation,
   }
+}
+
+export interface ChangesRead {
+  changes: Change[]
+  through: Revision
+}
+
+async function changesIn(queryable: Queryable, after: Revision, through: Revision, maxChanges: number | undefined): Promise<Change[]> {
+  const rows = await queryable.query<TupleRow & { op: Change['op']; revision: string }>(
+    `SELECT * FROM (
+       SELECT 'delete' AS op, deleted_rev AS revision, ${columns} FROM tuples
+       WHERE deleted_rev > $1 AND deleted_rev <= $2 AND deleted_rev <> 9223372036854775807
+       UNION ALL
+       SELECT 'create', created_rev, ${columns} FROM tuples WHERE created_rev > $1 AND created_rev <= $2
+     ) AS changes
+     ORDER BY revision, op DESC, ${byColumns}
+     LIMIT $3`,
+    [after, through, maxChanges === undefined ? null : maxChanges + 1],
+  )
+  return rows.map((row) => ({ revision: BigInt(row.revision), op: row.op, tuple: toTuple(row) }))
+}
+
+async function wholeRevisions(queryable: Queryable, after: Revision, through: Revision, maxChanges: number | undefined): Promise<ChangesRead> {
+  const changes = await changesIn(queryable, after, through, maxChanges)
+  const firstLeftOut = maxChanges === undefined ? undefined : changes.at(maxChanges)
+  if (!firstLeftOut) return { changes, through }
+  const whole = changes.filter(({ revision }) => revision < firstLeftOut.revision)
+  if (whole.length > 0) return { changes: whole, through: firstLeftOut.revision - 1n }
+  return { changes: await changesIn(queryable, after, firstLeftOut.revision, undefined), through: firstLeftOut.revision }
 }
 
 function values(tuple: Tuple): string[] {
@@ -125,6 +155,7 @@ async function addTuples(transaction: Queryable, revision: Revision, updates: re
 export class TupleStore {
   private readonly sequenceRevision: boolean
   private readonly skipsHorizonInRead: boolean
+  private readonly readsHeadLate: boolean
 
   constructor(
     private readonly database: Database,
@@ -132,6 +163,7 @@ export class TupleStore {
   ) {
     this.sequenceRevision = planted.bugs.has('sequence-revision')
     this.skipsHorizonInRead = planted.bugs.has('gc-past-index')
+    this.readsHeadLate = planted.bugs.has('watch-head-read-late')
   }
 
   async head(): Promise<Revision> {
@@ -172,29 +204,41 @@ export class TupleStore {
     return rows.map(toTuple)
   }
 
-  async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
-    if (this.planted.pause) await this.planted.pause('before-change-read', String(after))
+  async readChanges(after: Revision, maxRevisions: number): Promise<ChangesRead> {
+    return this.changesAfter(after, maxRevisions, undefined, false)
+  }
+
+  async readChangesUpTo(after: Revision, maxRevisions: number, maxChanges: number): Promise<ChangesRead> {
+    return this.changesAfter(after, maxRevisions, maxChanges, true)
+  }
+
+  private async changesAfter(after: Revision, maxRevisions: number, maxChanges: number | undefined, held: boolean): Promise<ChangesRead> {
+    if (this.readsHeadLate) return this.readChangesThenHead(after, maxRevisions, maxChanges, held)
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
-      if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
-      if (!this.skipsHorizonInRead) {
-        const horizon = await this.readHorizon(transaction)
-        if (after < horizon)
-          throw new KeymakerError('revision_expired', `changes after revision ${String(after)} may be gone, since the GC horizon is ${String(horizon)}`)
-      }
+      await this.refuseOutsideTheLog(transaction, after, head)
+      if (held && this.planted.pause) await this.planted.pause('during-change-read', String(after))
       if (after === head) return { changes: [], through: head }
       const furthest = after + BigInt(maxRevisions)
-      const through = head < furthest ? head : furthest
-      const rows = await transaction.query<TupleRow & { op: Change['op']; revision: string }>(
-        `SELECT 'delete' AS op, deleted_rev AS revision, ${columns} FROM tuples
-         WHERE deleted_rev > $1 AND deleted_rev <= $2 AND deleted_rev <> 9223372036854775807
-         UNION ALL
-         SELECT 'create', created_rev, ${columns} FROM tuples WHERE created_rev > $1 AND created_rev <= $2
-         ORDER BY revision, op DESC, ${columns}`,
-        [after, through],
-      )
-      return { changes: rows.map((row) => ({ revision: BigInt(row.revision), op: row.op, tuple: toTuple(row) })), through }
+      return wholeRevisions(transaction, after, head < furthest ? head : furthest, maxChanges)
     })
+  }
+
+  private async readChangesThenHead(after: Revision, maxRevisions: number, maxChanges: number | undefined, held: boolean): Promise<ChangesRead> {
+    const furthest = after + BigInt(maxRevisions)
+    const read = await wholeRevisions(this.database, after, furthest, maxChanges)
+    if (held && this.planted.pause) await this.planted.pause('during-change-read', String(after))
+    const head = await this.readHead(this.database)
+    await this.refuseOutsideTheLog(this.database, after, head)
+    return read.through < furthest ? read : { changes: read.changes, through: head < furthest ? head : furthest }
+  }
+
+  private async refuseOutsideTheLog(queryable: Queryable, after: Revision, head: Revision): Promise<void> {
+    if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
+    if (this.skipsHorizonInRead) return
+    const horizon = await this.readHorizon(queryable)
+    if (after < horizon)
+      throw new KeymakerError('revision_expired', `changes after revision ${String(after)} may be gone, since the GC horizon is ${String(horizon)}`)
   }
 
   async readGroupLike(relations: readonly RelationRef[], timeoutMs: number): Promise<{ tuples: Tuple[]; at: Revision }> {

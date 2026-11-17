@@ -3,12 +3,12 @@ import type { HeldSnapshot } from '@keymaker/service/check/snapshots'
 import type { SweepStats } from '@keymaker/service/gc/sweeper'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { LookupQuestion, LookupStats } from '@keymaker/service/lookup/lookup'
-import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
+import type { Change, Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
 export type RecordedConsistency =
   { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Revision }
 
-export type Operation = 'write' | 'check' | 'read' | 'expand' | 'lookup'
+export type Operation = 'write' | 'check' | 'read' | 'expand' | 'lookup' | 'watch'
 
 export interface ExpandQuestion {
   objectType: string
@@ -45,6 +45,7 @@ export type Entry =
       resourceIds: string[]
       more: boolean
     })
+  | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
 export interface Version {

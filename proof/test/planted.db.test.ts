@@ -1,16 +1,21 @@
 import { readFileSync } from 'node:fs'
-import type { PlantedBug } from '@keymaker/service/planted/planted'
+import { checkDeadlineMs } from '@keymaker/service/check/checker'
+import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
 import { aHold } from '@keymaker/service/test-support/holds'
 import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
+import { Database } from '@keymaker/service/store/database'
+import { TupleStore } from '@keymaker/service/store/tuple-store'
 import type { Revision, Update } from '@keymaker/service/store/tuples'
+import { Watch } from '@keymaker/service/watch/watch'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { Version } from '../src/history.ts'
+import type { Entry, Version } from '../src/history.ts'
 import { type Delay, Recorder } from '../src/recorder.ts'
 import { judgeCatch, verify } from '../src/verify.ts'
+import { aHistoryOf } from './histories.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const anHour = 3_600_000
@@ -619,5 +624,56 @@ describe('Expand and LookupResources through an intersection, an exclusion and a
     expect(verdict.violations.map(({ message }) => message)).toEqual([
       'client 2: a lookup of doc#read for user:ann at 1 returned [spec], and the reference has [plan, spec]',
     ])
+  })
+})
+
+describe('watch-head-read-late', () => {
+  async function aWriteCommittedWhileTheWatchReads(bugs: readonly PlantedBug[]) {
+    const rowsRead = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const planted = {
+      bugs: new Set(bugs),
+      pause: async (point: DelayPoint) => {
+        if (point !== 'during-change-read') return
+        rowsRead.resolve(undefined)
+        await release.promise
+      },
+    }
+    const database = new Database(await aMigratedDatabase(), checkDeadlineMs)
+    onTestFinished(() => database.close())
+    const store = new TupleStore(database, planted)
+    const watch = await Watch.start(store)
+    onTestFinished(() => watch.stop())
+    const entries: Entry[] = []
+    const write = async (client: number, text: string) => {
+      const sentAt = Date.now()
+      const updates = [touch(text)]
+      const revision = await store.write(updates)
+      entries.push({ kind: 'write', id: client, client, sentAt, ackAt: Date.now(), updates, revision })
+      return revision
+    }
+
+    const first = await write(1, 'document:roadmap#viewer@user:ann')
+    const sentAt = Date.now()
+    const watching = watch.changesAfter(first, 0)
+    await rowsRead.promise
+    await write(2, 'document:roadmap#viewer@user:bob')
+    release.resolve(undefined)
+    const { changes, through, woken } = await watching
+    entries.push({ kind: 'watch', client: 3, sentAt, ackAt: Date.now(), after: first, next: through, changes, woken })
+    return { next: through, verdict: verify(schema, aHistoryOf(entries, { quantumMs: anHour })) }
+  }
+
+  it('reads the rows and head in one snapshot, so a write committed during the read is left for the next watch', async () => {
+    const { next, verdict } = await aWriteCommittedWhileTheWatchReads([])
+
+    expect(next).toBe(1n)
+    expect(verdict.violations).toEqual([])
+  })
+
+  it("catches a write committed between reading the rows and head, by Watch's own check with no index involved", async () => {
+    const { violations } = (await aWriteCommittedWhileTheWatchReads(['watch-head-read-late'])).verdict
+
+    expect(violations).toMatchObject([{ property: 'watch', message: 'client 3: a watch after 1 through 2 misses [2 create document:roadmap#viewer@user:bob]' }])
   })
 })

@@ -102,7 +102,7 @@ export class Snapshots {
     else this.held.set(revision, holders - 1)
   }
 
-  private async committed({ epoch, revision }: Zookie): Promise<Revision> {
+  async committed({ epoch, revision }: Zookie): Promise<Revision> {
     const fromTheFuture = new KeymakerError(
       'revision_from_future',
       `the zookie names revision ${String(revision)} of epoch ${String(epoch)}, which isn't committed`,
