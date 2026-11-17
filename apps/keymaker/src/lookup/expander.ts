@@ -4,7 +4,7 @@ import type { Planted } from '../planted/planted.ts'
 import { memberOf, refuseUnknownMember } from '../schema/members.ts'
 import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads } from '../store/check-reads.ts'
-import type { Revision, SubjectRef } from '../store/tuples.ts'
+import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
 
 export type ExpandNode =
   | { kind: 'union' | 'intersection'; children: ExpandNode[] }
@@ -33,10 +33,6 @@ interface Run {
   truncated: boolean
   shared: Map<string, ExpandNode>
   reads: Map<string, Promise<Read>>
-}
-
-function atomOf({ type, id, relation }: SubjectRef): string {
-  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
 }
 
 export class Expander {
@@ -92,7 +88,7 @@ export class Expander {
         return
       }
       run.left -= 1
-      subjects.push(atomOf(subject))
+      subjects.push(formatSubject(subject))
     })
     const node = { kind: 'relation' as const, object: `${type}:${id}`, relation, subjects, usersets }
     return cut ? { ...node, truncated: true } : node

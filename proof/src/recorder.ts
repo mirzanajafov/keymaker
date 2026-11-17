@@ -13,7 +13,7 @@ import type { Schema } from '@keymaker/service/schema/schema'
 import { CheckReads } from '@keymaker/service/store/check-reads'
 import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
-import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
+import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -191,7 +191,7 @@ export class Recorder {
     const asked = {
       resourceType,
       permission,
-      subject: subject.relation === '' ? `${subject.type}:${subject.id}` : `${subject.type}:${subject.id}#${subject.relation}`,
+      subject: formatSubject(subject),
       limit,
     }
     let request: Record<string, unknown> = { ...asked, consistency: this.forApi(consistency) }
