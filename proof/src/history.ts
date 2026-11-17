@@ -1,12 +1,20 @@
 import type { CacheStats, CheckQuestion } from '@keymaker/service/check/checker'
 import type { HeldSnapshot } from '@keymaker/service/check/snapshots'
 import type { SweepStats } from '@keymaker/service/gc/sweeper'
+import type { ExpandNode } from '@keymaker/service/lookup/expander'
+import type { LookupQuestion, LookupStats } from '@keymaker/service/lookup/lookup'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
 export type RecordedConsistency =
   { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Revision }
 
-export type Operation = 'write' | 'check' | 'read'
+export type Operation = 'write' | 'check' | 'read' | 'expand' | 'lookup'
+
+export interface ExpandQuestion {
+  objectType: string
+  objectId: string
+  permission: string
+}
 
 interface Timed {
   client: number
@@ -26,6 +34,8 @@ export type Entry =
       version: Version | undefined
     })
   | (Timed & { kind: 'read'; filter: TupleFilter; snapshot: Revision; tuples: Tuple[] })
+  | (Timed & { kind: 'expand'; question: ExpandQuestion; snapshot: Revision; tree: ExpandNode; truncated: boolean })
+  | (Timed & { kind: 'lookup'; question: LookupQuestion; snapshot: Revision; after: string | undefined; limit: number; resourceIds: string[]; more: boolean })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
 export interface Version {
@@ -49,6 +59,7 @@ export interface History {
   clockSlackMs: number
   cache: CacheStats
   gc: SweepStats
+  lookup: LookupStats
 }
 
 function revive(_key: string, value: unknown): unknown {
@@ -67,7 +78,7 @@ function isHistory(value: unknown): value is History {
   return (
     ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
-    ['cache', 'gc'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
+    ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )
 }
 

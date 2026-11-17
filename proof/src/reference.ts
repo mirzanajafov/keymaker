@@ -71,12 +71,21 @@ function strata(schema: Schema): Map<string, number> {
 export class ReferenceModel {
   constructor(
     private readonly schema: Schema,
-    private readonly members: ReadonlyMap<string, ReadonlySet<string>>,
+    private readonly memberSets: ReadonlyMap<string, ReadonlySet<string>>,
+    private readonly objects: ReadonlyMap<string, ReadonlySet<string>>,
   ) {}
 
   allows(objectType: string, objectId: string, relation: string, subject: Subject): boolean {
+    return this.members(objectType, objectId, relation).has(atom(subject.type, subject.id, subject.relation))
+  }
+
+  members(objectType: string, objectId: string, relation: string): ReadonlySet<string> {
     if (!this.schema.types.get(objectType)?.members.has(relation)) throw new Error(`type '${objectType}' has no relation or permission '${relation}'`)
-    return this.members.get(atom(objectType, objectId, relation))?.has(atom(subject.type, subject.id, subject.relation)) ?? false
+    return this.memberSets.get(atom(objectType, objectId, relation)) ?? new Set()
+  }
+
+  objectsOf(type: string): string[] {
+    return [...(this.objects.get(type) ?? [])]
   }
 }
 
@@ -144,5 +153,5 @@ export function evaluate(schema: Schema, tuples: readonly StoredTuple[]): Refere
       }
     }
   }
-  return new ReferenceModel(schema, members)
+  return new ReferenceModel(schema, members, objects)
 }
