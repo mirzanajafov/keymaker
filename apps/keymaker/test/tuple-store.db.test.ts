@@ -365,10 +365,14 @@ describe('the stored shapes', () => {
   it('lists the shape of every row still in the table, deleted or not, without the check deadline', async () => {
     const url = await aMigratedDatabase()
     const writer = aStore(url)
-    await writer.write(Array.from({ length: 30_000 }, (_, n) => create(`document:d${String(n)}#viewer@user:bob`)))
-    await writer.write([create('document:roadmap#banned@group:eng#member')])
+    const granted = await writer.write([create('document:roadmap#banned@group:eng#member')])
     await writer.write([remove('document:roadmap#banned@group:eng#member')])
-    const scanner = new Database(url, 1)
+    await queryRows(
+      url,
+      `INSERT INTO tuples (object_type, object_id, relation, subject_type, subject_id, created_rev)
+       SELECT 'document', 'd' || n, 'viewer', 'user', 'bob', ${String(granted)} FROM generate_series(1, 500000) AS n`,
+    )
+    const scanner = new Database(url, 25)
     onTestFinished(() => scanner.close())
 
     await expect(scanner.query('SELECT DISTINCT object_type, relation, subject_type, subject_relation FROM tuples')).rejects.toMatchObject({
