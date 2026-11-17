@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { GroupIndex } from '../src/groups/group-index.ts'
 import { Lookup, maxCandidates } from '../src/lookup/lookup.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
 import { aCheckerWith, documentsSchema, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
-import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
+import { aMigratedDatabase, aStore, create, remove, tuple } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)
 
-async function aWorld(tuples: readonly string[]) {
+async function aWorld(tuples: readonly string[], { indexed = false } = {}) {
   const url = await aMigratedDatabase()
   const store = aStore(url)
   const head = await store.write(tuples.map(create))
-  const { checker, reads } = aCheckerWith(url)
+  const { checker, reads } = indexed
+    ? aCheckerWith(url, { groups: new GroupIndex(schema.groupLike, tuples.map(tuple), head, nothingPlanted) })
+    : aCheckerWith(url)
   return { url, store, head, lookup: new Lookup(schema, reads, checker, nothingPlanted) }
+}
+
+function aRoadmapSharedThroughGroups(groups: number): string[] {
+  const nesting = Array.from({ length: groups - 1 }, (_, n) => `group:g${String(n)}#member@group:g${String(n + 1)}#member`)
+  return [...nesting, `group:g${String(groups - 1)}#member@user:bob`, 'document:roadmap#viewer@group:g0#member']
 }
 
 const bobViews = { resourceType: 'document', permission: 'view', subject: subject('user:bob') }
@@ -55,14 +63,30 @@ describe('looking up resources', () => {
     expect(await lookup.page(bobViews, revoked, undefined, 100)).toEqual([])
   })
 
-  it('fails with depth_exceeded when the reverse walk goes deeper than the check may', async () => {
-    const chain = Array.from({ length: 70 }, (_, level) => `folder:c${String(level)}#parent@folder:c${String(level + 1)}`)
-    const { lookup, head } = await aWorld([...chain, 'folder:c70#viewer@user:bob'])
+  it('walks back 64 steps, as far as a check may go', async () => {
+    const { lookup, head } = await aWorld(aRoadmapSharedThroughGroups(63), { indexed: true })
 
-    await expect(lookup.page({ ...bobViews, resourceType: 'folder' }, head, undefined, 100)).rejects.toMatchObject({
+    expect(await lookup.page(bobViews, head, undefined, 100)).toEqual(['roadmap'])
+  })
+
+  it('fails with depth_exceeded only when a 65th step would reach something', async () => {
+    const { lookup, head } = await aWorld(aRoadmapSharedThroughGroups(64), { indexed: true })
+
+    await expect(lookup.page(bobViews, head, undefined, 100)).rejects.toMatchObject({
       code: 'depth_exceeded',
       message: "the lookup's reverse walk went deeper than 64 steps",
     })
+  })
+
+  it('follows only the types that lead to the resource type, so a member who views many documents still finds the group', async () => {
+    const { lookup, url, head } = await aWorld(['group:eng#member@user:bob', 'document:d0#viewer@user:bob'])
+    await queryRows(
+      url,
+      `INSERT INTO tuples (object_type, object_id, relation, subject_type, subject_id, created_rev)
+       SELECT 'document', 'd' || n, 'viewer', 'user', 'bob', ${String(head)} FROM generate_series(1, ${String(maxCandidates)}) AS n`,
+    )
+
+    expect(await lookup.page({ resourceType: 'group', permission: 'member', subject: subject('user:bob') }, head, undefined, 100)).toEqual(['eng'])
   })
 
   it(`refuses a reverse walk that reaches more than ${String(maxCandidates)} objects`, async () => {
