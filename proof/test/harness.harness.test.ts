@@ -9,8 +9,8 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { runHarness } from '../src/harness.ts'
-import { type History, serialize } from '../src/history.ts'
-import { judgeCatch, type Symptom, verify } from '../src/verify.ts'
+import { serialize } from '../src/history.ts'
+import { judgeCatch, type Symptom, settledPart, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
@@ -28,15 +28,9 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'gc-early', capSeconds: 130, deadlineMs: checkDeadlineMs },
   { bug: 'gc-past-index', capSeconds: 120, deadlineMs: checkDeadlineMs },
 ]
-const settleMs = 1000
 
 function aSeed(): number {
   return Number(process.env.HARNESS_SEED ?? String(Date.now() % 2_147_483_647))
-}
-
-function settledPart(history: History): History {
-  const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
-  return { ...history, entries: history.entries.filter((entry) => (entry.kind !== 'check' && entry.kind !== 'read') || entry.ackAt < latest - settleMs) }
 }
 
 describe('the random harness', () => {

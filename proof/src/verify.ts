@@ -8,6 +8,8 @@ type WriteEntry = Extract<Entry, { kind: 'write' }>
 type CheckEntry = Extract<Entry, { kind: 'check' }>
 type ReadEntry = Extract<Entry, { kind: 'read' }>
 
+const settleMs = 1000
+
 export interface Coverage {
   writes: number
   checks: number
@@ -229,6 +231,11 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     pauses.some((pause) => pause.write !== write.id && write.sentAt > pause.startedAt && write.sentAt < pause.endedAt && write.ackAt >= pause.endedAt),
   ).length
   return { violations: violations.toSorted((a, b) => a.at - b.at), coverage }
+}
+
+export function settledPart(history: History): History {
+  const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
+  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
 }
 
 export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {

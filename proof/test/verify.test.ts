@@ -3,7 +3,7 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { describe, expect, it } from 'vitest'
 import type { Entry, History, Operation } from '../src/history.ts'
-import { judgeCatch, verify } from '../src/verify.ts'
+import { judgeCatch, settledPart, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const tuple = { objectType: 'document', objectId: 'roadmap', relation: 'viewer', subjectType: 'user', subjectId: 'bob', subjectRelation: '' }
@@ -119,6 +119,13 @@ describe('a planted run', () => {
 
     expect(judgeCatch(violations, 'check-deadline')).toMatchObject({ kind: 'caught', by: { operation: 'check', code: 'deadline_exceeded' } })
     expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed' })
+  })
+
+  it('leaves a refusal out of the stop check until the write above it has had time to be acknowledged', () => {
+    const sofar = aHistoryOf([aWrite(1n, 10), aRefusalOf(1n, 30)])
+
+    expect(settledPart(sofar).entries.map(({ kind }) => kind)).toEqual(['write'])
+    expect(judgeCatch(verify(schema, settledPart(sofar)).violations, 'violation')).toEqual({ kind: 'missed' })
   })
 
   it('is missed when nothing went wrong', () => {
