@@ -30,6 +30,7 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'expand-reuses-cut', capSeconds: 190, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-unchecked', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'lookup-skips-usersets', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'watch-head-read-late', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
 
 function aSeed(): number {
