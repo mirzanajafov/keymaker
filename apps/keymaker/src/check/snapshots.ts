@@ -75,7 +75,7 @@ export class Snapshots {
     if (to > this.gcHorizon) this.gcHorizon = to
   }
 
-  async resolve(consistency: Consistency): Promise<ResolvedSnapshot> {
+  private async resolve(consistency: Consistency): Promise<ResolvedSnapshot> {
     switch (consistency.mode) {
       case 'minimize_latency':
         return { revision: await this.quantized(), chosenBy: 'window' }

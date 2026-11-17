@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 import { type RevisionSource, Snapshots } from '../src/check/snapshots.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
+import { aSnapshot } from './support/snapshots.ts'
 
 function aDatabaseClockOffBy(skewMs: number): { source: RevisionSource; windowsRead: () => number } {
   let windowsRead = 0
@@ -23,12 +24,12 @@ describe('the window under clock skew', () => {
     const { source, windowsRead } = aDatabaseClockOffBy(skewMs)
     const snapshots = await Snapshots.load(source, 200, nothingPlanted)
 
-    await snapshots.resolve({ mode: 'minimize_latency' })
-    await snapshots.resolve({ mode: 'minimize_latency' })
+    await aSnapshot(snapshots, { mode: 'minimize_latency' })
+    await aSnapshot(snapshots, { mode: 'minimize_latency' })
     expect(windowsRead()).toBe(1)
 
     await sleep(250)
-    expect((await snapshots.resolve({ mode: 'minimize_latency' })).revision).toBe(2n)
+    expect((await aSnapshot(snapshots, { mode: 'minimize_latency' })).revision).toBe(2n)
   })
 })
 
@@ -51,9 +52,9 @@ describe('revisions a write reported', () => {
 
     snapshots.noteCommitted(7n)
 
-    expect((await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 7n } })).revision).toBe(7n)
+    expect((await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 7n } })).revision).toBe(7n)
     expect(headReads).toBe(0)
-    expect((await snapshots.resolve({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })).revision).toBe(8n)
+    expect((await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })).revision).toBe(8n)
     expect(headReads).toBe(1)
   })
 })
