@@ -25,8 +25,8 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
   { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'index-delete-shortcut', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-early', capSeconds: 60, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-past-index', capSeconds: 60, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-early', capSeconds: 50, deadlineMs: checkDeadlineMs },
+  { bug: 'gc-past-index', capSeconds: 100, deadlineMs: checkDeadlineMs },
 ]
 const settleMs = 1000
 

@@ -32,13 +32,16 @@ export interface HarnessRun {
 
 const clients = 8
 const quantumMs = 200
-const pauses: Record<DelayPoint, { chance: number; upToMs: number }> = {
+type PauseRule = { chance: number; upToMs: number } | { everyMs: number; forMs: number }
+
+const pauses: Record<DelayPoint, PauseRule> = {
   'write-after-revision': { chance: 0.5, upToMs: 100 },
   'between-snapshot-and-evaluation': { chance: 0.3, upToMs: 100 },
   'between-miss-and-fill': { chance: 0.05, upToMs: 20 },
-  'before-index-apply': { chance: 0.075, upToMs: 800 },
-  'before-change-read': { chance: 0.01, upToMs: 2000 },
+  'before-index-apply': { chance: 0.1, upToMs: 200 },
+  'before-change-read': { everyMs: 4000, forMs: 1000 },
 }
+const firstStallAfterMs = 1000
 
 const sweeps = [
   { objectType: 'group', objectIds: allGroups, permission: 'member' },
@@ -89,7 +92,7 @@ interface Sent {
 }
 
 async function step(recorder: Recorder, random: Random, client: number, sent: Sent): Promise<void> {
-  if (random.chance(0.002)) recorder.rebuildIndex()
+  if (random.chance(0.001)) recorder.rebuildIndex()
   const roll = random.next()
   if (roll < 0.25) {
     const updates = randomUpdates(random, sent.recent)
@@ -125,6 +128,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
 
 export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
+  const nextStall = new Map<DelayPoint, number>()
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
@@ -132,9 +136,19 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {
-      const { chance, upToMs } = pauses[point]
-      if (!delays.chance(chance)) return false
-      await sleep(delays.below(upToMs))
+      const rule = pauses[point]
+      if ('everyMs' in rule) {
+        const now = Date.now()
+        if (now < (nextStall.get(point) ?? now + firstStallAfterMs)) {
+          nextStall.set(point, nextStall.get(point) ?? now + firstStallAfterMs)
+          return false
+        }
+        nextStall.set(point, now + rule.everyMs)
+        await sleep(rule.forMs)
+        return true
+      }
+      if (!delays.chance(rule.chance)) return false
+      await sleep(delays.below(rule.upToMs))
       return true
     },
   })
