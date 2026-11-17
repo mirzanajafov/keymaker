@@ -42,6 +42,7 @@ const pauses: Record<DelayPoint, PauseRule> = {
   'before-change-read': { everyMs: 4000, forMs: 1000 },
 }
 const firstStallAfterMs = 1000
+const rebuildEveryMs = 5000
 
 const sweeps = [
   { objectType: 'group', objectIds: allGroups, permission: 'member' },
@@ -92,7 +93,6 @@ interface Sent {
 }
 
 async function step(recorder: Recorder, random: Random, client: number, sent: Sent): Promise<void> {
-  if (random.chance(0.001)) recorder.rebuildIndex()
   const roll = random.next()
   if (roll < 0.25) {
     const updates = randomUpdates(random, sent.recent)
@@ -128,7 +128,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
 
 export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
-  const nextStall = new Map<DelayPoint, number>()
+  let nextStall = Date.now() + firstStallAfterMs
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
@@ -138,12 +138,8 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     delay: async (point) => {
       const rule = pauses[point]
       if ('everyMs' in rule) {
-        const now = Date.now()
-        if (now < (nextStall.get(point) ?? now + firstStallAfterMs)) {
-          nextStall.set(point, nextStall.get(point) ?? now + firstStallAfterMs)
-          return false
-        }
-        nextStall.set(point, now + rule.everyMs)
+        if (Date.now() < nextStall) return false
+        nextStall = Date.now() + rule.everyMs
         await sleep(rule.forMs)
         return true
       }
@@ -156,6 +152,9 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     const deadline = Date.now() + durationMs
     const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
+    const rebuilds = setInterval(() => {
+      recorder.rebuildIndex()
+    }, rebuildEveryMs)
     const watcher = setInterval(() => {
       if (stopWhen?.(recorder.history())) stopped = true
     }, 1000)
@@ -168,6 +167,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
       )
     } finally {
       clearInterval(watcher)
+      clearInterval(rebuilds)
     }
     return recorder.history()
   } finally {
