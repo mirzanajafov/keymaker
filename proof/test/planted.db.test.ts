@@ -557,3 +557,67 @@ describe('lookup-skips-usersets', () => {
     ])
   })
 })
+
+describe('Expand and LookupResources through an intersection, an exclusion and a userset that names a permission', () => {
+  const seniors = compileSchema(
+    [
+      'definition user {}',
+      'definition team {',
+      '  relation member: user',
+      '  relation lead: user',
+      '  permission senior = member & lead',
+      '}',
+      'definition doc {',
+      '  relation reader: user | team#senior',
+      '  relation blocked: user',
+      '  permission read = reader - blocked',
+      '}',
+    ].join('\n'),
+  )
+  const asked = (id: string) => ({ resourceType: 'doc', permission: 'read', subject: { type: 'user', id, relation: '' } })
+
+  async function readersOfThreeDocs(bugs: readonly PlantedBug[]) {
+    const recorder = await Recorder.start(await aMigratedDatabase(), seniors, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false) })
+    onTestFinished(() => recorder.close())
+    const written = await revisionOf(
+      recorder.write(0, [
+        touch('team:core#member@user:ann'),
+        touch('team:core#lead@user:ann'),
+        touch('team:core#member@user:bob'),
+        touch('doc:plan#reader@team:core#senior'),
+        touch('doc:memo#reader@user:bob'),
+        touch('doc:memo#blocked@user:bob'),
+        touch('doc:spec#reader@user:ann'),
+        touch('doc:spec#blocked@user:cat'),
+      ]),
+    )
+    const exact = { mode: 'at_exact_snapshot', zookie: written } as const
+    for (const id of ['plan', 'memo', 'spec']) await recorder.expand(1, { objectType: 'doc', objectId: id, permission: 'read' }, exact)
+    for (const id of ['ann', 'bob']) await recorder.lookup(2, asked(id), exact, 3)
+    return { recorder, verdict: verify(seniors, recorder.history()) }
+  }
+
+  it('agrees with the reference on every tree and every page', async () => {
+    const { recorder, verdict } = await readersOfThreeDocs([])
+
+    expect(verdict.violations).toEqual([])
+    expect(verdict.coverage).toMatchObject({ expandsEvaluated: 3, candidatesRefused: 2 })
+    expect(recorder.entries.flatMap((entry) => (entry.kind === 'lookup' ? [entry.resourceIds] : []))).toEqual([['plan', 'spec'], []])
+  })
+
+  it('catches the candidates an exclusion or an intersection refuses when nothing checks them', async () => {
+    const { verdict } = await readersOfThreeDocs(['lookup-unchecked'])
+
+    expect(verdict.violations.map(({ message }) => message)).toEqual([
+      'client 2: a lookup of doc#read for user:bob at 1 returned [memo, plan], and the reference has []',
+    ])
+  })
+
+  it('catches a document reached only through a userset that names a permission, missed by a walk over plain subjects', async () => {
+    const { verdict } = await readersOfThreeDocs(['lookup-skips-usersets'])
+
+    expect(verdict.violations.map(({ message }) => message)).toEqual([
+      'client 2: a lookup of doc#read for user:ann at 1 returned [spec], and the reference has [plan, spec]',
+    ])
+  })
+})
