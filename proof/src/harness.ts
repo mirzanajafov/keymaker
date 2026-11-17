@@ -42,7 +42,8 @@ const pauses: Record<DelayPoint, PauseRule> = {
   'before-change-read': { everyMs: 4000, forMs: 1000 },
 }
 const firstStallAfterMs = 1000
-const rebuildEveryMs = 5000
+const firstRebuildAfterMs = 2000
+const rebuildEveryMs = 10_000
 
 const sweeps = [
   { objectType: 'group', objectIds: allGroups, permission: 'member' },
@@ -152,9 +153,10 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
     const deadline = Date.now() + durationMs
     const sent: Sent = { recent: [], revoked: [] }
     let stopped = false
-    const rebuilds = setInterval(() => {
+    let rebuilds = setTimeout(function rebuild() {
       recorder.rebuildIndex()
-    }, rebuildEveryMs)
+      rebuilds = setTimeout(rebuild, rebuildEveryMs)
+    }, firstRebuildAfterMs)
     const watcher = setInterval(() => {
       if (stopWhen?.(recorder.history())) stopped = true
     }, 1000)
@@ -167,7 +169,7 @@ export async function runHarness({ url, schema, seed, durationMs, bugs = [], sto
       )
     } finally {
       clearInterval(watcher)
-      clearInterval(rebuilds)
+      clearTimeout(rebuilds)
     }
     return recorder.history()
   } finally {
