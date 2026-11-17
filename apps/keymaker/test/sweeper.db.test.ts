@@ -47,7 +47,7 @@ describe('the garbage collection sweep', () => {
   it('raises the horizon to the newest revision outside the GC window, collects what was deleted at or below it, and prunes the index', async () => {
     const { store, snapshots, rows } = await twoRevokes()
     const index = anIndexThrough(3n)
-    const sweeper = Sweeper.start(store, snapshots, index, nothingPlanted, { windowMs: 0 })
+    const sweeper = new Sweeper(store, snapshots, index, nothingPlanted, 0)
 
     expect(await sweeper.sweep()).toBe(3n)
     expect(await sweeper.sweep()).toBeUndefined()
@@ -59,7 +59,7 @@ describe('the garbage collection sweep', () => {
 
   it('keeps every revision inside the GC window', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: anHour })
+    const sweeper = new Sweeper(store, snapshots, anIndexThrough(3n), nothingPlanted, anHour)
 
     expect(await sweeper.sweep()).toBeUndefined()
     expect(await rows()).toEqual(['ann', 'bob'])
@@ -67,7 +67,7 @@ describe('the garbage collection sweep', () => {
 
   it('never passes the oldest snapshot a request still holds', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: 0 })
+    const sweeper = new Sweeper(store, snapshots, anIndexThrough(3n), nothingPlanted, 0)
     const held = await snapshots.hold({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 1n } })
 
     expect(await sweeper.sweep()).toBe(1n)
@@ -79,7 +79,7 @@ describe('the garbage collection sweep', () => {
 
   it('never passes the revision the group index has applied', async () => {
     const { store, snapshots, rows } = await twoRevokes()
-    const sweeper = Sweeper.start(store, snapshots, anIndexThrough(2n), nothingPlanted, { windowMs: 0 })
+    const sweeper = new Sweeper(store, snapshots, anIndexThrough(2n), nothingPlanted, 0)
 
     expect(await sweeper.sweep()).toBe(2n)
     expect(await rows()).toEqual(['bob'])
@@ -90,7 +90,7 @@ describe('the garbage collection sweep', () => {
     const { url, snapshots, rows } = await twoRevokes()
     const database = new Database(url, checkDeadlineMs)
     onTestFinished(() => database.close())
-    const sweeper = Sweeper.start(new StoreWhoseCollectionFailsOnce(database, nothingPlanted), snapshots, anIndexThrough(3n), nothingPlanted, { windowMs: 0 })
+    const sweeper = new Sweeper(new StoreWhoseCollectionFailsOnce(database, nothingPlanted), snapshots, anIndexThrough(3n), nothingPlanted, 0)
 
     await expect(sweeper.sweep()).rejects.toThrow('the connection dropped')
     expect(await rows()).toEqual(['ann', 'bob'])

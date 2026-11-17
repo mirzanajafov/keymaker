@@ -171,7 +171,7 @@ function breadthFirst(start: string, edges: ReadonlyMap<string, ReadonlySet<stri
 }
 
 export class GroupIndex {
-  private relations = new Map<string, NestedGroups>()
+  private readonly relations = new Map<string, NestedGroups>()
   private oldest = 0n
   private appliedThrough = 0n
   private readonly deleteShortcut: boolean
@@ -187,7 +187,8 @@ export class GroupIndex {
   }
 
   rebuild(tuples: readonly Tuple[], at: Revision): void {
-    this.relations = new Map(this.groupLike.map(({ type, relation }) => [relationKey(type, relation), new NestedGroups(type, relation, this.deleteShortcut)]))
+    this.relations.clear()
+    for (const { type, relation } of this.groupLike) this.relations.set(relationKey(type, relation), new NestedGroups(type, relation, this.deleteShortcut))
     for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => relationKey(objectType, relation))) this.relations.get(key)?.build(held, at)
     this.oldest = at
     this.appliedThrough = at

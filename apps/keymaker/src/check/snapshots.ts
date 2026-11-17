@@ -8,12 +8,14 @@ export type RevisionSource = Pick<TupleStore, 'head' | 'quantizedRevision' | 'ep
 
 export type Consistency = { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Zookie }
 
-export interface ResolvedSnapshot {
+interface ResolvedSnapshot {
   revision: Revision
-  chosenBy: 'window' | 'zookie' | 'head' | 'exact' | 'horizon'
+  chosenBy: 'window' | 'zookie' | 'head' | 'exact'
 }
 
-export interface HeldSnapshot extends ResolvedSnapshot {
+export interface HeldSnapshot {
+  revision: Revision
+  chosenBy: ResolvedSnapshot['chosenBy'] | 'horizon'
   release: () => void
 }
 
@@ -48,12 +50,12 @@ export class Snapshots {
 
   async hold(consistency: Consistency): Promise<HeldSnapshot> {
     const resolved = await this.resolve(consistency)
-    if (resolved.revision < this.gcHorizon && resolved.chosenBy === 'exact') {
+    const below = resolved.revision < this.gcHorizon
+    if (below && resolved.chosenBy === 'exact') {
       throw new KeymakerError('revision_expired', `revision ${String(resolved.revision)} is below the GC horizon ${String(this.gcHorizon)}`)
     }
-    const lifted = resolved.revision < this.gcHorizon
-    const revision = lifted ? this.gcHorizon : resolved.revision
-    const chosenBy = lifted ? 'horizon' : resolved.chosenBy
+    const revision = below ? this.gcHorizon : resolved.revision
+    const chosenBy = below ? 'horizon' : resolved.chosenBy
     this.held.set(revision, (this.held.get(revision) ?? 0) + 1)
     if (this.planted.pause) await this.planted.pause('between-snapshot-and-evaluation', String(revision))
     return {

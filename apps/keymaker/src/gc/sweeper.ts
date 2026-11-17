@@ -15,11 +15,6 @@ export interface SweepStats {
   heldByIndex: number
 }
 
-export interface SweeperOptions {
-  windowMs: number
-  everyMs?: number | undefined
-}
-
 function lowest(first: Revision, ...rest: (Revision | undefined)[]): Revision {
   return rest.reduce<Revision>((low, revision) => (revision !== undefined && revision < low ? revision : low), first)
 }
@@ -35,7 +30,7 @@ export class Sweeper {
   private readonly ignoresInFlight: boolean
   private readonly ignoresIndex: boolean
 
-  private constructor(
+  constructor(
     private readonly store: TupleStore,
     private readonly snapshots: Snapshots,
     private readonly index: GroupIndex,
@@ -46,9 +41,15 @@ export class Sweeper {
     this.ignoresIndex = planted.bugs.has('gc-past-index')
   }
 
-  static start(store: TupleStore, snapshots: Snapshots, index: GroupIndex, planted: Planted, { windowMs, everyMs }: SweeperOptions): Sweeper {
+  static start(
+    store: TupleStore,
+    snapshots: Snapshots,
+    index: GroupIndex,
+    planted: Planted,
+    { windowMs, everyMs }: { windowMs: number; everyMs: number },
+  ): Sweeper {
     const sweeper = new Sweeper(store, snapshots, index, planted, windowMs)
-    if (everyMs !== undefined) sweeper.schedule(everyMs)
+    sweeper.schedule(everyMs)
     return sweeper
   }
 

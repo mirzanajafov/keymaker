@@ -122,21 +122,16 @@ async function addTuples(transaction: Queryable, revision: Revision, updates: re
   if (existing) throw new KeymakerError('already_exists', `tuple ${formatTuple(existing.tuple)} already exists`)
 }
 
-function refuseBelowHorizon(after: Revision, horizon: Revision): void {
-  if (after < horizon)
-    throw new KeymakerError('revision_expired', `changes after revision ${String(after)} may be gone, since the GC horizon is ${String(horizon)}`)
-}
-
 export class TupleStore {
   private readonly sequenceRevision: boolean
-  private readonly checksHorizonInRead: boolean
+  private readonly skipsHorizonInRead: boolean
 
   constructor(
     private readonly database: Database,
     private readonly planted: Planted,
   ) {
     this.sequenceRevision = planted.bugs.has('sequence-revision')
-    this.checksHorizonInRead = !planted.bugs.has('gc-past-index')
+    this.skipsHorizonInRead = planted.bugs.has('gc-past-index')
   }
 
   async head(): Promise<Revision> {
@@ -182,7 +177,11 @@ export class TupleStore {
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       if (after > head) throw new KeymakerError('revision_from_future', `revision ${String(after)} is above head ${String(head)}`)
-      if (this.checksHorizonInRead) refuseBelowHorizon(after, await this.readHorizon(transaction))
+      if (!this.skipsHorizonInRead) {
+        const horizon = await this.readHorizon(transaction)
+        if (after < horizon)
+          throw new KeymakerError('revision_expired', `changes after revision ${String(after)} may be gone, since the GC horizon is ${String(horizon)}`)
+      }
       if (after === head) return { changes: [], through: head }
       const furthest = after + BigInt(maxRevisions)
       const through = head < furthest ? head : furthest

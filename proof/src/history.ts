@@ -1,5 +1,5 @@
 import type { CacheStats, CheckQuestion } from '@keymaker/service/check/checker'
-import type { ResolvedSnapshot } from '@keymaker/service/check/snapshots'
+import type { HeldSnapshot } from '@keymaker/service/check/snapshots'
 import type { SweepStats } from '@keymaker/service/gc/sweeper'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
 
@@ -21,7 +21,7 @@ export type Entry =
       question: CheckQuestion
       consistency: RecordedConsistency
       snapshot: Revision
-      chosenBy: ResolvedSnapshot['chosenBy']
+      chosenBy: HeldSnapshot['chosenBy']
       allowed: boolean
       version: Version | undefined
     })
