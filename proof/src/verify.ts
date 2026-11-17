@@ -1,7 +1,7 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Schema } from '@keymaker/service/schema/schema'
-import { type Change, formatTuple, type Revision, type SubjectRef, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
+import { type Change, formatSubject, formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
 import type { Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
@@ -79,7 +79,7 @@ function matches(tuple: Tuple, filter: TupleFilter): boolean {
 }
 
 function asked({ objectType, objectId, permission, subject }: CheckQuestion): string {
-  return `${objectType}:${objectId}#${permission}@${subject.type}:${subject.id}${subject.relation === '' ? '' : `#${subject.relation}`}`
+  return `${objectType}:${objectId}#${permission}@${formatSubject(subject)}`
 }
 
 function answers(model: ReferenceModel, { objectType, objectId, permission, subject }: CheckQuestion): boolean {
@@ -117,11 +117,7 @@ class HighestBefore {
 }
 
 function subjectAtom({ subjectType, subjectId, subjectRelation }: Tuple): string {
-  return subjectRelation === '' ? `${subjectType}:${subjectId}` : `${subjectType}:${subjectId}#${subjectRelation}`
-}
-
-function atomOf({ type, id, relation }: SubjectRef): string {
-  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
+  return formatSubject({ type: subjectType, id: subjectId, relation: subjectRelation })
 }
 
 function nodeAtom(node: ExpandNode): string {
@@ -247,10 +243,13 @@ function watchProblem({ after, next, changes }: WatchEntry, effectiveAt: Readonl
 }
 
 function lookupProblem(
-  { question: { resourceType, permission, subject }, after, limit, resourceIds, more }: LookupEntry,
+  { question: { resourceType, permission, subject }, snapshot, first, after, limit, resourceIds, more }: LookupEntry,
   model: ReferenceModel,
 ): string | undefined {
-  const atom = atomOf(subject)
+  if (snapshot !== first) return `was read at ${String(snapshot)}, not at its first page's snapshot ${String(first)}`
+  if (after !== undefined && resourceIds.some((id) => id <= after)) return `returned [${resourceIds.join(', ')}], which doesn't move past its cursor`
+  if (more && resourceIds.length === 0) return 'said more pages follow from an empty page'
+  const atom = formatSubject(subject)
   const allowed = model
     .objectsOf(resourceType)
     .filter((id) => model.members(resourceType, id, permission).has(atom))
@@ -405,7 +404,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
       if (problem)
         flag(
           found.sentAt,
-          `client ${String(found.client)}: a lookup of ${resourceType}#${permission} for ${atomOf(subject)} at ${String(revision)}${from} ${problem}`,
+          `client ${String(found.client)}: a lookup of ${resourceType}#${permission} for ${formatSubject(subject)} at ${String(revision)}${from} ${problem}`,
           'lookup',
         )
     }

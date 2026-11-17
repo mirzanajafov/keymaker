@@ -16,7 +16,7 @@ async function aWorld(tuples: readonly string[], { indexed = false } = {}) {
   const { checker, reads } = indexed
     ? aCheckerWith(url, { groups: new GroupIndex(schema.groupLike, tuples.map(tuple), head, nothingPlanted) })
     : aCheckerWith(url)
-  return { url, store, head, lookup: new Lookup(schema, reads, checker, nothingPlanted) }
+  return { url, store, head, checker, lookup: new Lookup(schema, reads, checker, nothingPlanted) }
 }
 
 function aRoadmapSharedThroughGroups(groups: number): string[] {
@@ -63,19 +63,24 @@ describe('looking up resources', () => {
     expect(await lookup.page(bobViews, revoked, undefined, 100)).toEqual([])
   })
 
-  it('walks back 64 steps, as far as a check may go', async () => {
-    const { lookup, head } = await aWorld(aRoadmapSharedThroughGroups(63), { indexed: true })
+  it('walks to its fixpoint however deep, and leaves the answer to the check, so it finds what the check allows', async () => {
+    const { lookup, checker, head } = await aWorld(aRoadmapSharedThroughGroups(100), { indexed: true })
 
+    expect((await checker.check({ objectType: 'document', objectId: 'roadmap', permission: 'view', subject: subject('user:bob') }, head)).allowed).toBe(true)
     expect(await lookup.page(bobViews, head, undefined, 100)).toEqual(['roadmap'])
   })
 
-  it('fails with depth_exceeded only when a 65th step would reach something', async () => {
-    const { lookup, head } = await aWorld(aRoadmapSharedThroughGroups(64), { indexed: true })
+  it('counts only objects it had not reached yet toward the cap', async () => {
+    const { lookup, url, head } = await aWorld(['group:g0#member@user:bob'])
+    await queryRows(
+      url,
+      `INSERT INTO tuples (object_type, object_id, relation, subject_type, subject_id, subject_relation, created_rev)
+       SELECT 'group', 'g' || n, 'member', 'user', 'bob', '', ${String(head)} FROM generate_series(1, 60000) AS n
+       UNION ALL
+       SELECT 'group', 'g' || n, 'member', 'group', 'g' || (n % 60000 + 1), 'member', ${String(head)} FROM generate_series(1, 60000) AS n`,
+    )
 
-    await expect(lookup.page(bobViews, head, undefined, 100)).rejects.toMatchObject({
-      code: 'depth_exceeded',
-      message: "the lookup's reverse walk went deeper than 64 steps",
-    })
+    expect(await lookup.page({ resourceType: 'group', permission: 'member', subject: subject('user:bob') }, head, undefined, 100)).toHaveLength(101)
   })
 
   it('follows only the types that lead to the resource type, so a member who views many documents still finds the group', async () => {

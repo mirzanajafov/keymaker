@@ -163,9 +163,9 @@ function anExpandOfEng(tree: ExpandNode, truncated = false): Entry {
   }
 }
 
-function aLookupPage(after: string | undefined, limit: number, resourceIds: string[], more: boolean): Entry {
+function aLookupPage(after: string | undefined, limit: number, resourceIds: string[], more: boolean, snapshot = 1n): Entry {
   const question = { resourceType: 'document', permission: 'view', subject: { type: 'user', id: 'bob', relation: '' } }
-  return { kind: 'lookup', client: 5, sentAt: 30, ackAt: 31, question, snapshot: 1n, after, limit, resourceIds, more }
+  return { kind: 'lookup', client: 5, sentAt: 30, ackAt: 31, question, snapshot, first: 1n, after, limit, resourceIds, more }
 }
 
 describe('an expand', () => {
@@ -224,6 +224,22 @@ describe('a lookup', () => {
 
     expect(violations.map(({ message }) => message)).toEqual([
       'client 5: a lookup of document#view for user:bob at 1 returned [d1, d3], and the reference has [d1, d2]',
+    ])
+  })
+
+  it('is wrong when a later page is read at another snapshot than the first page', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage('d1', 1, ['d2'], false, 2n)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      "client 5: a lookup of document#view for user:bob at 2 after 'd1' was read at 2, not at its first page's snapshot 1",
+    ])
+  })
+
+  it('is wrong when a page does not move past its cursor', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage('d2', 1, ['d1'], true)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      "client 5: a lookup of document#view for user:bob at 1 after 'd2' returned [d1], which doesn't move past its cursor",
     ])
   })
 

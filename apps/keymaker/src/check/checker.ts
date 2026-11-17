@@ -4,7 +4,7 @@ import type { Planted } from '../planted/planted.ts'
 import { memberOf, refuseUnknownMember } from '../schema/members.ts'
 import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
-import type { Revision, SubjectRef } from '../store/tuples.ts'
+import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
 import { type Flight, InFlight } from './in-flight.ts'
 import { Lru } from './lru.ts'
@@ -235,7 +235,7 @@ export class Checker {
     return {
       check: this.checks,
       subject,
-      subjectKey: subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation),
+      subjectKey: formatSubject(subject),
       answerPrefix: this.answerKeysWithoutRevision ? '|' : revision,
       flightPrefix: this.flightsWithoutRevision ? '|' : revision,
       readPrefix: this.readKeysWithoutRevision ? '|' : revision,

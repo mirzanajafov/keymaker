@@ -4,7 +4,7 @@ import type { Planted } from '../planted/planted.ts'
 import { memberOf, refuseUnknownMember } from '../schema/members.ts'
 import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads } from '../store/check-reads.ts'
-import type { Revision, SubjectRef } from '../store/tuples.ts'
+import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
 
 export type ExpandNode =
   | { kind: 'union' | 'intersection'; children: ExpandNode[] }
@@ -35,10 +35,6 @@ interface Run {
   reads: Map<string, Promise<Read>>
 }
 
-function atomOf({ type, id, relation }: SubjectRef): string {
-  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
-}
-
 export class Expander {
   private readonly reusesCuts: boolean
 
@@ -62,16 +58,17 @@ export class Expander {
   private async member(run: Run, type: string, id: string, name: string, path: ReadonlySet<string>): Promise<ExpandNode> {
     const object = `${type}:${id}`
     const key = `${object}#${name}`
+    const exhausted = run.left <= 0
+    run.left -= 1
+    if (exhausted) {
+      run.truncated = true
+      return { kind: 'truncated', object, relation: name }
+    }
     if (path.has(key)) return { kind: 'cycle', object, relation: name }
     const shared = run.shared.get(key)
     if (shared) return shared
     if (path.size > maxDepth) throw new KeymakerError('depth_exceeded', `the expansion went deeper than ${String(maxDepth)} steps`)
     if (run.deadline.aborted) throw new KeymakerError('deadline_exceeded', `the expansion ran past its ${String(this.deadlineMs)} ms deadline`)
-    if (run.left <= 0) {
-      run.truncated = true
-      return { kind: 'truncated', object, relation: name }
-    }
-    run.left -= 1
     const inside = new Set([...path, key])
     const member = memberOf(this.schema, type, name)
     const node: ExpandNode =
@@ -91,7 +88,7 @@ export class Expander {
         return
       }
       run.left -= 1
-      subjects.push(atomOf(subject))
+      subjects.push(formatSubject(subject))
     })
     const node = { kind: 'relation' as const, object: `${type}:${id}`, relation, subjects, usersets }
     return cut ? { ...node, truncated: true } : node

@@ -13,8 +13,8 @@ import type { Schema } from '@keymaker/service/schema/schema'
 import { CheckReads } from '@keymaker/service/store/check-reads'
 import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
+import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
-import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -194,22 +194,26 @@ export class Recorder {
     const asked = {
       resourceType,
       permission,
-      subject: subject.relation === '' ? `${subject.type}:${subject.id}` : `${subject.type}:${subject.id}#${subject.relation}`,
+      subject: formatSubject(subject),
       limit,
     }
     let request: Record<string, unknown> = { ...asked, consistency: this.forApi(consistency) }
     let pageConsistency = consistency
     let after: string | undefined
+    let first: Revision | undefined
     for (;;) {
       const sentAt = this.clock.now()
       try {
         const { resourceIds, lookedUpAt, cursor } = await lookupPage(request, this.system.snapshots, this.system.lookup)
         const snapshot = decodeZookie(lookedUpAt).revision
-        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, after, limit, resourceIds, more: cursor !== null })
-        after = resourceIds.at(-1)
-        if (cursor === null) return
+        first ??= snapshot
+        const more = cursor !== null
+        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
+        const last = resourceIds.at(-1)
+        if (!more || last === undefined || (after !== undefined && last <= after)) return
+        after = last
         request = { ...asked, cursor }
-        pageConsistency = { mode: 'at_exact_snapshot', zookie: snapshot }
+        pageConsistency = { mode: 'at_exact_snapshot', zookie: first }
       } catch (error) {
         this.failed(client, 'lookup', sentAt, error, pageConsistency)
         return

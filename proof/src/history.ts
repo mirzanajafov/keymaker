@@ -35,7 +35,16 @@ export type Entry =
     })
   | (Timed & { kind: 'read'; filter: TupleFilter; snapshot: Revision; tuples: Tuple[] })
   | (Timed & { kind: 'expand'; question: ExpandQuestion; snapshot: Revision; tree: ExpandNode; truncated: boolean })
-  | (Timed & { kind: 'lookup'; question: LookupQuestion; snapshot: Revision; after: string | undefined; limit: number; resourceIds: string[]; more: boolean })
+  | (Timed & {
+      kind: 'lookup'
+      question: LookupQuestion
+      snapshot: Revision
+      first: Revision
+      after: string | undefined
+      limit: number
+      resourceIds: string[]
+      more: boolean
+    })
   | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
