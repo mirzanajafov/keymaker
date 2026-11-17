@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { describe, expect, it } from 'vitest'
-import type { Entry, History } from '../src/history.ts'
-import { verify } from '../src/verify.ts'
+import type { Entry, History, Operation } from '../src/history.ts'
+import { judgeCatch, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const tuple = { objectType: 'document', objectId: 'roadmap', relation: 'viewer', subjectType: 'user', subjectId: 'bob', subjectRelation: '' }
@@ -15,6 +15,34 @@ function aWrite(revision: bigint, sentAt: number): Entry {
 function aRefusalOf(exactSnapshot: bigint, ackAt: number): Entry {
   const message = `revision ${String(exactSnapshot)} is below the GC horizon`
   return { kind: 'failure', client: 1, sentAt: ackAt - 1, ackAt, operation: 'check', code: 'revision_expired', message, exactSnapshot }
+}
+
+function aDeadlineOn(operation: Operation, ackAt: number): Entry {
+  return {
+    kind: 'failure',
+    client: 2,
+    sentAt: ackAt - 5000,
+    ackAt,
+    operation,
+    code: 'deadline_exceeded',
+    message: 'it ran past its deadline',
+    exactSnapshot: undefined,
+  }
+}
+
+function bobDeniedTheRoadmapAt(snapshot: bigint, sentAt: number): Entry {
+  return {
+    kind: 'check',
+    client: 3,
+    sentAt,
+    ackAt: sentAt + 1,
+    question: { objectType: 'document', objectId: 'roadmap', permission: 'view', subject: { type: 'user', id: 'bob', relation: '' } },
+    consistency: { mode: 'at_exact_snapshot', zookie: snapshot },
+    snapshot,
+    chosenBy: 'exact',
+    allowed: false,
+    version: undefined,
+  }
 }
 
 function aHistoryOf(entries: Entry[]): History {
@@ -49,9 +77,51 @@ describe('a refused exact snapshot', () => {
     expect(coverage.expiredRefused).toBe(1)
   })
 
-  it('counts as a wrong answer when nothing above it had been written yet', () => {
+  it('is a failed check when nothing above it had been written yet', () => {
     const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), aRefusalOf(1n, 30), aWrite(2n, 40)]))
 
-    expect(violations.map(({ message }) => message)).toEqual(['client 1: a check failed with revision_expired: revision 1 is below the GC horizon'])
+    expect(violations).toEqual([
+      {
+        kind: 'failed',
+        at: 29,
+        message: 'client 1: a check failed with revision_expired: revision 1 is below the GC horizon',
+        operation: 'check',
+        code: 'revision_expired',
+      },
+    ])
+  })
+})
+
+describe('a planted run', () => {
+  it('that ends on a deadline is a harness failure, not a catch', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), aDeadlineOn('write', 6000)]))
+
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed', by: { operation: 'write', code: 'deadline_exceeded' } })
+  })
+
+  it('is still a harness failure when an error follows a wrong answer', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), bobDeniedTheRoadmapAt(1n, 20), aDeadlineOn('check', 6000)]))
+
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed', by: { operation: 'check', code: 'deadline_exceeded' } })
+  })
+
+  it('is caught by a wrong answer', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), bobDeniedTheRoadmapAt(1n, 20)]))
+
+    expect(judgeCatch(violations, 'violation')).toEqual({
+      kind: 'caught',
+      by: { kind: 'wrong', at: 20, message: 'client 3: document:roadmap#view@user:bob at 1 answered false, and the reference says true' },
+    })
+  })
+
+  it('is caught by a check past its deadline only when that is how its bug shows', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), aDeadlineOn('check', 600)]))
+
+    expect(judgeCatch(violations, 'check-deadline')).toMatchObject({ kind: 'caught', by: { operation: 'check', code: 'deadline_exceeded' } })
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed' })
+  })
+
+  it('is missed when nothing went wrong', () => {
+    expect(judgeCatch(verify(schema, aHistoryOf([aWrite(1n, 10)])).violations, 'violation')).toEqual({ kind: 'missed' })
   })
 })

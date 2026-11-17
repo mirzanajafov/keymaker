@@ -1,7 +1,7 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
-import type { Entry, History } from './history.ts'
+import type { Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -32,10 +32,11 @@ export interface Coverage {
   expiredRefused: number
 }
 
-export interface Violation {
-  at: number
-  message: string
-}
+export type Violation = { kind: 'wrong'; at: number; message: string } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
+
+export type Symptom = 'violation' | 'check-deadline'
+
+export type CatchOutcome = { kind: 'caught'; by: Violation } | { kind: 'failed'; by: Violation } | { kind: 'missed' }
 
 export interface Verdict {
   violations: Violation[]
@@ -131,13 +132,16 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     sweepsHeldByIndex: gc.heldByIndex,
     expiredRefused: 0,
   }
-  const flag = (at: number, message: string) => violations.push({ at, message })
+  const flag = (at: number, message: string) => violations.push({ kind: 'wrong', at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
   for (const entry of entries) {
     if (entry.kind !== 'failure') continue
     if (entry.code === 'revision_expired' && entry.exactSnapshot !== undefined && sent.before(entry.ackAt) > entry.exactSnapshot) coverage.expiredRefused += 1
-    else flag(entry.sentAt, `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`)
+    else {
+      const message = `client ${String(entry.client)}: a ${entry.operation} failed with ${entry.code}: ${entry.message}`
+      violations.push({ kind: 'failed', at: entry.sentAt, message, operation: entry.operation, code: entry.code })
+    }
   }
 
   for (const check of checks) {
@@ -225,4 +229,13 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     pauses.some((pause) => pause.write !== write.id && write.sentAt > pause.startedAt && write.sentAt < pause.endedAt && write.ackAt >= pause.endedAt),
   ).length
   return { violations: violations.toSorted((a, b) => a.at - b.at), coverage }
+}
+
+export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {
+  const isSymptom = (violation: Violation) =>
+    violation.kind === 'wrong' || (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded')
+  const failed = violations.find((violation) => !isSymptom(violation))
+  if (failed) return { kind: 'failed', by: failed }
+  const [first] = violations
+  return first ? { kind: 'caught', by: first } : { kind: 'missed' }
 }

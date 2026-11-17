@@ -10,18 +10,18 @@ import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { runHarness } from '../src/harness.ts'
 import { type History, serialize } from '../src/history.ts'
-import { verify } from '../src/verify.ts'
+import { judgeCatch, type Symptom, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number }[] = [
+const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; symptom?: Symptom }[] = [
   { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'quantize-ignores-zookie', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'dedup-across-revisions', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500 },
+  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500, symptom: 'check-deadline' },
   { bug: 'cut-shared', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
   { bug: 'index-delete-shortcut', capSeconds: 20, deadlineMs: checkDeadlineMs },
@@ -58,7 +58,7 @@ describe('the random harness', () => {
     for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
   })
 
-  it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs }) => {
+  it.each(catches)('catches $bug from a fresh seed', async ({ bug, capSeconds, deadlineMs, symptom = 'violation' }) => {
     const seed = aSeed()
     const history = await runHarness({
       url: await aMigratedDatabase(),
@@ -67,12 +67,15 @@ describe('the random harness', () => {
       durationMs: capSeconds * 1000,
       bugs: [bug],
       deadlineMs,
-      stopWhen: (sofar) => verify(schema, settledPart(sofar)).violations.length > 0,
+      stopWhen: (sofar) => judgeCatch(verify(schema, settledPart(sofar)).violations, symptom).kind !== 'missed',
     })
 
-    const [first] = verify(schema, history).violations
+    const outcome = judgeCatch(verify(schema, history).violations, symptom)
 
-    expect(first, bug).toBeDefined()
-    if (first) console.info(`${bug}: first caught after ${String(Math.round(first.at - history.startedAt))} ms: ${first.message}`)
+    if (outcome.kind !== 'missed') {
+      const what = outcome.kind === 'caught' ? 'first caught' : 'a harness failure'
+      console.info(`${bug}: ${what} after ${String(Math.round(outcome.by.at - history.startedAt))} ms: ${outcome.by.message}`)
+    }
+    expect(outcome, bug).toMatchObject({ kind: 'caught' })
   })
 })
