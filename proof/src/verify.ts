@@ -465,7 +465,7 @@ export function settledPart(history: History): History {
 export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {
   const isSymptom = (violation: Violation) =>
     violation.kind === 'wrong' ||
-    (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded') ||
+    (symptom === 'check-deadline' && (violation.operation === 'check' || violation.operation === 'lookup') && violation.code === 'deadline_exceeded') ||
     (symptom === 'tuples-check' && violation.operation === 'write' && violation.code === 'violates_tuples_check')
   const first = violations.find(isSymptom)
   const failed = violations.find((violation) => !isSymptom(violation) && (first === undefined || violation.at <= first.at))

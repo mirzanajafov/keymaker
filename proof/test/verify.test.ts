@@ -107,6 +107,13 @@ describe('a planted run', () => {
     expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed' })
   })
 
+  it('counts a lookup past its deadline as the same symptom, since its candidates are confirmed by the checker', () => {
+    const { violations } = verify(schema, aHistoryOf([aWrite(1n, 10), aDeadlineOn('lookup', 600)]))
+
+    expect(judgeCatch(violations, 'check-deadline')).toMatchObject({ kind: 'caught', by: { operation: 'lookup', code: 'deadline_exceeded' } })
+    expect(judgeCatch(verify(schema, aHistoryOf([aWrite(1n, 10), aDeadlineOn('expand', 600)])).violations, 'check-deadline')).toMatchObject({ kind: 'failed' })
+  })
+
   it('leaves a refusal out of the stop check until the write above it has had time to be acknowledged', () => {
     const sofar = aHistoryOf([aWrite(1n, 10), aRefusalOf(1n, 30)])
 
