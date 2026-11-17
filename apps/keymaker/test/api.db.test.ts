@@ -35,7 +35,7 @@ describe('the HTTP API', () => {
     const app = await anAppOnAnEmptyDatabase()
 
     expect((await app.inject({ method: 'GET', url: '/health' })).json()).toEqual({ status: 'ok' })
-    for (const path of ['/v1/check', '/v1/write', '/v1/read']) {
+    for (const path of ['/v1/check', '/v1/write', '/v1/read', '/v1/expand', '/v1/lookup-resources']) {
       for (const token of [null, 'not-the-service-token-but-just-as-long']) {
         expect(await call(app, path, {}, token)).toEqual({ status: 401, body: { code: 'unauthenticated', message: 'a valid service token is required' } })
       }
@@ -189,6 +189,43 @@ describe('the HTTP API', () => {
 
     expect(first.body).toMatchObject({ tuples: ['document:roadmap#viewer@user:ann', 'document:roadmap#viewer@user:bob'], readAt: written.writtenAt })
     expect(second.body).toEqual({ tuples: ['document:roadmap#viewer@user:cat'], readAt: written.writtenAt, cursor: null })
+  })
+
+  it('expands a permission at a snapshot into its tree', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const { body: written } = await call(app, '/v1/write', writeOf('group:eng#member@user:ann', 'group:eng#member@group:ops#member'))
+
+    expect(await call(app, '/v1/expand', { resource: 'group:eng', permission: 'member', consistency: fresh(written.writtenAt) })).toEqual({
+      status: 200,
+      body: {
+        tree: {
+          kind: 'relation',
+          object: 'group:eng',
+          relation: 'member',
+          subjects: ['user:ann'],
+          usersets: [{ kind: 'relation', object: 'group:ops', relation: 'member', subjects: [], usersets: [] }],
+        },
+        truncated: false,
+        expandedAt: written.writtenAt,
+      },
+    })
+  })
+
+  it('looks up resources a page at a time from the snapshot of the first page, unchanged by later writes', async () => {
+    const app = await anAppOnAnEmptyDatabase()
+    const { body: written } = await call(app, '/v1/write', writeOf(...['d1', 'd2', 'd3'].map((id) => `document:${id}#viewer@user:bob`)))
+    const question = { resourceType: 'document', permission: 'view', subject: 'user:bob' }
+
+    const first = await call(app, '/v1/lookup-resources', { ...question, consistency: fresh(written.writtenAt), limit: 2 })
+    await call(app, '/v1/write', writeOf('document:d0#viewer@user:bob', 'document:d4#viewer@user:bob'))
+    const second = await call(app, '/v1/lookup-resources', { ...question, cursor: first.body.cursor, limit: 2 })
+
+    expect(first.body).toMatchObject({ resourceIds: ['d1', 'd2'], lookedUpAt: written.writtenAt })
+    expect(second.body).toEqual({ resourceIds: ['d3'], lookedUpAt: written.writtenAt, cursor: null })
+    expect(await call(app, '/v1/lookup-resources', { ...question, permission: 'edit', cursor: first.body.cursor })).toEqual({
+      status: 400,
+      body: { code: 'invalid_argument', message: 'the cursor was made for a different question' },
+    })
   })
 
   it('lets go of the snapshot of a check or a read that fails, so a failure never holds garbage collection back', async () => {

@@ -1,12 +1,15 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
+import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Schema } from '@keymaker/service/schema/schema'
-import { formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
+import { formatSubject, formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
 import type { Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
 type CheckEntry = Extract<Entry, { kind: 'check' }>
 type ReadEntry = Extract<Entry, { kind: 'read' }>
+type ExpandEntry = Extract<Entry, { kind: 'expand' }>
+type LookupEntry = Extract<Entry, { kind: 'lookup' }>
 
 const settleMs = 1000
 
@@ -32,11 +35,15 @@ export interface Coverage {
   sweepsHeldByInFlight: number
   sweepsHeldByIndex: number
   expiredRefused: number
+  expandsEvaluated: number
+  expandsWithCycle: number
+  lookupsPaged: number
+  candidatesRefused: number
 }
 
 export type Violation = { kind: 'wrong'; at: number; message: string } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
 
-export type Symptom = 'violation' | 'check-deadline'
+export type Symptom = 'violation' | 'check-deadline' | 'tuples-check'
 
 export type CatchOutcome = { kind: 'caught'; by: Violation } | { kind: 'failed'; by: Violation } | { kind: 'missed' }
 
@@ -66,7 +73,7 @@ function matches(tuple: Tuple, filter: TupleFilter): boolean {
 }
 
 function asked({ objectType, objectId, permission, subject }: CheckQuestion): string {
-  return `${objectType}:${objectId}#${permission}@${subject.type}:${subject.id}${subject.relation === '' ? '' : `#${subject.relation}`}`
+  return `${objectType}:${objectId}#${permission}@${formatSubject(subject)}`
 }
 
 function answers(model: ReferenceModel, { objectType, objectId, permission, subject }: CheckQuestion): boolean {
@@ -103,10 +110,138 @@ class HighestBefore {
   }
 }
 
-export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache, gc }: History): Verdict {
+function subjectAtom({ subjectType, subjectId, subjectRelation }: Tuple): string {
+  return formatSubject({ type: subjectType, id: subjectId, relation: subjectRelation })
+}
+
+function nodeAtom(node: ExpandNode): string {
+  switch (node.kind) {
+    case 'permission':
+      return `${node.object}#${node.permission}`
+    case 'relation':
+    case 'cycle':
+    case 'truncated':
+      return `${node.object}#${node.relation}`
+    default:
+      return node.kind
+  }
+}
+
+function holds(node: ExpandNode, atom: string): boolean {
+  switch (node.kind) {
+    case 'union':
+      return node.children.some((child) => holds(child, atom))
+    case 'intersection':
+      return node.children.every((child) => holds(child, atom))
+    case 'exclusion':
+      return holds(node.base, atom) && !holds(node.subtracted, atom)
+    case 'relation':
+      return node.subjects.includes(atom) || node.usersets.some((userset) => nodeAtom(userset) === atom || holds(userset, atom))
+    case 'permission':
+      return holds(node.rewrite, atom)
+    case 'arrow':
+      return node.through.some((target) => holds(target, atom))
+    case 'cycle':
+    case 'truncated':
+      return false
+  }
+}
+
+function containsCut(node: ExpandNode): boolean {
+  return node.kind === 'truncated' || ((node.kind === 'relation' || node.kind === 'arrow') && node.truncated === true) || childrenOf(node).some(containsCut)
+}
+
+function containsCycle(node: ExpandNode): boolean {
+  return node.kind === 'cycle' || childrenOf(node).some(containsCycle)
+}
+
+function childrenOf(node: ExpandNode): ExpandNode[] {
+  switch (node.kind) {
+    case 'union':
+    case 'intersection':
+      return node.children
+    case 'exclusion':
+      return [node.base, node.subtracted]
+    case 'relation':
+      return node.usersets
+    case 'permission':
+      return [node.rewrite]
+    case 'arrow':
+      return node.through
+    case 'cycle':
+    case 'truncated':
+      return []
+  }
+}
+
+function listingProblem(node: ExpandNode, owner: string, stored: ReadonlyMap<string, readonly Tuple[]>): string | undefined {
+  const cut = (node.kind === 'relation' || node.kind === 'arrow') && node.truncated === true
+  const differ = (listed: string[], expected: string[], what: string) =>
+    (cut ? listed.every((atom) => expected.includes(atom)) : listed.join(' ') === expected.join(' '))
+      ? undefined
+      : `lists [${listed.join(', ')}] ${what}, and the reference has [${expected.join(', ')}]`
+  let problem: string | undefined
+  if (node.kind === 'relation') {
+    const listed = [...node.subjects, ...node.usersets.map(nodeAtom)].sort()
+    const expected = (stored.get(`${node.object}#${node.relation}`) ?? []).map(subjectAtom).sort()
+    problem = differ(listed, expected, `for ${node.object}#${node.relation}`)
+  } else if (node.kind === 'arrow') {
+    const listed = node.through.map((target) => ('object' in target ? target.object : target.kind)).sort()
+    const expected = (stored.get(`${owner}#${node.tupleset}`) ?? [])
+      .filter(({ subjectRelation }) => subjectRelation === '')
+      .map(subjectAtom)
+      .sort()
+    problem = differ(listed, expected, `through ${owner}#${node.tupleset}`)
+  }
+  const inside = node.kind === 'relation' || node.kind === 'permission' ? node.object : owner
+  for (const child of childrenOf(node)) problem ??= listingProblem(child, inside, stored)
+  return problem
+}
+
+function expandProblem(
+  expand: ExpandEntry,
+  stored: ReadonlyMap<string, readonly Tuple[]>,
+  atoms: ReadonlySet<string>,
+  model: ReferenceModel,
+): string | undefined {
+  const { objectType, objectId, permission } = expand.question
+  const cut = containsCut(expand.tree)
+  if (cut !== expand.truncated) return `says truncated is ${String(expand.truncated)}, and its tree ${cut ? 'has a' : 'has no'} cut`
+  const listing = listingProblem(expand.tree, `${objectType}:${objectId}`, stored)
+  if (listing !== undefined || expand.truncated) return listing
+  const members = model.members(objectType, objectId, permission)
+  for (const atom of new Set([...atoms, ...members])) {
+    const held = holds(expand.tree, atom)
+    if (held !== members.has(atom)) return `gives ${String(held)} for ${atom}, and the reference says ${String(members.has(atom))}`
+  }
+  return undefined
+}
+
+function lookupProblem(
+  { question: { resourceType, permission, subject }, snapshot, first, after, limit, resourceIds, more }: LookupEntry,
+  model: ReferenceModel,
+): string | undefined {
+  if (snapshot !== first) return `was read at ${String(snapshot)}, not at its first page's snapshot ${String(first)}`
+  if (after !== undefined && resourceIds.some((id) => id <= after)) return `returned [${resourceIds.join(', ')}], which doesn't move past its cursor`
+  if (more && resourceIds.length === 0) return 'said more pages follow from an empty page'
+  const atom = formatSubject(subject)
+  const allowed = model
+    .objectsOf(resourceType)
+    .filter((id) => model.members(resourceType, id, permission).has(atom))
+    .sort()
+    .filter((id) => after === undefined || id > after)
+  const page = allowed.slice(0, limit)
+  if (page.join(' ') !== resourceIds.join(' ')) return `returned [${resourceIds.join(', ')}], and the reference has [${page.join(', ')}]`
+  if (more !== allowed.length > limit) return `said ${more ? 'more' : 'no more'} pages follow, and the reference has ${String(allowed.length)} ids from there`
+  return undefined
+}
+
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache, gc, lookup }: History): Verdict {
   const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
   const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
+  const expands = entries.filter((entry): entry is ExpandEntry => entry.kind === 'expand')
+  const lookups = entries.filter((entry): entry is LookupEntry => entry.kind === 'lookup')
   const writeAt = new Map(writes.map((write) => [write.revision, write]))
   const acknowledged = new HighestBefore(writes.map(({ ackAt, revision }) => ({ at: ackAt, revision })))
   const sent = new HighestBefore(writes.map(({ sentAt, revision }) => ({ at: sentAt, revision })))
@@ -133,6 +268,10 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     sweepsHeldByInFlight: gc.heldByInFlight,
     sweepsHeldByIndex: gc.heldByIndex,
     expiredRefused: 0,
+    expandsEvaluated: expands.filter(({ truncated }) => !truncated).length,
+    expandsWithCycle: expands.filter(({ tree, truncated }) => !truncated && containsCycle(tree)).length,
+    lookupsPaged: lookups.filter(({ after }) => after !== undefined).length,
+    candidatesRefused: lookup.candidatesRefused,
   }
   const flag = (at: number, message: string) => violations.push({ kind: 'wrong', at, message })
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
@@ -174,7 +313,12 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
   const transitions = new Map<string, Transition[]>()
   const checksAt = Map.groupBy(checks, ({ snapshot }) => snapshot)
   const readsAt = Map.groupBy(reads, ({ snapshot }) => snapshot)
-  const last = [...writeAt.keys(), ...checksAt.keys(), ...readsAt.keys()].reduce((highest, revision) => (revision > highest ? revision : highest), 0n)
+  const expandsAt = Map.groupBy(expands, ({ snapshot }) => snapshot)
+  const lookupsAt = Map.groupBy(lookups, ({ snapshot }) => snapshot)
+  const last = [...writeAt.keys(), ...checksAt.keys(), ...readsAt.keys(), ...expandsAt.keys(), ...lookupsAt.keys()].reduce(
+    (highest, revision) => (revision > highest ? revision : highest),
+    0n,
+  )
   const state = new Map<string, Tuple>()
   let model = evaluate(schema, [])
   for (let revision = 0n; revision <= last; revision += 1n) {
@@ -202,6 +346,27 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
           `client ${String(read.client)}: a read of ${JSON.stringify(read.filter)} at ${String(revision)} returned ${String(actual.length)} tuples, and the reference has ${String(expected.length)}`,
         )
       }
+    }
+    const expandsHere = expandsAt.get(revision) ?? []
+    if (expandsHere.length > 0) {
+      const stored = Map.groupBy(state.values(), ({ objectType, objectId, relation }) => `${objectType}:${objectId}#${relation}`)
+      const atoms = new Set([...state.values()].map(subjectAtom))
+      for (const expand of expandsHere) {
+        const problem = expandProblem(expand, stored, atoms, model)
+        const { objectType, objectId, permission } = expand.question
+        if (problem)
+          flag(expand.sentAt, `client ${String(expand.client)}: an expand of ${objectType}:${objectId}#${permission} at ${String(revision)} ${problem}`)
+      }
+    }
+    for (const found of lookupsAt.get(revision) ?? []) {
+      const problem = lookupProblem(found, model)
+      const { resourceType, permission, subject } = found.question
+      const from = found.after === undefined ? '' : ` after '${found.after}'`
+      if (problem)
+        flag(
+          found.sentAt,
+          `client ${String(found.client)}: a lookup of ${resourceType}#${permission} for ${formatSubject(subject)} at ${String(revision)}${from} ${problem}`,
+        )
     }
     for (const [key, question] of watched) {
       const allowed = answers(model, question)
@@ -240,7 +405,9 @@ export function settledPart(history: History): History {
 
 export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {
   const isSymptom = (violation: Violation) =>
-    violation.kind === 'wrong' || (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded')
+    violation.kind === 'wrong' ||
+    (symptom === 'check-deadline' && violation.operation === 'check' && violation.code === 'deadline_exceeded') ||
+    (symptom === 'tuples-check' && violation.operation === 'write' && violation.code === 'violates_tuples_check')
   const first = violations.find(isSymptom)
   const failed = violations.find((violation) => !isSymptom(violation) && (first === undefined || violation.at <= first.at))
   if (failed) return { kind: 'failed', by: failed }

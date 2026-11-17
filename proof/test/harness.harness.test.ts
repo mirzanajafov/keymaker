@@ -15,7 +15,7 @@ import { judgeCatch, type Symptom, settledPart, verify } from '../src/verify.ts'
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
 const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; symptom?: Symptom }[] = [
-  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs, symptom: 'tuples-check' },
   { bug: 'quantize-ignores-zookie', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
   { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
@@ -27,6 +27,9 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'index-delete-shortcut', capSeconds: 30, deadlineMs: checkDeadlineMs },
   { bug: 'gc-early', capSeconds: 130, deadlineMs: checkDeadlineMs },
   { bug: 'gc-past-index', capSeconds: 120, deadlineMs: checkDeadlineMs },
+  { bug: 'expand-reuses-cut', capSeconds: 190, deadlineMs: checkDeadlineMs },
+  { bug: 'lookup-unchecked', capSeconds: 10, deadlineMs: checkDeadlineMs },
+  { bug: 'lookup-skips-usersets', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
 
 function aSeed(): number {

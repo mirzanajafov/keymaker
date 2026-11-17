@@ -6,7 +6,7 @@ import { refuseOutsideSchema } from '../schema/conformance.ts'
 import type { Schema } from '../schema/schema.ts'
 import { TupleStore } from '../store/tuple-store.ts'
 import { formatTuple } from '../store/tuples.ts'
-import { encodeCursor, parseRead, parseWrite } from './requests.ts'
+import { parseRead, parseWrite, readCursor } from './requests.ts'
 import { ServiceTokenGuard } from './service-token.guard.ts'
 
 @Controller('v1')
@@ -37,6 +37,6 @@ export class TuplesController {
     const page = found.slice(0, limit).map(formatTuple)
     const readAt = encodeZookie({ epoch: this.snapshots.epoch, revision: held.revision })
     const last = page.at(-1)
-    return { tuples: page, readAt, cursor: found.length > limit && last !== undefined ? encodeCursor(readAt, last, filter) : null }
+    return { tuples: page, readAt, cursor: found.length > limit && last !== undefined ? readCursor(readAt, last, filter) : null }
   }
 }

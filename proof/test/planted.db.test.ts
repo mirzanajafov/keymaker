@@ -10,7 +10,7 @@ import type { Revision, Update } from '@keymaker/service/store/tuples'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Version } from '../src/history.ts'
 import { type Delay, Recorder } from '../src/recorder.ts'
-import { verify } from '../src/verify.ts'
+import { judgeCatch, verify } from '../src/verify.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const anHour = 3_600_000
@@ -99,6 +99,34 @@ describe('sequence-revision', () => {
 
     expect(violations).toEqual([])
     expect(coverage).toMatchObject({ checks: 3, newEnemyCases: 1 })
+  })
+
+  it('counts a revoke the database refuses, because the grant it revokes committed first at a higher revision, as its catch', async () => {
+    const revisionTaken = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    let holdNext = false
+    const recorder = await aRecorder(await aMigratedDatabase(), ['sequence-revision'], {
+      delay: async (point) => {
+        if (!holdNext || point !== 'write-after-revision') return false
+        holdNext = false
+        revisionTaken.resolve(undefined)
+        await release.promise
+        return true
+      },
+    })
+
+    await recorder.write(0, [touch('document:plans#viewer@user:carol')])
+    holdNext = true
+    const revoke = recorder.write(1, [remove('document:roadmap#viewer@user:bob')])
+    await revisionTaken.promise
+    await recorder.write(2, [touch('document:roadmap#viewer@user:bob')])
+    release.resolve(undefined)
+    await revoke
+    const { violations } = verify(schema, recorder.history())
+
+    expect(violations).toMatchObject([{ kind: 'failed', operation: 'write', code: 'violates_tuples_check' }])
+    expect(judgeCatch(violations, 'tuples-check')).toMatchObject({ kind: 'caught' })
+    expect(judgeCatch(violations, 'violation')).toMatchObject({ kind: 'failed' })
   })
 
   it('catches a snapshot that changes after it was answered and cached, and the new enemy it lets through, when revisions come from a sequence', async () => {
@@ -445,5 +473,151 @@ describe('gc-past-index', () => {
     const { violations } = await aRevokeSweptBeforeTheIndexReadsIt(['gc-past-index'])
 
     expect(violations.map(({ message }) => message)).toEqual(['client 2: document:roadmap#view@user:bob at 3 answered true, and the reference says false'])
+  })
+})
+
+describe('expand-reuses-cut', () => {
+  async function anExpandOfAPlanBannedThroughACycle(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [
+        touch('document:plan#editor@group:a#member'),
+        touch('document:plan#banned@group:b#member'),
+        touch('group:a#member@user:alice'),
+        touch('group:a#member@group:b#member'),
+        touch('group:b#member@user:bob'),
+        touch('group:b#member@group:a#member'),
+      ]),
+    )
+    await recorder.expand(1, { objectType: 'document', objectId: 'plan', permission: 'edit' }, { mode: 'at_exact_snapshot', zookie: written })
+    return verify(schema, recorder.history())
+  }
+
+  it('expands a node in full on every path where it is not its own ancestor', async () => {
+    const { violations, coverage } = await anExpandOfAPlanBannedThroughACycle([])
+
+    expect(violations).toEqual([])
+    expect(coverage).toMatchObject({ expandsEvaluated: 1, expandsWithCycle: 1 })
+  })
+
+  it('catches a group expanded under a cut on the editors path and reused for the banned, which lets a banned member edit', async () => {
+    const { violations } = await anExpandOfAPlanBannedThroughACycle(['expand-reuses-cut'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: an expand of document:plan#edit at 1 gives true for user:alice, and the reference says false',
+    ])
+  })
+})
+
+describe('lookup-unchecked', () => {
+  async function bobsDocumentsWithOneBanned(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [touch('document:d1#viewer@user:bob'), touch('document:d2#viewer@user:bob'), touch('document:d2#banned@user:bob')]),
+    )
+    await recorder.lookup(1, { resourceType: 'document', permission: 'view', subject: bob }, { mode: 'at_exact_snapshot', zookie: written }, 3)
+    return verify(schema, recorder.history())
+  }
+
+  it('leaves out a candidate the check refuses', async () => {
+    const { violations, coverage } = await bobsDocumentsWithOneBanned([])
+
+    expect(violations).toEqual([])
+    expect(coverage.candidatesRefused).toBe(1)
+  })
+
+  it('catches a banned document returned because nothing checked the candidates', async () => {
+    const { violations } = await bobsDocumentsWithOneBanned(['lookup-unchecked'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: a lookup of document#view for user:bob at 1 returned [d1, d2], and the reference has [d1]',
+    ])
+  })
+})
+
+describe('lookup-skips-usersets', () => {
+  async function bobsDocumentsDirectAndThroughAGroup(bugs: readonly PlantedBug[]) {
+    const recorder = await aRecorder(await aMigratedDatabase(), bugs)
+    const written = await revisionOf(
+      recorder.write(0, [touch('group:eng#member@user:bob'), touch('document:d1#viewer@group:eng#member'), touch('document:d2#viewer@user:bob')]),
+    )
+    await recorder.lookup(1, { resourceType: 'document', permission: 'view', subject: bob }, { mode: 'at_exact_snapshot', zookie: written }, 3)
+    return verify(schema, recorder.history())
+  }
+
+  it('walks back through a group the subject is in', async () => {
+    expect((await bobsDocumentsDirectAndThroughAGroup([])).violations).toEqual([])
+  })
+
+  it('catches a document shared with a group of the subject, missed by a walk that follows only plain subjects', async () => {
+    const { violations } = await bobsDocumentsDirectAndThroughAGroup(['lookup-skips-usersets'])
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 1: a lookup of document#view for user:bob at 1 returned [d2], and the reference has [d1, d2]',
+    ])
+  })
+})
+
+describe('Expand and LookupResources through an intersection, an exclusion and a userset that names a permission', () => {
+  const seniors = compileSchema(
+    [
+      'definition user {}',
+      'definition team {',
+      '  relation member: user',
+      '  relation lead: user',
+      '  permission senior = member & lead',
+      '}',
+      'definition doc {',
+      '  relation reader: user | team#senior',
+      '  relation blocked: user',
+      '  permission read = reader - blocked',
+      '}',
+    ].join('\n'),
+  )
+  const asked = (id: string) => ({ resourceType: 'doc', permission: 'read', subject: { type: 'user', id, relation: '' } })
+
+  async function readersOfThreeDocs(bugs: readonly PlantedBug[]) {
+    const recorder = await Recorder.start(await aMigratedDatabase(), seniors, { bugs, quantumMs: anHour, delay: () => Promise.resolve(false) })
+    onTestFinished(() => recorder.close())
+    const written = await revisionOf(
+      recorder.write(0, [
+        touch('team:core#member@user:ann'),
+        touch('team:core#lead@user:ann'),
+        touch('team:core#member@user:bob'),
+        touch('doc:plan#reader@team:core#senior'),
+        touch('doc:memo#reader@user:bob'),
+        touch('doc:memo#blocked@user:bob'),
+        touch('doc:spec#reader@user:ann'),
+        touch('doc:spec#blocked@user:cat'),
+      ]),
+    )
+    const exact = { mode: 'at_exact_snapshot', zookie: written } as const
+    for (const id of ['plan', 'memo', 'spec']) await recorder.expand(1, { objectType: 'doc', objectId: id, permission: 'read' }, exact)
+    for (const id of ['ann', 'bob']) await recorder.lookup(2, asked(id), exact, 3)
+    return { recorder, verdict: verify(seniors, recorder.history()) }
+  }
+
+  it('agrees with the reference on every tree and every page', async () => {
+    const { recorder, verdict } = await readersOfThreeDocs([])
+
+    expect(verdict.violations).toEqual([])
+    expect(verdict.coverage).toMatchObject({ expandsEvaluated: 3, candidatesRefused: 2 })
+    expect(recorder.entries.flatMap((entry) => (entry.kind === 'lookup' ? [entry.resourceIds] : []))).toEqual([['plan', 'spec'], []])
+  })
+
+  it('catches the candidates an exclusion or an intersection refuses when nothing checks them', async () => {
+    const { verdict } = await readersOfThreeDocs(['lookup-unchecked'])
+
+    expect(verdict.violations.map(({ message }) => message)).toEqual([
+      'client 2: a lookup of doc#read for user:bob at 1 returned [memo, plan], and the reference has []',
+    ])
+  })
+
+  it('catches a document reached only through a userset that names a permission, missed by a walk over plain subjects', async () => {
+    const { verdict } = await readersOfThreeDocs(['lookup-skips-usersets'])
+
+    expect(verdict.violations.map(({ message }) => message)).toEqual([
+      'client 2: a lookup of doc#read for user:ann at 1 returned [spec], and the reference has [plan, spec]',
+    ])
   })
 })

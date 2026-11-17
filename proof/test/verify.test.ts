@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
+import type { ExpandNode } from '@keymaker/service/lookup/expander'
+import { tuple as parsed } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import type { Entry, History, Operation } from '../src/history.ts'
 import { judgeCatch, settledPart, verify } from '../src/verify.ts'
@@ -66,6 +68,7 @@ function aHistoryOf(entries: Entry[]): History {
       walksBelowIndex: 0,
     },
     gc: { sweeps: 0, horizonRaises: 0, rowsCollected: 0, heldByInFlight: 0, heldByIndex: 0 },
+    lookup: { candidatesRefused: 0 },
   }
 }
 
@@ -136,5 +139,115 @@ describe('a planted run', () => {
 
   it('is missed when nothing went wrong', () => {
     expect(judgeCatch(verify(schema, aHistoryOf([aWrite(1n, 10)])).violations, 'violation')).toEqual({ kind: 'missed' })
+  })
+})
+
+function aWorldWritten(...tuples: string[]): Entry {
+  return { kind: 'write', id: 1, client: 0, sentAt: 10, ackAt: 11, updates: tuples.map((text) => ({ op: 'touch', tuple: parsed(text) })), revision: 1n }
+}
+
+function relation(object: string, name: string, subjects: string[], usersets: ExpandNode[] = []): ExpandNode {
+  return { kind: 'relation', object, relation: name, subjects, usersets }
+}
+
+function anExpandOfEng(tree: ExpandNode, truncated = false): Entry {
+  return {
+    kind: 'expand',
+    client: 4,
+    sentAt: 20,
+    ackAt: 21,
+    question: { objectType: 'group', objectId: 'eng', permission: 'member' },
+    snapshot: 1n,
+    tree,
+    truncated,
+  }
+}
+
+function aLookupPage(after: string | undefined, limit: number, resourceIds: string[], more: boolean, snapshot = 1n): Entry {
+  const question = { resourceType: 'document', permission: 'view', subject: { type: 'user', id: 'bob', relation: '' } }
+  return { kind: 'lookup', client: 5, sentAt: 30, ackAt: 31, question, snapshot, first: 1n, after, limit, resourceIds, more }
+}
+
+describe('an expand', () => {
+  const eng = aWorldWritten('group:eng#member@user:ann', 'group:eng#member@group:ops#member', 'group:ops#member@user:bob')
+
+  it('agrees with the reference when every relation lists what is stored and the tree gives the reference members', () => {
+    const tree = relation('group:eng', 'member', ['user:ann'], [relation('group:ops', 'member', ['user:bob'])])
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(tree)])).violations).toEqual([])
+  })
+
+  it('is wrong when a relation lists other subjects than the ones stored', () => {
+    const { violations } = verify(schema, aHistoryOf([eng, anExpandOfEng(relation('group:eng', 'member', ['user:ann']))]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 4: an expand of group:eng#member at 1 lists [user:ann] for group:eng#member, and the reference has [group:ops#member, user:ann]',
+    ])
+  })
+
+  it('accepts a cut relation that lists part of what is stored, and evaluates nothing when truncated', () => {
+    const cut: ExpandNode = { kind: 'relation', object: 'group:eng', relation: 'member', subjects: ['user:ann'], usersets: [], truncated: true }
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(cut, true)])).violations).toEqual([])
+  })
+
+  it('is wrong when it says it was truncated and nothing in its tree was cut, or the other way round', () => {
+    const whole = relation('group:eng', 'member', ['user:ann'], [relation('group:ops', 'member', ['user:bob'])])
+    const cut = relation('group:eng', 'member', ['user:ann'], [{ kind: 'truncated', object: 'group:ops', relation: 'member' }])
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(whole, true), anExpandOfEng(cut, false)])).violations.map(({ message }) => message)).toEqual([
+      'client 4: an expand of group:eng#member at 1 says truncated is true, and its tree has no cut',
+      'client 4: an expand of group:eng#member at 1 says truncated is false, and its tree has a cut',
+    ])
+  })
+
+  it('is wrong when its tree gives a member the reference does not, as when a cut shows up where no cycle is', () => {
+    const tree = relation('group:eng', 'member', ['user:ann'], [{ kind: 'cycle', object: 'group:ops', relation: 'member' }])
+
+    expect(verify(schema, aHistoryOf([eng, anExpandOfEng(tree)])).violations.map(({ message }) => message)).toEqual([
+      'client 4: an expand of group:eng#member at 1 gives false for user:bob, and the reference says true',
+    ])
+  })
+})
+
+describe('a lookup', () => {
+  const shared = aWorldWritten('document:d1#viewer@user:bob', 'document:d2#viewer@user:bob', 'document:d3#viewer@user:bob', 'document:d3#banned@user:bob')
+
+  it('agrees with the reference page by page', () => {
+    const pages = [aLookupPage(undefined, 1, ['d1'], true), aLookupPage('d1', 1, ['d2'], false)]
+
+    expect(verify(schema, aHistoryOf([shared, ...pages])).violations).toEqual([])
+  })
+
+  it('is wrong when a page holds an id the reference refuses', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage(undefined, 2, ['d1', 'd3'], false)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 5: a lookup of document#view for user:bob at 1 returned [d1, d3], and the reference has [d1, d2]',
+    ])
+  })
+
+  it('is wrong when a later page is read at another snapshot than the first page', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage('d1', 1, ['d2'], false, 2n)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      "client 5: a lookup of document#view for user:bob at 2 after 'd1' was read at 2, not at its first page's snapshot 1",
+    ])
+  })
+
+  it('is wrong when a page does not move past its cursor', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage('d2', 1, ['d1'], true)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      "client 5: a lookup of document#view for user:bob at 1 after 'd2' returned [d1], which doesn't move past its cursor",
+    ])
+  })
+
+  it('is wrong when it stops before the reference does', () => {
+    const { violations } = verify(schema, aHistoryOf([shared, aLookupPage(undefined, 1, ['d1'], false)]))
+
+    expect(violations.map(({ message }) => message)).toEqual([
+      'client 5: a lookup of document#view for user:bob at 1 said no more pages follow, and the reference has 2 ids from there',
+    ])
   })
 })

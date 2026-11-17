@@ -1,9 +1,10 @@
 import { KeymakerError } from '../errors.ts'
 import type { GroupIndex, IndexCoverage } from '../groups/group-index.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { Member, Rewrite, Schema } from '../schema/schema.ts'
+import { memberOf, refuseUnknownMember } from '../schema/members.ts'
+import type { Rewrite, Schema } from '../schema/schema.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
-import type { Revision, SubjectRef } from '../store/tuples.ts'
+import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
 import { type Flight, InFlight } from './in-flight.ts'
 import { Lru } from './lru.ts'
@@ -98,7 +99,7 @@ interface Shared {
 }
 
 export const checkDeadlineMs = 5000
-const maxDepth = 64
+export const maxDepth = 64
 const queriesPerCheck = 8
 const cachedAnswers = 100_000
 const cachedSubjects = 200_000
@@ -115,6 +116,10 @@ function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal
     depth: here.depth + 1,
     signal,
   }
+}
+
+function rootOf(walk: Walk): Frame {
+  return { ancestors: new Map(), chain: [], depth: 0, signal: walk.deadline }
 }
 
 function merge(into: Outcome, from: Outcome): void {
@@ -198,29 +203,47 @@ export class Checker {
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
     const { objectType, objectId, permission, subject } = question
-    if (!this.schema.types.get(objectType)?.members.has(permission)) {
-      throw new KeymakerError('invalid_argument', `type '${objectType}' has no relation or permission '${permission}'`)
-    }
-    const deadline = AbortSignal.timeout(this.deadlineMs)
-    const subjectKey = subject.relation === '' ? `${subject.type}:${subject.id}` : nodeKey(subject.type, subject.id, subject.relation)
+    const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: !trace, deadline: AbortSignal.timeout(this.deadlineMs) })
+    const traced: TraceNode[] | undefined = trace ? [] : undefined
+    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], rootOf(walk), 'any', traced)
+    return { allowed: allowed.has(objectId), trace: traced?.[0] }
+  }
+
+  async allowedAmong(
+    objectType: string,
+    objectIds: readonly string[],
+    permission: string,
+    subject: SubjectRef,
+    snapshot: Revision,
+    deadline: AbortSignal,
+  ): Promise<Set<string>> {
+    const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: true, deadline })
+    const { allowed } = await this.evaluate(walk, objectType, permission, objectIds, rootOf(walk), 'all', undefined)
+    return allowed
+  }
+
+  private startWalk(
+    objectType: string,
+    permission: string,
+    subject: SubjectRef,
+    snapshot: Revision,
+    { reusesAnswers, deadline }: { reusesAnswers: boolean; deadline: AbortSignal },
+  ): Walk {
+    refuseUnknownMember(this.schema, objectType, permission)
     this.checks += 1
     const revision = `${String(snapshot)}|`
-    const walk = {
+    return {
       check: this.checks,
       subject,
-      subjectKey,
+      subjectKey: formatSubject(subject),
       answerPrefix: this.answerKeysWithoutRevision ? '|' : revision,
       flightPrefix: this.flightsWithoutRevision ? '|' : revision,
       readPrefix: this.readKeysWithoutRevision ? '|' : revision,
-      reusesAnswers: !trace,
+      reusesAnswers,
       snapshot,
       gate: new Gate(queriesPerCheck),
       deadline,
     }
-    const traced: TraceNode[] | undefined = trace ? [] : undefined
-    const root = { ancestors: new Map<string, number>(), chain: [], depth: 0, signal: deadline }
-    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], root, 'any', traced)
-    return { allowed: allowed.has(objectId), trace: traced?.[0] }
   }
 
   private async evaluate(
@@ -320,7 +343,7 @@ export class Checker {
       async (share) => {
         if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
         const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
-        const member = this.member(type, relation)
+        const member = memberOf(this.schema, type, relation)
         const computed =
           member.kind === 'relation'
             ? await this.relation(walk, type, relation, ids, here, need, node)
@@ -608,11 +631,5 @@ export class Checker {
   private checkpoint(walk: Walk, signal: AbortSignal): void {
     if (walk.deadline.aborted) throw new KeymakerError('deadline_exceeded', `the check ran past its ${String(this.deadlineMs)} ms deadline`)
     signal.throwIfAborted()
-  }
-
-  private member(type: string, relation: string): Member {
-    const member = this.schema.types.get(type)?.members.get(relation)
-    if (!member) throw new Error(`the schema has no ${type}#${relation}, which a stored tuple reaches`)
-    return member
   }
 }

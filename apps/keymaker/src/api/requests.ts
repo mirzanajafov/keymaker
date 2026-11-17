@@ -3,6 +3,7 @@ import type { CheckQuestion } from '../check/checker.ts'
 import type { Consistency } from '../check/snapshots.ts'
 import { decodeZookie } from '../check/zookie.ts'
 import { KeymakerError } from '../errors.ts'
+import type { LookupQuestion } from '../lookup/lookup.ts'
 import { namePattern } from '../schema/schema.ts'
 import type { Precondition, SubjectRef, Tuple, TupleFilter, Update } from '../store/tuples.ts'
 
@@ -11,8 +12,8 @@ type Body = Record<string, unknown>
 const idPattern = /^[A-Za-z0-9_/-]{1,128}$/
 const maxUpdates = 1000
 const maxPreconditions = 100
-const defaultReadLimit = 100
-const maxReadLimit = 1000
+const defaultPageLimit = 100
+const maxPageLimit = 1000
 
 export interface CheckRequest {
   question: CheckQuestion
@@ -29,6 +30,20 @@ export interface ReadRequest {
   filter: TupleFilter
   consistency: Consistency
   after: Tuple | undefined
+  limit: number
+}
+
+export interface ExpandRequest {
+  objectType: string
+  objectId: string
+  permission: string
+  consistency: Consistency
+}
+
+export interface LookupRequest {
+  question: LookupQuestion
+  consistency: Consistency
+  after: string | undefined
   limit: number
 }
 
@@ -152,16 +167,34 @@ export function parseWrite(value: unknown): WriteRequest {
   return { updates, preconditions }
 }
 
+function digestOf(fields: readonly (string | undefined)[]): string {
+  return createHash('sha256')
+    .update(JSON.stringify(fields.map((value) => value ?? null)))
+    .digest('base64url')
+    .slice(0, 22)
+}
+
 function filterDigest({ objectType, objectId, relation, subjectType, subjectId, subjectRelation }: TupleFilter): string {
-  const fields = [objectType, objectId, relation, subjectType, subjectId, subjectRelation].map((value) => value ?? null)
-  return createHash('sha256').update(JSON.stringify(fields)).digest('base64url').slice(0, 22)
+  return digestOf([objectType, objectId, relation, subjectType, subjectId, subjectRelation])
 }
 
-export function encodeCursor(readAt: string, last: string, filter: TupleFilter): string {
-  return Buffer.from(JSON.stringify({ readAt, after: last, filter: filterDigest(filter) })).toString('base64url')
+function questionDigest({ resourceType, permission, subject }: LookupQuestion): string {
+  return digestOf([resourceType, permission, subject.type, subject.id, subject.relation])
 }
 
-function decodeCursor(value: unknown, filter: TupleFilter): { consistency: Consistency; after: Tuple } {
+function encodeCursor(at: string, after: string, digest: string): string {
+  return Buffer.from(JSON.stringify({ at, after, digest })).toString('base64url')
+}
+
+export function readCursor(readAt: string, last: string, filter: TupleFilter): string {
+  return encodeCursor(readAt, last, filterDigest(filter))
+}
+
+export function lookupCursor(lookedUpAt: string, last: string, question: LookupQuestion): string {
+  return encodeCursor(lookedUpAt, last, questionDigest(question))
+}
+
+function decodeCursor(value: unknown, digest: string, madeFor: string): { consistency: Consistency; after: string } {
   const cursorText = text(value, 'cursor')
   let decoded: unknown
   try {
@@ -169,19 +202,45 @@ function decodeCursor(value: unknown, filter: TupleFilter): { consistency: Consi
   } catch {
     throw invalid(`'${cursorText}' is not a cursor`)
   }
-  const cursor = body(decoded, 'the cursor', ['readAt', 'after', 'filter'])
-  if (cursor.filter !== filterDigest(filter)) throw invalid('the cursor was made for a different filter')
-  return { consistency: { mode: 'at_exact_snapshot', zookie: decodeZookie(text(cursor.readAt, 'cursor.readAt')) }, after: parseTuple(cursor.after) }
+  const cursor = body(decoded, 'the cursor', ['at', 'after', 'digest'])
+  if (cursor.digest !== digest) throw invalid(`the cursor was made for a different ${madeFor}`)
+  return { consistency: { mode: 'at_exact_snapshot', zookie: decodeZookie(text(cursor.at, 'cursor.at')) }, after: text(cursor.after, 'cursor.after') }
+}
+
+function pageLimit(value: unknown): number {
+  const limit = value ?? defaultPageLimit
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > maxPageLimit) {
+    throw invalid(`limit must be an integer from 1 to ${String(maxPageLimit)}`)
+  }
+  return limit
 }
 
 export function parseRead(value: unknown): ReadRequest {
   const request = body(value, 'the read', ['filter', 'consistency', 'cursor', 'limit'])
-  const limit = request.limit ?? defaultReadLimit
-  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > maxReadLimit) {
-    throw invalid(`limit must be an integer from 1 to ${String(maxReadLimit)}`)
-  }
+  const limit = pageLimit(request.limit)
   const filter = parseFilter(request.filter)
   if (request.cursor === undefined) return { filter, consistency: parseConsistency(request.consistency), after: undefined, limit }
   if (request.consistency !== undefined) throw invalid('a read with a cursor reads the snapshot of the first page, so it takes no consistency')
-  return { filter, ...decodeCursor(request.cursor, filter), limit }
+  const { consistency, after } = decodeCursor(request.cursor, filterDigest(filter), 'filter')
+  return { filter, consistency, after: parseTuple(after), limit }
+}
+
+export function parseExpand(value: unknown): ExpandRequest {
+  const request = body(value, 'the expand', ['resource', 'permission', 'consistency'])
+  const { type: objectType, id: objectId } = parseObject(text(request.resource, 'resource'), 'resource')
+  return { objectType, objectId, permission: name(text(request.permission, 'permission'), 'permission'), consistency: parseConsistency(request.consistency) }
+}
+
+export function parseLookup(value: unknown): LookupRequest {
+  const request = body(value, 'the lookup', ['resourceType', 'permission', 'subject', 'consistency', 'cursor', 'limit'])
+  const limit = pageLimit(request.limit)
+  const question = {
+    resourceType: name(text(request.resourceType, 'resourceType'), 'resourceType'),
+    permission: name(text(request.permission, 'permission'), 'permission'),
+    subject: parseSubject(text(request.subject, 'subject')),
+  }
+  if (request.cursor === undefined) return { question, consistency: parseConsistency(request.consistency), after: undefined, limit }
+  if (request.consistency !== undefined) throw invalid('a lookup with a cursor reads the snapshot of the first page, so it takes no consistency')
+  const { consistency, after } = decodeCursor(request.cursor, questionDigest(question), 'question')
+  return { question, consistency, after: id(after, 'cursor.after'), limit }
 }

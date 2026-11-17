@@ -3,18 +3,28 @@ import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/
 import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
+import { lookupPage } from '@keymaker/service/api/lookup-page'
+import { decodeZookie, encodeZookie } from '@keymaker/service/check/zookie'
 import { KeymakerError } from '@keymaker/service/errors'
+import { Expander } from '@keymaker/service/lookup/expander'
+import { Lookup, type LookupQuestion } from '@keymaker/service/lookup/lookup'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { CheckReads } from '@keymaker/service/store/check-reads'
 import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
-import type { Revision, TupleFilter, Update } from '@keymaker/service/store/tuples'
-import type { Entry, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
+import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
+import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
 
 export type Delay = (point: DelayPoint, detail: string) => Promise<boolean>
+
+function codeOf(error: unknown): string {
+  if (error instanceof KeymakerError) return error.code
+  if (error instanceof Error && 'constraint' in error && typeof error.constraint === 'string') return `violates_${error.constraint}`
+  return 'unexpected'
+}
 
 function preciseNow(): number {
   return performance.timeOrigin + performance.now()
@@ -41,6 +51,8 @@ interface System {
   consumer: IndexConsumer
   sweeper: Sweeper
   checker: Checker
+  expander: Expander
+  lookup: Lookup
 }
 
 class PauseLog {
@@ -109,8 +121,11 @@ export class Recorder {
       sweepEveryMs === undefined
         ? new Sweeper(store, snapshots, consumer.index, planted, 0)
         : Sweeper.start(store, snapshots, consumer.index, planted, { windowMs: 0, everyMs: sweepEveryMs })
-    const checker = new Checker(schema, new CheckReads(database), planted, consumer.index, deadlineMs)
-    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker }, clock, pauseLog, quantumMs)
+    const reads = new CheckReads(database)
+    const checker = new Checker(schema, reads, planted, consumer.index, deadlineMs)
+    const expander = new Expander(schema, reads, planted, deadlineMs)
+    const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
+    const recorder = new Recorder({ database, store, snapshots, consumer, sweeper, checker, expander, lookup }, clock, pauseLog, quantumMs)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -159,6 +174,50 @@ export class Recorder {
     }
   }
 
+  async expand(client: number, question: ExpandQuestion, consistency: RecordedConsistency): Promise<void> {
+    const sentAt = this.clock.now()
+    try {
+      const { revision: snapshot, release } = await this.system.snapshots.hold(this.forService(consistency))
+      const { objectType, objectId, permission } = question
+      const { tree, truncated } = await this.system.expander.expand(objectType, objectId, permission, snapshot).finally(release)
+      this.entries.push({ kind: 'expand', client, sentAt, ackAt: this.clock.now(), question, snapshot, tree, truncated })
+    } catch (error) {
+      this.failed(client, 'expand', sentAt, error, consistency)
+    }
+  }
+
+  async lookup(client: number, question: LookupQuestion, consistency: RecordedConsistency, limit: number): Promise<void> {
+    const { resourceType, permission, subject } = question
+    const asked = {
+      resourceType,
+      permission,
+      subject: formatSubject(subject),
+      limit,
+    }
+    let request: Record<string, unknown> = { ...asked, consistency: this.forApi(consistency) }
+    let pageConsistency = consistency
+    let after: string | undefined
+    let first: Revision | undefined
+    for (;;) {
+      const sentAt = this.clock.now()
+      try {
+        const { resourceIds, lookedUpAt, cursor } = await lookupPage(request, this.system.snapshots, this.system.lookup)
+        const snapshot = decodeZookie(lookedUpAt).revision
+        first ??= snapshot
+        const more = cursor !== null
+        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
+        const last = resourceIds.at(-1)
+        if (!more || last === undefined || (after !== undefined && last <= after)) return
+        after = last
+        request = { ...asked, cursor }
+        pageConsistency = { mode: 'at_exact_snapshot', zookie: first }
+      } catch (error) {
+        this.failed(client, 'lookup', sentAt, error, pageConsistency)
+        return
+      }
+    }
+  }
+
   async writeContent(client: number, document: string, editor: string): Promise<Version | undefined> {
     const checkStartedAt = this.clock.now()
     const answer = await this.check(
@@ -182,6 +241,7 @@ export class Recorder {
       clockSlackMs: this.clock.slackMs,
       cache: { ...this.system.checker.stats },
       gc: { ...this.system.sweeper.stats },
+      lookup: { ...this.system.lookup.stats },
     }
   }
 
@@ -210,13 +270,18 @@ export class Recorder {
     return write.revision
   }
 
+  private forApi(consistency: RecordedConsistency): { mode: string; zookie?: string } {
+    if (consistency.mode === 'minimize_latency' || consistency.mode === 'fully_consistent') return consistency
+    return { mode: consistency.mode, zookie: encodeZookie({ epoch: this.system.snapshots.epoch, revision: consistency.zookie }) }
+  }
+
   private forService(consistency: RecordedConsistency): Consistency {
     if (consistency.mode === 'minimize_latency' || consistency.mode === 'fully_consistent') return consistency
     return { mode: consistency.mode, zookie: { epoch: this.system.snapshots.epoch, revision: consistency.zookie } }
   }
 
   private failed(client: number, operation: Operation, sentAt: number, error: unknown, consistency?: RecordedConsistency): void {
-    const code = error instanceof KeymakerError ? error.code : 'unexpected'
+    const code = codeOf(error)
     const message = error instanceof Error ? error.message : String(error)
     const exactSnapshot = consistency?.mode === 'at_exact_snapshot' ? consistency.zookie : undefined
     this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })

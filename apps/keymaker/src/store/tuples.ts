@@ -40,7 +40,10 @@ export interface Change {
   tuple: Tuple
 }
 
+export function formatSubject({ type, id, relation }: SubjectRef): string {
+  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
+}
+
 export function formatTuple({ objectType, objectId, relation, subjectType, subjectId, subjectRelation }: Tuple): string {
-  const subject = `${subjectType}:${subjectId}${subjectRelation === '' ? '' : `#${subjectRelation}`}`
-  return `${objectType}:${objectId}#${relation}@${subject}`
+  return `${objectType}:${objectId}#${relation}@${formatSubject({ type: subjectType, id: subjectId, relation: subjectRelation })}`
 }
