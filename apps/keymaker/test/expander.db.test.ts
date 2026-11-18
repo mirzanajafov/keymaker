@@ -3,8 +3,9 @@ import { checkDeadlineMs } from '../src/check/checker.ts'
 import { Expander, type ExpandNode, maxExpandNodes } from '../src/lookup/expander.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
+import { CheckReads } from '../src/store/check-reads.ts'
 import { Database } from '../src/store/database.ts'
-import { CountingReads, documentsSchema } from './support/checks.ts'
+import { documentsSchema } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)
@@ -15,7 +16,7 @@ async function aWorld(tuples: readonly string[]) {
   const head = await store.write(tuples.map(create))
   const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
-  const reads = new CountingReads(database)
+  const reads = new CheckReads(database)
   return { store, head, reads, expander: new Expander(schema, reads, nothingPlanted) }
 }
 

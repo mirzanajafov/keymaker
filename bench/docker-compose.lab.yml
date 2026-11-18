@@ -1,0 +1,41 @@
+name: keymaker-lab
+
+services:
+  postgres:
+    extends:
+      file: ../docker-compose.yml
+      service: postgres
+    cpuset: "0-11"
+    mem_limit: 3g
+    shm_size: 256m
+    command: [postgres, -c, synchronous_commit=on, -c, fsync=on, -c, shared_buffers=1GB]
+    ports: !override
+      - "127.0.0.1:5461:5432"
+    volumes: !override
+      - worlds:/var/lib/postgresql
+    healthcheck: !reset null
+
+  keymaker:
+    image: keymaker-lab-service:${COMMIT:-none}
+    init: true
+    cpuset: "0-11"
+    mem_limit: 2g
+    environment:
+      DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker}
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      CHECK_CACHES: ${CHECK_CACHES:-on}
+      GROUP_INDEX: ${GROUP_INDEX:-on}
+    ports:
+      - "127.0.0.1:3161:3160"
+
+  k6:
+    image: grafana/k6:1.8.2
+    entrypoint: [sleep, infinity]
+    cpuset: "12-15"
+    mem_limit: 1536m
+    volumes:
+      - ./k6:/scripts:ro
+      - ./raw:/raw
+
+volumes:
+  worlds:

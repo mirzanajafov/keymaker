@@ -98,6 +98,21 @@ export function membersWorld(members: number): SmallWorld {
   }
 }
 
+const smallWorlds = new Map<string, () => SmallWorld>([
+  ...[1, 2, 4, 8, 16, 32].map((depth) => [`depth-${String(depth)}`, () => depthWorld(depth)] as const),
+  ...[10, 100, 1000, 10_000].map((width) => [`width-${String(width)}`, () => widthWorld(width)] as const),
+  ...[10, 1000].map((groups) => [`fan-in-${String(groups)}`, () => fanInWorld(groups)] as const),
+  ...[1000, 10_000, 100_000].map((members) => [`members-${String(members)}`, () => membersWorld(members)] as const),
+])
+
+export const smallWorldNames = [...smallWorlds.keys()]
+
+export function smallWorld(name: string): SmallWorld {
+  const make = smallWorlds.get(name)
+  if (make === undefined) throw new Error(`there is no small world called ${name}`)
+  return make()
+}
+
 function layered(count: number, shares: readonly number[], random: Random, prefix: string): { ids: string[]; parents: [string, string][] } {
   const ids = Array.from({ length: count }, (_, n) => `${prefix}_${String(n)}`)
   const parents: [string, string][] = []

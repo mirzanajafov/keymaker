@@ -6,8 +6,8 @@ import { documentsSchemaFile } from '../../src/schema/documents.ts'
 
 export const serviceToken = 'test-only-service-token-not-a-secret'
 
-export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
-  const app = await createApp({
+export function aConfig(url: string, overrides: Partial<Config> = {}): Config {
+  return {
     port: 0,
     databaseUrl: url,
     serviceToken,
@@ -16,8 +16,14 @@ export async function anApp(url: string, overrides: Partial<Config> = {}): Promi
     indexFullReadTimeoutMs: 10_000,
     gcWindowMs: 7_200_000,
     gcSweepMs: 60_000,
+    checkCaches: true,
+    groupIndex: true,
     ...overrides,
-  })
+  }
+}
+
+export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
+  const app = await createApp(aConfig(url, overrides))
   onTestFinished(() => app.close())
   await app.init()
   await app.getHttpAdapter().getInstance().ready()
@@ -29,12 +35,19 @@ export interface Reply {
   body: Record<string, unknown>
 }
 
+const authorized = (token: string | null) => (token === null ? {} : { authorization: `Bearer ${token}` })
+
 export async function call(app: NestFastifyApplication, path: string, payload: unknown, token: string | null = serviceToken): Promise<Reply> {
   const response = await app.inject({
     method: 'POST',
     url: path,
     payload: JSON.stringify(payload),
-    headers: { 'content-type': 'application/json', ...(token === null ? {} : { authorization: `Bearer ${token}` }) },
+    headers: { 'content-type': 'application/json', ...authorized(token) },
   })
+  return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
+}
+
+export async function getFrom(app: NestFastifyApplication, path: string, token: string | null = serviceToken): Promise<Reply> {
+  const response = await app.inject({ method: 'GET', url: path, headers: authorized(token) })
   return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
 }

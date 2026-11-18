@@ -3,6 +3,7 @@ import type { GroupIndex, IndexCoverage } from '../groups/group-index.ts'
 import type { Planted } from '../planted/planted.ts'
 import { memberOf, refuseUnknownMember } from '../schema/members.ts'
 import type { Rewrite, Schema } from '../schema/schema.ts'
+import { Histogram } from '../stats/histogram.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
 import { Gate } from './gate.ts'
@@ -98,6 +99,11 @@ interface Shared {
   exact: boolean
 }
 
+interface CheckerOptions {
+  deadlineMs?: number
+  caches?: boolean
+}
+
 export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
@@ -172,6 +178,7 @@ export class Checker {
     walksPastIndex: 0,
     walksBelowIndex: 0,
   }
+  readonly evaluation = new Histogram()
   private readonly answers = new Lru<boolean>(cachedAnswers)
   private readonly sharedReads = new Lru<HeldSubject[]>(cachedSubjects, (held) => Math.max(1, held.length))
   private readonly answerKeysWithoutRevision: boolean
@@ -183,6 +190,8 @@ export class Checker {
   private readonly servesStaleIndex: boolean
   private readonly answersInFlight = new InFlight<Shared>()
   private readonly readsInFlight = new InFlight<HeldSubject[]>()
+  private readonly deadlineMs: number
+  private readonly caches: boolean
   private checks = 0
 
   constructor(
@@ -190,8 +199,10 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     private readonly groups: GroupIndex,
-    private readonly deadlineMs = checkDeadlineMs,
+    { deadlineMs = checkDeadlineMs, caches = true }: CheckerOptions = {},
   ) {
+    this.deadlineMs = deadlineMs
+    this.caches = caches
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
     this.readKeysWithoutRevision = planted.bugs.has('read-cache-no-revision')
     this.cachesInexactAnswers = planted.bugs.has('cut-cached')
@@ -205,7 +216,9 @@ export class Checker {
     const { objectType, objectId, permission, subject } = question
     const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: !trace, deadline: AbortSignal.timeout(this.deadlineMs) })
     const traced: TraceNode[] | undefined = trace ? [] : undefined
+    const started = performance.now()
     const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], rootOf(walk), 'any', traced)
+    this.evaluation.record(performance.now() - started)
     return { allowed: allowed.has(objectId), trace: traced?.[0] }
   }
 
@@ -337,17 +350,13 @@ export class Checker {
   ): Promise<Outcome> {
     if (open.length === 0) return { allowed: new Set(), denied: new Map() }
     const ids = open.map(({ id }) => id)
+    if (!this.caches) return this.compute(walk, type, relation, ids, frame, need, node)
     return this.answersInFlight.run(
       open.map(({ flightKey }) => flightKey),
       walk.check,
       async (share) => {
         if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
-        const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
-        const member = memberOf(this.schema, type, relation)
-        const computed =
-          member.kind === 'relation'
-            ? await this.relation(walk, type, relation, ids, here, need, node)
-            : await this.rewrite(walk, type, member.rewrite, ids, here, need, node)
+        const computed = await this.compute(walk, type, relation, ids, frame, need, node)
         for (const { id, answerKey, flightKey } of open) {
           const low = computed.denied.get(id)
           if (computed.allowed.has(id)) {
@@ -363,6 +372,14 @@ export class Checker {
         return computed
       },
     )
+  }
+
+  private async compute(walk: Walk, type: string, relation: string, ids: string[], frame: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
+    const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
+    const member = memberOf(this.schema, type, relation)
+    return member.kind === 'relation'
+      ? this.relation(walk, type, relation, ids, here, need, node)
+      : this.rewrite(walk, type, member.rewrite, ids, here, need, node)
   }
 
   private async computeAndJoin(
@@ -567,6 +584,7 @@ export class Checker {
     kind: 'usersets' | 'objects',
     node: TraceNode | undefined,
   ): Promise<HeldSubject[]> {
+    if (!this.caches) return this.read(walk, signal, () => this.reads.subjects(type, ids, relation, walk.snapshot, kind))
     const found: HeldSubject[] = []
     const joining: [Unread, Flight<HeldSubject[]>][] = []
     const missing: Unread[] = []

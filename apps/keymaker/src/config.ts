@@ -9,6 +9,8 @@ export interface Config {
   indexFullReadTimeoutMs: number
   gcWindowMs: number
   gcSweepMs: number
+  checkCaches: boolean
+  groupIndex: boolean
 }
 
 const shortestServiceToken = 32
@@ -27,6 +29,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     indexFullReadTimeoutMs: readInteger(env, 'INDEX_FULL_READ_TIMEOUT_MS', 60_000, 1000, 3_600_000),
     gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
+    checkCaches: readSwitch(env, 'CHECK_CACHES'),
+    groupIndex: readSwitch(env, 'GROUP_INDEX'),
   }
 }
 
@@ -36,6 +40,13 @@ function readInteger(env: NodeJS.ProcessEnv, name: string, fallback: number, min
   const value = Number(raw)
   if (!/^\d+$/.test(raw) || value < min || value > max) throw new Error(`${name} must be an integer between ${String(min)} and ${String(max)}, got "${raw}"`)
   return value
+}
+
+function readSwitch(env: NodeJS.ProcessEnv, name: string): boolean {
+  const raw = env[name]
+  if (raw === undefined || raw === '' || raw === 'on') return true
+  if (raw === 'off') return false
+  throw new Error(`${name} must be "on" or "off", got "${raw}"`)
 }
 
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import pg from 'pg'
 import { KeymakerError } from '../errors.ts'
+import { Histogram } from '../stats/histogram.ts'
 import { Listener } from './listener.ts'
 
 const queryCanceled = '57014'
@@ -18,6 +19,7 @@ export interface Queryable {
 }
 
 export class Database implements Queryable {
+  readonly poolWait = new Histogram()
   private readonly pool: pg.Pool
   private readonly logger = new Logger(Database.name)
 
@@ -37,11 +39,20 @@ export class Database implements Queryable {
   }
 
   async query<Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<Row[]> {
-    return this.run<Row>(this.pool, sql, params)
+    const client = await this.connect()
+    let failed = false
+    try {
+      return await this.run<Row>(client, sql, params)
+    } catch (error) {
+      failed = true
+      throw error
+    } finally {
+      client.release(failed)
+    }
   }
 
   async transaction<T>(mode: TransactionMode, work: (transaction: Queryable) => Promise<T>, statementTimeoutMs = this.statementTimeoutMs): Promise<T> {
-    const client = await this.pool.connect()
+    const client = await this.connect()
     let broken = false
     try {
       await client.query(begin[mode])
@@ -66,14 +77,21 @@ export class Database implements Queryable {
     return Listener.start(this.url, channel, onNotify)
   }
 
+  private async connect(): Promise<pg.PoolClient> {
+    const asked = performance.now()
+    const client = await this.pool.connect()
+    this.poolWait.record(performance.now() - asked)
+    return client
+  }
+
   private async run<Row extends pg.QueryResultRow>(
-    queryable: pg.Pool | pg.PoolClient,
+    client: pg.PoolClient,
     sql: string,
     params: unknown[],
     statementTimeoutMs = this.statementTimeoutMs,
   ): Promise<Row[]> {
     try {
-      return (await queryable.query<Row>(sql, params)).rows
+      return (await client.query<Row>(sql, params)).rows
     } catch (error) {
       if (error instanceof pg.DatabaseError && error.code === queryCanceled && statementTimeoutMs !== noStatementTimeout) {
         throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(statementTimeoutMs)} ms statement timeout`)

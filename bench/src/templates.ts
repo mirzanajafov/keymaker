@@ -1,11 +1,7 @@
-import { createApp } from '@keymaker/service/bootstrap'
-import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { migrate } from '@keymaker/service/store/migrations'
 import pg from 'pg'
 import { copyIntoTuples, loadThroughWrite } from './load.ts'
 import { type OrgSizes, orgWorld, type SmallWorld } from './worlds.ts'
-
-const builderToken = 'bench-template-builder-token-not-a-secret'
 
 function databaseUrl(adminUrl: string, name: string): string {
   const url = new URL(adminUrl)
@@ -13,7 +9,7 @@ function databaseUrl(adminUrl: string, name: string): string {
   return url.toString()
 }
 
-async function onAdmin<Row extends pg.QueryResultRow>(adminUrl: string, sql: string, params: unknown[] = []): Promise<Row[]> {
+export async function onAdmin<Row extends pg.QueryResultRow>(adminUrl: string, sql: string, params: unknown[] = []): Promise<Row[]> {
   const client = new pg.Client(adminUrl)
   await client.connect()
   try {
@@ -23,7 +19,33 @@ async function onAdmin<Row extends pg.QueryResultRow>(adminUrl: string, sql: str
   }
 }
 
-export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<void> {
+const templatePrefix = 'keymaker_world_'
+
+export function templateName(world: string): string {
+  return `${templatePrefix}${world.replaceAll('-', '_')}`
+}
+
+export interface BuildTarget {
+  name: string
+  url: string
+}
+
+export interface ServiceForLoading {
+  start(target: BuildTarget): Promise<string>
+  stop(): Promise<void>
+}
+
+export function loadThroughService(service: ServiceForLoading, serviceToken: string, { tuples }: SmallWorld): (target: BuildTarget) => Promise<void> {
+  return async (target) => {
+    try {
+      await loadThroughWrite(await service.start(target), serviceToken, tuples)
+    } finally {
+      await service.stop()
+    }
+  }
+}
+
+export async function buildTemplate(adminUrl: string, name: string, load: (target: BuildTarget) => Promise<void>): Promise<void> {
   const existing = await onAdmin(adminUrl, 'SELECT 1 FROM pg_database WHERE datname = $1', [name])
   if (existing.length > 0) throw new Error(`the template ${name} exists already, and a template is built only once`)
   const building = `${name}_building`
@@ -32,7 +54,7 @@ export async function buildTemplate(adminUrl: string, name: string, load: (datab
   try {
     const url = databaseUrl(adminUrl, building)
     await migrate(url)
-    await load(url)
+    await load({ name: building, url })
     await onAdmin(url, 'VACUUM (FREEZE, ANALYZE)')
     await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
     await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} RENAME TO ${pg.escapeIdentifier(name)}`)
@@ -55,23 +77,12 @@ export async function cloneWorld(adminUrl: string, template: string, name: strin
   return databaseUrl(adminUrl, name)
 }
 
-export async function loadSmallWorld(databaseUrl: string, { tuples }: SmallWorld): Promise<void> {
-  const app = await createApp({
-    port: 0,
-    databaseUrl,
-    serviceToken: builderToken,
-    schemaFile: documentsSchemaFile,
-    quantumMs: 1000,
-    indexFullReadTimeoutMs: 60_000,
-    gcWindowMs: 3_600_000,
-    gcSweepMs: 3_600_000,
-  })
-  try {
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    await loadThroughWrite(await app.getUrl(), builderToken, tuples)
-  } finally {
-    await app.close()
-  }
+export async function templates(adminUrl: string): Promise<{ name: string; bytes: number }[]> {
+  return onAdmin(
+    adminUrl,
+    'SELECT datname AS name, pg_database_size(datname)::float8 AS bytes FROM pg_database WHERE datistemplate AND starts_with(datname, $1) ORDER BY datname',
+    [templatePrefix],
+  )
 }
 
 export async function loadOrg(databaseUrl: string, seed: number, sizes?: OrgSizes): Promise<void> {
