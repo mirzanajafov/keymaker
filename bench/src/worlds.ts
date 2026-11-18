@@ -29,7 +29,8 @@ export const orgSizes: OrgSizes = { users: 100_000, groups: 10_000, folders: 50_
 
 const groupLayers = [0.3, 0.4, 0.25, 0.02, 0.012, 0.008, 0.006, 0.004]
 const folderLayers = [0.1, 0.2, 0.25, 0.2, 0.15, 0.1]
-const outsider = 'user:outsider'
+const outsiderId = 'outsider'
+const outsider = `user:${outsiderId}`
 
 function tuple(objectType: string, objectId: string, relation: string, subjectType: string, subjectId: string, subjectRelation = ''): Tuple {
   return { objectType, objectId, relation, subjectType, subjectId, subjectRelation }
@@ -75,7 +76,7 @@ export function fanInWorld(groups: number): SmallWorld {
     tuples: [
       sharedWithGroup('document', 'doc', 'viewer', `fan_${String(groups - 1)}`),
       sharedWithGroup('document', 'locked', 'viewer', 'outsiders'),
-      tuple('group', 'outsiders', 'member', 'user', 'outsider'),
+      tuple('group', 'outsiders', 'member', 'user', outsiderId),
       ...Array.from({ length: groups }, (_, n) => tuple('group', `fan_${String(n)}`, 'member', 'user', 'fan')),
     ],
     asked: { allowed: viewing('doc', 'user:fan'), denied: viewing('locked', 'user:fan') },

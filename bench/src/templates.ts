@@ -26,20 +26,26 @@ async function onAdmin<Row extends pg.QueryResultRow>(adminUrl: string, sql: str
 export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<void> {
   const existing = await onAdmin(adminUrl, 'SELECT 1 FROM pg_database WHERE datname = $1', [name])
   if (existing.length > 0) throw new Error(`the template ${name} exists already, and a template is built only once`)
-  const building = pg.escapeIdentifier(`${name}_building`)
-  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${building}`)
-  await onAdmin(adminUrl, `CREATE DATABASE ${building}`)
+  const building = `${name}_building`
+  await dropBuild(adminUrl, building)
+  await onAdmin(adminUrl, `CREATE DATABASE ${pg.escapeIdentifier(building)}`)
   try {
-    const url = databaseUrl(adminUrl, `${name}_building`)
+    const url = databaseUrl(adminUrl, building)
     await migrate(url)
     await load(url)
     await onAdmin(url, 'VACUUM (FREEZE, ANALYZE)')
-    await onAdmin(adminUrl, `ALTER DATABASE ${building} RENAME TO ${pg.escapeIdentifier(name)}`)
+    await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+    await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} RENAME TO ${pg.escapeIdentifier(name)}`)
   } catch (error) {
-    await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${building} WITH (FORCE)`).catch(() => undefined)
+    await dropBuild(adminUrl, building).catch(() => undefined)
     throw error
   }
-  await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(name)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+}
+
+async function dropBuild(adminUrl: string, building: string): Promise<void> {
+  const [found] = await onAdmin<{ datistemplate: boolean }>(adminUrl, 'SELECT datistemplate FROM pg_database WHERE datname = $1', [building])
+  if (found?.datistemplate) await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} WITH IS_TEMPLATE false`)
+  if (found) await onAdmin(adminUrl, `DROP DATABASE ${pg.escapeIdentifier(building)} WITH (FORCE)`)
 }
 
 export async function cloneWorld(adminUrl: string, template: string, name: string): Promise<string> {
@@ -60,8 +66,8 @@ export async function loadSmallWorld(databaseUrl: string, { tuples }: SmallWorld
     gcWindowMs: 3_600_000,
     gcSweepMs: 3_600_000,
   })
-  await app.listen({ port: 0, host: '127.0.0.1' })
   try {
+    await app.listen({ port: 0, host: '127.0.0.1' })
     await loadThroughWrite(await app.getUrl(), builderToken, tuples)
   } finally {
     await app.close()

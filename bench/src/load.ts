@@ -29,7 +29,7 @@ export async function loadThroughWrite(baseUrl: string, serviceToken: string, tu
   return writtenAt
 }
 
-const copyEscapes: Partial<Record<string, string>> = { '\\': '\\\\', '\t': '\\t', '\n': '\\n', '\r': '\\r' }
+const copyEscapes: Record<string, string> = { '\\': '\\\\', '\t': '\\t', '\n': '\\n', '\r': '\\r' }
 
 function copyField(field: string): string {
   return field.replace(/[\\\t\n\r]/g, (character) => copyEscapes[character] ?? character)

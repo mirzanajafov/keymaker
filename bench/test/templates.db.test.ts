@@ -44,6 +44,9 @@ describe('a world template', () => {
       const url = await cloneWorld(adminUrl, template, run)
       expect(await tuplesIn(url)).toEqual([{ count: 4, low: 1, high: 1 }])
       expect(await queryRows(url, "SELECT count(*) > 0 AS analyzed FROM pg_stats WHERE tablename = 'tuples'")).toEqual([{ analyzed: true }])
+      expect(await queryRows(url, "SELECT relpages > 0 AND relallfrozen = relpages AS frozen FROM pg_class WHERE relname = 'tuples'")).toEqual([
+        { frozen: true },
+      ])
     }
     await expect(buildTemplate(adminUrl, template, () => Promise.resolve())).rejects.toThrow(`the template ${template} exists already`)
   })
@@ -59,6 +62,21 @@ describe('a world template', () => {
     expect(await databasesStartingWith(template)).toEqual([])
     await queryRows(adminUrl, `CREATE DATABASE ${plain}`)
     await expect(cloneWorld(adminUrl, plain, aName('run'))).rejects.toThrow(`${plain} is not a finished template`)
+  })
+
+  it('publishes a finished template in one rename, after cleaning up a build that died already locked as a template', async () => {
+    const template = aName('world')
+    const leftover = `${template}_building`
+    dropAfterwards(template)
+    dropAfterwards(leftover)
+    await queryRows(adminUrl, `CREATE DATABASE ${leftover}`)
+    await queryRows(adminUrl, `ALTER DATABASE ${leftover} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+
+    await buildTemplate(adminUrl, template, () => Promise.resolve())
+
+    expect(await queryRows(adminUrl, `SELECT datname, datistemplate, datallowconn FROM pg_database WHERE starts_with(datname, '${template}')`)).toEqual([
+      { datname: template, datistemplate: true, datallowconn: false },
+    ])
   })
 
   it('holds org copied in at one revision, which a service on a clone answers from', async () => {
