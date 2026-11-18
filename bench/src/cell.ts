@@ -2,7 +2,8 @@ import { mkdir } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import { type ClientResult, runChecks } from './k6.ts'
+import type { ClockOffset } from './clock.ts'
+import { type ClientResult, measuredWindow, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
 import { type Latency, latencyOf, statsSince } from './stats.ts'
@@ -21,6 +22,7 @@ export interface CellResult {
   cell: Cell
   commit: string
   startedAt: string
+  clock: ClockOffset
   valid: boolean
   client: ClientResult
   service: {
@@ -56,23 +58,24 @@ export async function runCell(
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
   await cloneWorld(adminUrl, templateName(cell.world), runDatabase)
   const startedAt = new Date().toISOString()
-  const { run, quiet, postgresBefore, postgresAfter, keymaker, settings } = await withCleanup(
+  const { run, clock, quiet, postgresBefore, postgresAfter, keymaker, settings } = await withCleanup(
     async () => {
       await lab.serve(runDatabase, cell.switches)
       await sleep(settleMs)
       refuseLowMemory(sampling)
+      const offset = await lab.clockOffset()
       const before = await lab.cgroupOf('postgres')
       const checks = await runChecks(lab, question, cell.rate, cell.seconds, rawDir)
       const [after, service, runQuiet] = await Promise.all([
         lab.cgroupOf('postgres'),
         lab.cgroupOf('keymaker'),
-        quietOfRun(sampling, { startedAt: checks.before.at, endedAt: checks.after.at }, referenceProcessorPerformance),
+        quietOfRun(sampling, measuredWindow(checks, offset), referenceProcessorPerformance),
       ])
       const settingRows = await onAdmin<{ name: string; setting: string }>(
         adminUrl,
         "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
       )
-      return { run: checks, quiet: runQuiet, postgresBefore: before, postgresAfter: after, keymaker: service, settings: settingRows }
+      return { run: checks, clock: offset, quiet: runQuiet, postgresBefore: before, postgresAfter: after, keymaker: service, settings: settingRows }
     },
     async () => {
       await lab.stopService()
@@ -89,6 +92,7 @@ export async function runCell(
       cell,
       commit: lab.commit,
       startedAt,
+      clock,
       valid: client.dropped === 0 && client.failedRequests === 0,
       client,
       service: {
@@ -112,20 +116,31 @@ export async function runCell(
   }
 }
 
-export async function runUntilQuiet(
+export type Outcome<T> = { quiet: true; attempts: T[]; counted: T } | { quiet: false; attempts: T[] }
+
+export async function rerunWhileNoisy<T extends { result: { quiet: { noise: readonly string[] } } }>(
+  attempt: (number: number) => Promise<T>,
+): Promise<Outcome<T>> {
+  const attempts: T[] = []
+  for (let number = 1; number <= 1 + noiseRetries; number += 1) {
+    const tried = await attempt(number)
+    attempts.push(tried)
+    if (tried.result.quiet.noise.length === 0) return { quiet: true, attempts, counted: tried }
+    console.info(`attempt ${String(number)} was noisy: ${tried.result.quiet.noise.join(', ')}`)
+  }
+  return { quiet: false, attempts }
+}
+
+export function runUntilQuiet(
   lab: Lab,
   sampling: Sampling,
   cell: Cell,
   rawDir: string,
   referenceProcessorPerformance?: number,
-): Promise<{ attempts: CellResult[]; stats: ServiceStats }> {
-  const attempts: CellResult[] = []
-  for (let attempt = 1; ; attempt += 1) {
-    const attemptDir = `${rawDir}/attempt-${String(attempt)}`
+): Promise<Outcome<{ result: CellResult; stats: ServiceStats }>> {
+  return rerunWhileNoisy(async (number) => {
+    const attemptDir = `${rawDir}/attempt-${String(number)}`
     await mkdir(fileURLToPath(new URL(`../raw/${attemptDir}/`, import.meta.url)), { recursive: true })
-    const { result, stats } = await runCell(lab, sampling, cell, attemptDir, referenceProcessorPerformance)
-    attempts.push(result)
-    if (result.quiet.noise.length === 0 || attempt > noiseRetries) return { attempts, stats }
-    console.info(`attempt ${String(attempt)} was noisy, running it again: ${result.quiet.noise.join(', ')}`)
-  }
+    return runCell(lab, sampling, cell, attemptDir, referenceProcessorPerformance)
+  })
 }

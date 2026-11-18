@@ -24,8 +24,12 @@ export function lineSampler<T>(
     if (!stopping) failure ??= new Error(`the ${name} sampler exited with ${String(code ?? signal)}`)
   })
   createInterface({ input: child.stdout }).on('line', (line) => {
-    const sample = parse(line, Date.now())
-    if (sample !== undefined) samples.push(sample)
+    try {
+      const sample = parse(line, Date.now())
+      if (sample !== undefined) samples.push(sample)
+    } catch (error) {
+      failure ??= new Error(`the ${name} sampler printed a line it can't read`, { cause: error })
+    }
   })
   return {
     samples,

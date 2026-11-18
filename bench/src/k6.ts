@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import type { Window } from './quiet.ts'
 import { parseStats } from './stats.ts'
 import type { Question } from './worlds.ts'
 
@@ -30,10 +32,11 @@ export interface ChecksRun {
   client: ClientResult
   before: StatsRead
   after: StatsRead
+  startedAt: number
+  endedAt: number
 }
 
 const warmUpSeconds = 2
-const clockSkewMs = 2000
 
 function number(fields: Record<string, unknown>, name: string): number {
   const value = fields[name]
@@ -88,13 +91,22 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     '/scripts/check.ts',
   ])
   const consoleText = await readFile(fileURLToPath(new URL(`../raw/${consoleFile}`, import.meta.url)), 'utf8')
-  const endedAt = Date.now()
-  const before = statsLogged(consoleText, 'before')
-  const after = statsLogged(consoleText, 'after')
-  if (before.at < startedAt - clockSkewMs || after.at > endedAt + clockSkewMs) {
+  return {
+    client: parseK6Summary(output),
+    before: statsLogged(consoleText, 'before'),
+    after: statsLogged(consoleText, 'after'),
+    startedAt,
+    endedAt: Date.now(),
+  }
+}
+
+export function measuredWindow(run: ChecksRun, { offsetMs, uncertaintyMs }: ClockOffset): Window {
+  const window = { startedAt: run.before.at - offsetMs, endedAt: run.after.at - offsetMs }
+  const warmUpMs = warmUpSeconds * 1000
+  if (window.startedAt < run.startedAt + warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
     throw new Error(
-      `k6 read the stats at ${String(before.at)} and ${String(after.at)}, outside the run from ${String(startedAt)} to ${String(endedAt)}, so the VM's clock is off`,
+      `with the VM's clock ${String(Math.round(offsetMs))} ms off Windows', k6's stats reads land at ${String(window.startedAt)} and ${String(window.endedAt)}, outside its run from ${String(run.startedAt)} to ${String(run.endedAt)} and past its warm-up`,
     )
   }
-  return { client: parseK6Summary(output), before, after }
+  return window
 }

@@ -39,12 +39,11 @@ if (cell.seconds < shortestRunSeconds)
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = fileURLToPath(new URL(`../raw/${rawDir}/`, import.meta.url))
 await mkdir(directory, { recursive: true })
-const { stats, ...result } = await withLab((lab) =>
-  withSampling(async (sampling) => {
-    const session = await waitUntilQuiet(sampling)
-    return { session, ...(await runUntilQuiet(lab, sampling, cell, rawDir)) }
-  }),
+const { session, outcome } = await withLab((lab) =>
+  withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await runUntilQuiet(lab, sampling, cell, rawDir) })),
 )
-await writeFile(`${directory}summary.json`, `${JSON.stringify(result, null, 2)}\n`)
-await writeFile(`${directory}stats.json`, `${JSON.stringify(stats)}\n`)
-console.info(JSON.stringify(result, null, 2))
+const summary = { session, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }
+await writeFile(`${directory}summary.json`, `${JSON.stringify(summary, null, 2)}\n`)
+if (outcome.quiet) await writeFile(`${directory}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
+console.info(JSON.stringify(summary, null, 2))
+if (!outcome.quiet) throw new Error(`every attempt at the cell was noisy, so it counts as contaminated`)

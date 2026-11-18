@@ -3,16 +3,21 @@ import { noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } 
 import type { VmSample } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
+const intervalMs = 5000
+
 const aWindowsSample = (at: number, overrides: Partial<WindowsSample> = {}): WindowsSample => ({
   at,
+  receivedAt: at,
   processorPerformance: 150,
   outsideVmPercent: 2,
+  vmCores: 1,
   availableMb: 9000,
   ...overrides,
 })
 
 const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => ({
   at,
+  vmCores: 1,
   othersCores: 0.1,
   othersIoMBps: 0.2,
   cpuSome: 0.5,
@@ -32,35 +37,39 @@ const aState = (overrides: Partial<WindowsState> = {}): WindowsState => ({
   ...overrides,
 })
 
-const everyFiveSeconds = (count: number) => Array.from({ length: count }, (_, n) => n * 5000)
+const everyInterval = (count: number) => Array.from({ length: count }, (_, n) => n * intervalMs)
+
+function samplesOver(count: number): [WindowsSample[], VmSample[]] {
+  const times = everyInterval(count)
+  return [times.map((at) => aWindowsSample(at)), times.map((at) => aVmSample(at))]
+}
 
 function aQuietRun(overrides: Partial<RunQuiet> = {}): RunQuiet {
-  const times = everyFiveSeconds(13)
-  return {
-    ...quietDuring(
-      times.map((at) => aWindowsSample(at)),
-      times.map((at) => aVmSample(at)),
-      { startedAt: 0, endedAt: 60_000 },
-    ),
-    ...overrides,
-  }
+  const [windows, vm] = samplesOver(14)
+  return { ...quietDuring(windows, vm, { startedAt: 0, endedAt: 65_000 }, intervalMs), ...overrides }
 }
 
 describe('a run on a quiet laptop', () => {
-  it('counts only the samples inside the run, and keeps each lab container peak memory', () => {
+  it('counts a sample only when the interval it reports lies inside the run, and keeps each lab container peak memory', () => {
     const quiet = quietDuring(
-      [aWindowsSample(-5000, { outsideVmPercent: 90 }), aWindowsSample(0), aWindowsSample(5000, { outsideVmPercent: 6 })],
       [
-        aVmSample(0, { labMemory: { keymaker: 100 } }),
+        aWindowsSample(0, { outsideVmPercent: 90 }),
+        aWindowsSample(5000, { outsideVmPercent: 2 }),
+        aWindowsSample(10_000, { outsideVmPercent: 6 }),
+        aWindowsSample(15_000),
+      ],
+      [
+        aVmSample(0, { labMemory: { keymaker: 900 } }),
         aVmSample(5000, { labMemory: { keymaker: 300, postgres: 50 } }),
         aVmSample(10_000, { labMemory: { keymaker: 200 } }),
       ],
       { startedAt: 0, endedAt: 10_000 },
+      intervalMs,
     )
 
     expect(quiet).toMatchObject({
       windowsSamples: 2,
-      vmSamples: 3,
+      vmSamples: 2,
       outsideVmMeanPercent: 4,
       outsideVmMaxPercent: 6,
       labMemoryPeak: { keymaker: 300, postgres: 50 },
@@ -95,14 +104,10 @@ describe('a run on a quiet laptop', () => {
   })
 
   it(`doesn't judge a run with fewer than ${String(quietLimits.minSamples)} samples`, () => {
-    const times = everyFiveSeconds(6)
-    const short = quietDuring(
-      times.map((at) => aWindowsSample(at)),
-      times.map((at) => aVmSample(at)),
-      { startedAt: 0, endedAt: 30_000 },
-    )
+    const [windows, vm] = samplesOver(6)
+    const short = quietDuring(windows, vm, { startedAt: 0, endedAt: 30_000 }, intervalMs)
 
-    expect(noiseDuring(short)).toEqual([`only 6 samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`])
+    expect(noiseDuring(short)).toEqual([`only 5 samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`])
   })
 })
 
@@ -128,7 +133,7 @@ describe('the check before a session', () => {
 
     expect(verdict.refuse).toEqual([
       'the laptop is on battery',
-      'these Windows processes use more than 1% of the machine: chrome#2 at 4.0%',
+      'these Windows processes use more than 1% of the machine: chrome at 4.0%',
       '5.0 GB of memory is free, under 6.5 GB',
       "the VM's CPU pressure (some avg10) is 7%",
       "the VM's IO pressure (some avg10) is 5%",
@@ -136,11 +141,19 @@ describe('the check before a session', () => {
     ])
   })
 
+  it("adds up a process's instances before the 1% rule, and counts any Hyper-V VM but WSL's as other work", () => {
+    const renderers = Array.from({ length: 4 }, (_, n) => ({ name: `chrome#${String(n + 1)}`, percentOfMachine: 0.6 }))
+    const verdict = sessionVerdict(aState({ busy: [...renderers, { name: 'vmmem', percentOfMachine: 3 }] }), aWindowsSample(0), aVmSample(0))
+
+    expect(verdict.refuse).toEqual(['these Windows processes use more than 1% of the machine: chrome at 2.4%, vmmem at 3.0%'])
+  })
+
   it('waits for Windows maintenance instead of refusing, and names a browser left in the background', () => {
     const verdict = sessionVerdict(
       aState({
         busy: [
-          { name: 'MsMpEng', percentOfMachine: 6 },
+          { name: 'MsMpEng', percentOfMachine: 0.7 },
+          { name: 'MsMpEng#1', percentOfMachine: 0.7 },
           { name: 'TiWorker', percentOfMachine: 3 },
         ],
         browsers: ['msedge'],
@@ -151,7 +164,7 @@ describe('the check before a session', () => {
 
     expect(verdict).toEqual({
       refuse: [],
-      wait: ['Windows maintenance is running: MsMpEng at 6.0%, TiWorker at 3.0%'],
+      wait: ['Windows maintenance is running: msmpeng at 1.4%, tiworker at 3.0%'],
       notes: ['still running in the background: msedge'],
     })
   })

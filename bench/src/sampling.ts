@@ -73,11 +73,11 @@ export function refuseLowMemory(sampling: Sampling): void {
 
 export async function quietOfRun(sampling: Sampling, window: Window, referenceProcessorPerformance?: number): Promise<QuietRun> {
   failed(sampling)
-  const { labMemoryPeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window)
+  const { labMemoryPeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
   const services = await labServices()
   return {
     ...quiet,
     memoryPeakBytes: Object.fromEntries(Object.entries(labMemoryPeak).map(([id, bytes]) => [services[id] ?? id, bytes])),
-    noise: noiseDuring({ ...quiet, labMemoryPeak }, referenceProcessorPerformance),
+    noise: noiseDuring(quiet, referenceProcessorPerformance),
   }
 }

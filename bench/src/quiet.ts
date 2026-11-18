@@ -30,6 +30,8 @@ export interface RunQuiet {
   othersCoresMean: number
   othersCoresMax: number
   othersIoMBpsMax: number
+  vmCoresMean: number
+  vmmemCoresMean: number
   labMemoryPeak: Record<string, number>
 }
 
@@ -39,13 +41,19 @@ export interface SessionVerdict {
   notes: string[]
 }
 
-const expectedProcesses = /^(vmmemwsl|vmmem|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole)$/
+const expectedProcesses = /^(vmmemwsl|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole)$/
 const maintenanceProcesses = /^(msmpeng|tiworker|trustedinstaller)$/
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 const processName = (name: string) => name.toLowerCase().replace(/#\d+$/, '')
 
-export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSample[], { startedAt, endedAt }: Window): RunQuiet {
-  const inside = <T extends { at: number }>(samples: readonly T[]) => samples.filter(({ at }) => at >= startedAt && at <= endedAt)
+function byName(processes: readonly BusyProcess[]): BusyProcess[] {
+  const totals = new Map<string, number>()
+  for (const { name, percentOfMachine } of processes) totals.set(processName(name), (totals.get(processName(name)) ?? 0) + percentOfMachine)
+  return [...totals].map(([name, percentOfMachine]) => ({ name, percentOfMachine }))
+}
+
+export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSample[], { startedAt, endedAt }: Window, intervalMs: number): RunQuiet {
+  const inside = <T extends { at: number }>(samples: readonly T[]) => samples.filter(({ at }) => at - intervalMs >= startedAt && at <= endedAt)
   const windowsInside = inside(windows)
   const vmInside = inside(vm)
   const labMemoryPeak: Record<string, number> = {}
@@ -59,11 +67,13 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
     othersCoresMean: mean(vmInside.map(({ othersCores }) => othersCores)),
     othersCoresMax: Math.max(...vmInside.map(({ othersCores }) => othersCores)),
     othersIoMBpsMax: Math.max(...vmInside.map(({ othersIoMBps }) => othersIoMBps)),
+    vmCoresMean: mean(vmInside.map(({ vmCores }) => vmCores)),
+    vmmemCoresMean: mean(windowsInside.map(({ vmCores }) => vmCores)),
     labMemoryPeak,
   }
 }
 
-export function noiseDuring(quiet: RunQuiet, referenceProcessorPerformance?: number): string[] {
+export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referenceProcessorPerformance?: number): string[] {
   const fewest = Math.min(quiet.windowsSamples, quiet.vmSamples)
   if (fewest < quietLimits.minSamples) return [`only ${String(fewest)} samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`]
   const drift = referenceProcessorPerformance === undefined ? 0 : Math.abs(quiet.processorPerformanceMean / referenceProcessorPerformance - 1)
@@ -82,10 +92,10 @@ export function noiseDuring(quiet: RunQuiet, referenceProcessorPerformance?: num
 }
 
 export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample, latestVm: VmSample): SessionVerdict {
-  const busy = state.busy.filter(({ percentOfMachine }) => percentOfMachine > quietLimits.busyProcessPercent)
+  const busy = byName(state.busy).filter(({ percentOfMachine }) => percentOfMachine > quietLimits.busyProcessPercent)
   const named = (processes: readonly BusyProcess[]) => processes.map(({ name, percentOfMachine }) => `${name} at ${percentOfMachine.toFixed(1)}%`).join(', ')
-  const maintenance = busy.filter(({ name }) => maintenanceProcesses.test(processName(name)))
-  const unexpected = busy.filter(({ name }) => !expectedProcesses.test(processName(name)) && !maintenanceProcesses.test(processName(name)))
+  const maintenance = busy.filter(({ name }) => maintenanceProcesses.test(name))
+  const unexpected = busy.filter(({ name }) => !expectedProcesses.test(name) && !maintenanceProcesses.test(name))
   const refusals: [boolean, string][] = [
     [!state.pluggedIn, 'the laptop is on battery'],
     [unexpected.length > 0, `these Windows processes use more than ${String(quietLimits.busyProcessPercent)}% of the machine: ${named(unexpected)}`],

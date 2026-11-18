@@ -45,6 +45,8 @@ services:
     profiles: [sampler]
     cgroup_parent: /keymaker-lab
     cgroup: host
+    cpuset: "12-15"
+    mem_limit: 64m
     volumes:
       - /sys/fs/cgroup:/cg:ro
 

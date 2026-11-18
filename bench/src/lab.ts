@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Config } from '@keymaker/service/config'
 import { command, compose, lines, repository } from './docker.ts'
+import { type ClockOffset, clockOffset } from './clock.ts'
 import { onAdmin } from './templates.ts'
 
 export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
@@ -20,6 +21,7 @@ export interface Lab {
   serve(database: string, switches: Switches): Promise<void>
   stopService(): Promise<void>
   cgroupOf(service: LabService): Promise<CgroupReading>
+  clockOffset(): Promise<ClockOffset>
   k6(args: readonly string[]): Promise<string>
 }
 
@@ -53,15 +55,15 @@ async function committedCode(): Promise<string> {
   return (await command('git', ['rev-parse', 'HEAD'])).trim()
 }
 
+export async function refuseToShareTheLaptop(): Promise<void> {
+  await refuseOtherLayout()
+  const running = lines(await command('docker', ['ps', '--format', '{{.Names}}']))
+  if (running.length > 0) throw new Error(`the lab runs alone, and these containers are running: ${running.join(', ')}`)
+}
+
 async function refuseOtherLayout(): Promise<void> {
   const cpus = Number(await command('docker', ['info', '--format', '{{.NCPU}}']))
   if (cpus !== laidOutForCpus) throw new Error(`the lab's cpusets are laid out for ${String(laidOutForCpus)} vCPUs, and Docker has ${String(cpus)}`)
-}
-
-async function refuseOtherContainers(): Promise<void> {
-  const ours = new Set(lines(await compose(['ps', '--format', '{{.Name}}'])))
-  const others = lines(await command('docker', ['ps', '--format', '{{.Names}}'])).filter((name) => !ours.has(name))
-  if (others.length > 0) throw new Error(`the lab runs alone, and these containers are running: ${others.join(', ')}`)
 }
 
 async function exited(child: ChildProcess, what: string): Promise<void> {
@@ -98,8 +100,7 @@ export function parseCgroup(text: string): CgroupReading {
 
 export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
   const commit = await committedCode()
-  await refuseOtherLayout()
-  await refuseOtherContainers()
+  await refuseToShareTheLaptop()
   await buildService(commit)
   const lab: Lab = {
     commit,
@@ -122,6 +123,11 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
       await compose(['rm', '--stop', '--force', 'keymaker'])
     },
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
+    clockOffset: async () => {
+      const sentAt = Date.now()
+      const vmNow = Number(await compose(['exec', '-T', 'keymaker', 'node', '-e', 'process.stdout.write(String(Date.now()))']))
+      return clockOffset(sentAt, vmNow, Date.now())
+    },
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
   return withCleanup(
