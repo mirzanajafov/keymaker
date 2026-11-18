@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { anApp, call } from '@keymaker/service/test-support/apps'
 import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
+import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { copyIntoTuples } from '../src/load.ts'
 import { buildTemplate, cloneWorld, loadOrg, loadSmallWorld } from '../src/templates.ts'
 import { depthWorld, type OrgSizes, orgWorld } from '../src/worlds.ts'
 
@@ -11,11 +13,17 @@ function aName(kind: string): string {
   return `keymaker_${kind}_${randomUUID().replaceAll('-', '').slice(0, 12)}`
 }
 
-function dropAfterwards(name: string, { template = false } = {}): void {
+function dropAfterwards(name: string): void {
   onTestFinished(async () => {
-    if (template) await queryRows(adminUrl, `ALTER DATABASE ${name} WITH IS_TEMPLATE false`)
-    await queryRows(adminUrl, `DROP DATABASE ${name}`)
+    const [found] = await queryRows<{ datistemplate: boolean }>(adminUrl, `SELECT datistemplate FROM pg_database WHERE datname = '${name}'`)
+    if (found?.datistemplate) await queryRows(adminUrl, `ALTER DATABASE ${name} WITH IS_TEMPLATE false`)
+    if (found) await queryRows(adminUrl, `DROP DATABASE ${name}`)
   })
+}
+
+async function databasesStartingWith(prefix: string): Promise<string[]> {
+  const rows = await queryRows<{ datname: string }>(adminUrl, `SELECT datname FROM pg_database WHERE starts_with(datname, '${prefix}')`)
+  return rows.map(({ datname }) => datname)
 }
 
 async function tuplesIn(url: string) {
@@ -26,26 +34,40 @@ async function tuplesIn(url: string) {
 }
 
 describe('a world template', () => {
-  it('is built once, through Write for a small world, and cloned for every run', async () => {
+  it('is built once through Write, frozen and analyzed, and cloned for every run', async () => {
     const template = aName('world')
+    dropAfterwards(template)
     await buildTemplate(adminUrl, template, (url) => loadSmallWorld(url, depthWorld(3)))
-    dropAfterwards(template, { template: true })
 
     for (const run of [aName('run'), aName('run')]) {
-      const url = await cloneWorld(adminUrl, template, run)
       dropAfterwards(run)
+      const url = await cloneWorld(adminUrl, template, run)
       expect(await tuplesIn(url)).toEqual([{ count: 4, low: 1, high: 1 }])
+      expect(await queryRows(url, "SELECT count(*) > 0 AS analyzed FROM pg_stats WHERE tablename = 'tuples'")).toEqual([{ analyzed: true }])
     }
     await expect(buildTemplate(adminUrl, template, () => Promise.resolve())).rejects.toThrow(`the template ${template} exists already`)
   })
 
+  it('leaves nothing behind when its load fails, and refuses to clone a database that is not a finished template', async () => {
+    const template = aName('world')
+    dropAfterwards(template)
+    dropAfterwards(`${template}_building`)
+    const plain = aName('plain')
+    dropAfterwards(plain)
+
+    await expect(buildTemplate(adminUrl, template, () => Promise.reject(new Error('the load failed')))).rejects.toThrow('the load failed')
+    expect(await databasesStartingWith(template)).toEqual([])
+    await queryRows(adminUrl, `CREATE DATABASE ${plain}`)
+    await expect(cloneWorld(adminUrl, plain, aName('run'))).rejects.toThrow(`${plain} is not a finished template`)
+  })
+
   it('holds org copied in at one revision, which a service on a clone answers from', async () => {
     const template = aName('world')
+    dropAfterwards(template)
     await buildTemplate(adminUrl, template, (url) => loadOrg(url, 3, tinyOrg))
-    dropAfterwards(template, { template: true })
     const run = aName('run')
-    const url = await cloneWorld(adminUrl, template, run)
     dropAfterwards(run)
+    const url = await cloneWorld(adminUrl, template, run)
     const tuples = [...orgWorld(3, tinyOrg)]
     const owned = tuples.find(({ objectType, relation }) => objectType === 'document' && relation === 'owner')
 
@@ -60,5 +82,14 @@ describe('a world template', () => {
         consistency: { mode: 'fully_consistent' },
       }),
     ).toMatchObject({ status: 200, body: { allowed: true } })
+  })
+
+  it('copies ids holding tabs, line breaks, backslashes and \\N exactly as they are', async () => {
+    const url = await aMigratedDatabase()
+    const objectId = 'a\tb\nc\rd\\e'
+
+    await copyIntoTuples(url, [{ objectType: 'document', objectId, relation: 'viewer', subjectType: 'user', subjectId: '\\N', subjectRelation: '' }])
+
+    expect(await queryRows(url, 'SELECT object_id, subject_id FROM tuples')).toEqual([{ object_id: objectId, subject_id: '\\N' }])
   })
 })
