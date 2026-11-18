@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc"
+    "typecheck": "tsc && tsc -p k6"
   },
   "dependencies": {
     "@keymaker/proof": "workspace:*",
@@ -15,6 +15,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
+    "@types/k6": "~1.7.0",
     "@types/pg-copy-streams": "^1.2.5",
     "typescript": "catalog:",
     "vitest": "catalog:"

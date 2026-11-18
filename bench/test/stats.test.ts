@@ -1,0 +1,45 @@
+import type { ServiceStats } from '@keymaker/service/api/stats.controller'
+import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
+import { describe, expect, it } from 'vitest'
+import { latencyOf, percentileMs, statsSince } from '../src/stats.ts'
+
+function aHistogram(...times: number[]): HistogramSnapshot {
+  const histogram = new Histogram()
+  for (const ms of times) histogram.record(ms)
+  return histogram.snapshot()
+}
+
+function someStats(evaluationMs: number[], queries: number, answerHits: number): ServiceStats {
+  return {
+    checks: { evaluation: aHistogram(...evaluationMs), cache: { answerHits } },
+    database: { queries, poolWait: aHistogram(0.02) },
+    eventLoopDelay: aHistogram(0.5),
+  }
+}
+
+describe("a run's service stats", () => {
+  it('are the difference between the reads before and after the run', () => {
+    const run = statsSince(someStats([1, 1], 10, 3), someStats([1, 1, 5, 5, 5], 40, 7))
+
+    expect(run.checks.evaluation).toMatchObject({ count: 3, sumMs: 15 })
+    expect(percentileMs(run.checks.evaluation, 0.01)).toBe(percentileMs(aHistogram(5), 0.5))
+    expect(run.checks.cache).toEqual({ answerHits: 4 })
+    expect(run.database.queries).toBe(30)
+    expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
+  })
+
+  it('give a percentile as the upper bound of the bucket that holds it', () => {
+    const histogram = aHistogram(...Array.from({ length: 98 }, () => 1), 40, 900)
+
+    expect(percentileMs(histogram, 0.5)).toBeGreaterThanOrEqual(1)
+    expect(percentileMs(histogram, 0.5)).toBeLessThan(1.05)
+    expect(percentileMs(histogram, 0.99)).toBeGreaterThanOrEqual(40)
+    expect(percentileMs(histogram, 0.99)).toBeLessThan(42)
+    expect(percentileMs(histogram, 1)).toBeGreaterThanOrEqual(900)
+    expect(latencyOf(histogram).meanMs).toBe(10.38)
+  })
+
+  it('have no percentiles or mean for a run with no samples', () => {
+    expect(latencyOf(aHistogram())).toEqual({ p50Ms: Number.NaN, p99Ms: Number.NaN, meanMs: Number.NaN })
+  })
+})

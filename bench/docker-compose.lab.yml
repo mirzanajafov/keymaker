@@ -1,0 +1,56 @@
+name: keymaker-lab
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    labels: [keymaker-lab]
+    cpuset: "0-11"
+    mem_limit: 3g
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: keymaker
+      POSTGRES_PASSWORD: keymaker
+      POSTGRES_DB: keymaker
+    command: [postgres, -c, synchronous_commit=on, -c, fsync=on, -c, shared_buffers=1GB]
+    ports:
+      - "127.0.0.1:5461:5432"
+    volumes:
+      - worlds:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, keymaker, -d, keymaker]
+      interval: 2s
+      retries: 30
+
+  keymaker:
+    image: keymaker-lab-service:${COMMIT:-none}
+    labels: [keymaker-lab]
+    init: true
+    cpuset: "0-11"
+    mem_limit: 2g
+    environment:
+      DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker}
+      SERVICE_TOKEN: lab-only-service-token-not-a-secret
+      CHECK_CACHES: ${CHECK_CACHES:-on}
+      GROUP_INDEX: ${GROUP_INDEX:-on}
+    ports:
+      - "127.0.0.1:3161:3160"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3160/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 1s
+      retries: 300
+
+  k6:
+    image: grafana/k6:1.8.2
+    labels: [keymaker-lab]
+    entrypoint: [sleep, infinity]
+    cpuset: "12-15"
+    mem_limit: 1g
+    volumes:
+      - ./k6:/scripts:ro
+      - ./raw:/raw
+
+volumes:
+  worlds:

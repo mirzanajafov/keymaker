@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { anApp, call } from '@keymaker/service/test-support/apps'
+import { createApp } from '@keymaker/service/bootstrap'
+import { aConfig, anApp, call, serviceToken } from '@keymaker/service/test-support/apps'
 import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { buildTemplate, cloneWorld, loadOrg, loadSmallWorld } from '../src/templates.ts'
-import { depthWorld, type OrgSizes, orgWorld } from '../src/worlds.ts'
+import { loadThroughWrite } from '../src/load.ts'
+import { buildTemplate, cloneWorld, loadOrg, templates } from '../src/templates.ts'
+import { depthWorld, type OrgSizes, orgWorld, type SmallWorld } from '../src/worlds.ts'
 
 const tinyOrg: OrgSizes = { users: 50, groups: 10, folders: 20, documents: 100 }
 
@@ -18,6 +20,16 @@ function dropAfterwards(name: string, { template = false } = {}): void {
   })
 }
 
+async function throughAService(url: string, { tuples }: SmallWorld): Promise<void> {
+  const app = await createApp(aConfig(url))
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  try {
+    await loadThroughWrite(await app.getUrl(), serviceToken, tuples)
+  } finally {
+    await app.close()
+  }
+}
+
 async function tuplesIn(url: string) {
   return queryRows<{ count: number; low: number; high: number }>(
     url,
@@ -28,8 +40,9 @@ async function tuplesIn(url: string) {
 describe('a world template', () => {
   it('is built once, through Write for a small world, and cloned for every run', async () => {
     const template = aName('world')
-    await buildTemplate(adminUrl, template, (url) => loadSmallWorld(url, depthWorld(3)))
+    await buildTemplate(adminUrl, template, (url) => throughAService(url, depthWorld(3)))
     dropAfterwards(template, { template: true })
+    expect((await templates(adminUrl)).find(({ name }) => name === template)?.bytes).toBeGreaterThan(0)
 
     for (const run of [aName('run'), aName('run')]) {
       const url = await cloneWorld(adminUrl, template, run)
