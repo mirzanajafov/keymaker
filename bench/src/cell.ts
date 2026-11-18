@@ -1,10 +1,10 @@
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
+import { rawPath } from './paths.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
 import { type Latency, latencyOf, statsSince } from './stats.ts'
 import { cloneWorld, onAdmin, templateName } from './templates.ts'
@@ -140,7 +140,7 @@ export function runUntilQuiet(
 ): Promise<Outcome<{ result: CellResult; stats: ServiceStats }>> {
   return rerunWhileNoisy(async (number) => {
     const attemptDir = `${rawDir}/attempt-${String(number)}`
-    await mkdir(fileURLToPath(new URL(`../raw/${attemptDir}/`, import.meta.url)), { recursive: true })
+    await mkdir(rawPath(attemptDir), { recursive: true })
     return runCell(lab, sampling, cell, attemptDir, referenceProcessorPerformance)
   })
 }

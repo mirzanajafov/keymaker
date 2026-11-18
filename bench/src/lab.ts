@@ -50,7 +50,7 @@ export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Prom
 }
 
 async function committedCode(): Promise<string> {
-  const changes = (await command('git', ['status', '--porcelain'])).trim()
+  const changes = (await command('git', ['status', '--porcelain', '--', '.', ':(exclude)bench/results'])).trim()
   if (changes !== '') throw new Error(`the lab measures committed code only, and the working tree has changes:\n${changes}`)
   return (await command('git', ['rev-parse', 'HEAD'])).trim()
 }

@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { type Cell, runUntilQuiet } from './cell.ts'
 import { withLab } from './lab.ts'
+import { rawPath } from './paths.ts'
 import { shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
 
 const usage = 'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--no-index]'
@@ -37,7 +37,7 @@ if (cell.seconds < shortestRunSeconds)
   throw new Error(`--seconds must be at least ${String(shortestRunSeconds)}, or the run has too few samples to judge\n${usage}`)
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
-const directory = fileURLToPath(new URL(`../raw/${rawDir}/`, import.meta.url))
+const directory = rawPath(rawDir)
 await mkdir(directory, { recursive: true })
 const { session, outcome } = await withLab((lab) =>
   withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await runUntilQuiet(lab, sampling, cell, rawDir) })),
