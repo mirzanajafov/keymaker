@@ -120,13 +120,13 @@ export class Recorder {
     const sentAt = clock.now()
     const worldAt = world.length === 0 ? undefined : await pauseLog.currentWrite.run(worldWrite, () => store.write(world))
     const ackAt = clock.now()
-    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: checkDeadlineMs })
+    const consumer = await IndexConsumer.start(store, schema.groupLike, planted, { fullReadTimeoutMs: checkDeadlineMs })
     const sweeper =
       sweepEveryMs === undefined
         ? new Sweeper(store, snapshots, consumer.index, planted, 0)
         : Sweeper.start(store, snapshots, consumer.index, planted, { windowMs: 0, everyMs: sweepEveryMs })
     const reads = new CheckReads(database)
-    const checker = new Checker(schema, reads, planted, consumer.index, deadlineMs)
+    const checker = new Checker(schema, reads, planted, consumer.index, { deadlineMs })
     const expander = new Expander(schema, reads, planted, deadlineMs)
     const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
     const watch = await Watch.start(store)

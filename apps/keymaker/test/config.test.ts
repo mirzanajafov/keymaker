@@ -42,6 +42,16 @@ describe('the configuration', () => {
     expect(() => loadConfig({ ...env, GC_SWEEP_MS: raw })).toThrow(`GC_SWEEP_MS must be an integer between 50 and 3600000, got "${raw}"`)
   })
 
+  it('keeps the check caches and the group index on unless one is switched off', () => {
+    expect(loadConfig(env)).toMatchObject({ checkCaches: true, groupIndex: true })
+    expect(loadConfig({ ...env, CHECK_CACHES: 'off', GROUP_INDEX: 'on' })).toMatchObject({ checkCaches: false, groupIndex: true })
+    expect(loadConfig({ ...env, GROUP_INDEX: 'off' })).toMatchObject({ checkCaches: true, groupIndex: false })
+  })
+
+  it.each(['CHECK_CACHES', 'GROUP_INDEX'])('refuses %s set to anything but on or off', (name) => {
+    expect(() => loadConfig({ ...env, [name]: 'false' })).toThrow(`${name} must be "on" or "off", got "false"`)
+  })
+
   it.each(['DATABASE_URL', 'SERVICE_TOKEN'])('requires %s', (name) => {
     expect(() => loadConfig({ ...env, [name]: '' })).toThrow(`${name} is required`)
   })

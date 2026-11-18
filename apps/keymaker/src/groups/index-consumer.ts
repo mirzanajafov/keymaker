@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { RelationRef, Schema } from '../schema/schema.ts'
+import type { RelationRef } from '../schema/schema.ts'
 import type { Listener } from '../store/listener.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import type { Revision, Tuple } from '../store/tuples.ts'
@@ -45,13 +45,13 @@ export class IndexConsumer {
 
   static async start(
     store: TupleStore,
-    schema: Schema,
+    groupLike: readonly RelationRef[],
     planted: Planted,
     { fullReadTimeoutMs, pollMs = changeLogPollMs }: ConsumerOptions,
   ): Promise<IndexConsumer> {
-    const { tuples, at } = await fullRead(store, schema.groupLike, fullReadTimeoutMs)
-    const index = new GroupIndex(schema.groupLike, tuples, at, planted)
-    const consumer = new IndexConsumer(store, schema.groupLike, index, planted, fullReadTimeoutMs, pollMs)
+    const { tuples, at } = await fullRead(store, groupLike, fullReadTimeoutMs)
+    const index = new GroupIndex(groupLike, tuples, at, planted)
+    const consumer = new IndexConsumer(store, groupLike, index, planted, fullReadTimeoutMs, pollMs)
     consumer.listener = await store.onChanges(() => {
       consumer.notified = true
       consumer.wake()

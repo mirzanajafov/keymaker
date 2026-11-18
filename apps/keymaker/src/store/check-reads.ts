@@ -1,3 +1,4 @@
+import type pg from 'pg'
 import type { Database } from './database.ts'
 import { visibleAt } from './tuple-sql.ts'
 import type { Revision, SubjectRef } from './tuples.ts'
@@ -13,10 +14,12 @@ export interface ObjectRef {
 }
 
 export class CheckReads {
+  queries = 0
+
   constructor(private readonly database: Database) {}
 
   async holding(objectType: string, objectIds: readonly string[], relation: string, subject: SubjectRef, snapshot: Revision): Promise<string[]> {
-    const rows = await this.database.query<{ object_id: string }>(
+    const rows = await this.query<{ object_id: string }>(
       `SELECT object_id FROM tuples
        WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
          AND subject_type = $5 AND subject_id = $6 AND subject_relation = $7`,
@@ -26,7 +29,7 @@ export class CheckReads {
   }
 
   async subjects(objectType: string, objectIds: readonly string[], relation: string, snapshot: Revision, kind: 'usersets' | 'objects'): Promise<HeldSubject[]> {
-    const rows = await this.database.query<{ object_id: string; subject_type: string; subject_id: string; subject_relation: string }>(
+    const rows = await this.query<{ object_id: string; subject_type: string; subject_id: string; subject_relation: string }>(
       `SELECT object_id, subject_type, subject_id, subject_relation FROM tuples
        WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
          AND subject_relation ${kind === 'usersets' ? "<> ''" : "= ''"}`,
@@ -36,7 +39,7 @@ export class CheckReads {
   }
 
   async subjectsOf(objectType: string, objectId: string, relation: string, snapshot: Revision, limit: number): Promise<SubjectRef[]> {
-    const rows = await this.database.query<{ subject_type: string; subject_id: string; subject_relation: string }>(
+    const rows = await this.query<{ subject_type: string; subject_id: string; subject_relation: string }>(
       `SELECT subject_type, subject_id, subject_relation FROM tuples
        WHERE object_type = $1 AND object_id = $2 AND relation = $3 AND ${visibleAt('$4')}
        ORDER BY subject_type COLLATE "C", subject_id COLLATE "C", subject_relation COLLATE "C"
@@ -51,7 +54,7 @@ export class CheckReads {
     snapshot: Revision,
     { subjects, types, limit }: { subjects: 'plain' | 'any'; types: readonly string[]; limit: number },
   ): Promise<ObjectRef[]> {
-    const rows = await this.database.query<{ object_type: string; object_id: string }>(
+    const rows = await this.query<{ object_type: string; object_id: string }>(
       `SELECT DISTINCT object_type, object_id FROM tuples
        WHERE (subject_type, subject_id) IN (SELECT * FROM unnest($1::text[], $2::text[])) AND ${visibleAt('$3')}
          AND object_type = ANY($4) ${subjects === 'plain' ? "AND subject_relation = ''" : ''}
@@ -59,5 +62,10 @@ export class CheckReads {
       [objects.map(({ type }) => type), objects.map(({ id }) => id), snapshot, types, limit],
     )
     return rows.map((row) => ({ type: row.object_type, id: row.object_id }))
+  }
+
+  private async query<Row extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<Row[]> {
+    this.queries += 1
+    return this.database.query<Row>(sql, params)
   }
 }

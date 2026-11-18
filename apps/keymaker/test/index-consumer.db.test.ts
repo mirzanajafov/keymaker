@@ -96,7 +96,7 @@ function aDatabase(url: string): Database {
 }
 
 async function aConsumer(store: TupleStore, pollMs: number): Promise<IndexConsumer> {
-  const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs })
+  const consumer = await IndexConsumer.start(store, schema.groupLike, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs })
   onTestFinished(() => consumer.stop())
   return consumer
 }
@@ -110,7 +110,7 @@ describe('the index consumer', () => {
     await locker.query('BEGIN')
     await locker.query('LOCK TABLE tuples IN ACCESS EXCLUSIVE MODE')
 
-    await expect(IndexConsumer.start(aStore(url), schema, nothingPlanted, { fullReadTimeoutMs: 300 })).rejects.toMatchObject({
+    await expect(IndexConsumer.start(aStore(url), schema.groupLike, nothingPlanted, { fullReadTimeoutMs: 300 })).rejects.toMatchObject({
       message: "the group index's full read failed, with INDEX_FULL_READ_TIMEOUT_MS at 300 ms: a query ran past the 300 ms statement timeout",
     })
   })
@@ -187,7 +187,7 @@ describe('the index consumer', () => {
     const store = aStore(url, planted)
     await store.write([create('group:eng#member@user:una'), create('group:eng#member@user:bob')])
     hold.arm()
-    const consumer = await IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: 10_000, pollMs: 100 })
+    const consumer = await IndexConsumer.start(store, schema.groupLike, planted, { fullReadTimeoutMs: 10_000, pollMs: 100 })
     onTestFinished(() => consumer.stop())
 
     await hold.reached
@@ -303,7 +303,7 @@ describe('the index consumer', () => {
 
   it('stops at once while it waits out a failure, however long the poll', async () => {
     const store = new StoreThatCountsFullReads(aDatabase(await aMigratedDatabase()), nothingPlanted)
-    const consumer = await IndexConsumer.start(store, schema, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
+    const consumer = await IndexConsumer.start(store, schema.groupLike, nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
     store.failing = true
     consumer.rebuild()
     await until(() => Promise.resolve(store.fullReads === 2), 'the rebuild to fail')

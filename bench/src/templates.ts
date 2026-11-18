@@ -65,6 +65,8 @@ export async function loadSmallWorld(databaseUrl: string, { tuples }: SmallWorld
     indexFullReadTimeoutMs: 60_000,
     gcWindowMs: 3_600_000,
     gcSweepMs: 3_600_000,
+    checkCaches: true,
+    groupIndex: true,
   })
   try {
     await app.listen({ port: 0, host: '127.0.0.1' })
