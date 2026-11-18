@@ -112,9 +112,11 @@ describe('a run on a quiet laptop', () => {
 })
 
 describe('the check before a session', () => {
-  it('lets a quiet laptop start, ignoring Docker, the VM, its WSL plumbing and the terminal', () => {
+  it('lets a quiet laptop start, ignoring Docker, the VM, its WSL plumbing, the terminal and the Claude sessions that watch the runs', () => {
     const busy = [
       { name: 'vmmemWSL', percentOfMachine: 20 },
+      { name: 'claude', percentOfMachine: 0.6 },
+      { name: 'claude#1', percentOfMachine: 0.5 },
       { name: 'com.docker.backend', percentOfMachine: 2 },
       { name: 'wslrelay', percentOfMachine: 1.1 },
       { name: 'Docker Desktop', percentOfMachine: 1.5 },

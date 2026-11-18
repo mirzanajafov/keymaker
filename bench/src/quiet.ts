@@ -41,7 +41,7 @@ export interface SessionVerdict {
   notes: string[]
 }
 
-const expectedProcesses = /^(vmmemwsl|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole)$/
+const expectedProcesses = /^(vmmemwsl|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole|claude)$/
 const maintenanceProcesses = /^(msmpeng|tiworker|trustedinstaller)$/
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 const processName = (name: string) => name.toLowerCase().replace(/#\d+$/, '')
