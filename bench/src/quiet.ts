@@ -4,8 +4,8 @@ import type { BusyProcess, WindowsSample, WindowsState } from './windows.ts'
 export const quietLimits = {
   windowsMeanPercent: 12,
   windowsMaxPercent: 30,
-  othersMeanCores: 1,
-  othersMaxCores: 3,
+  othersMeanCores: 0.25,
+  othersMaxCores: 1,
   othersMaxIoMBps: 3,
   clockDrift: 0.1,
   clockBusyCores: 0.5,
