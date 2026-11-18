@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { type Cell, runCell } from './cell.ts'
+import { type Cell, runUntilQuiet } from './cell.ts'
 import { withLab } from './lab.ts'
+import { shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
 
 const usage = 'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--no-index]'
 
@@ -16,7 +17,7 @@ const { values } = parseArgs({
     world: { type: 'string' },
     subject: { type: 'string', default: 'allowed' },
     rate: { type: 'string', default: '100' },
-    seconds: { type: 'string', default: '30' },
+    seconds: { type: 'string', default: '70' },
     caches: { type: 'boolean', default: true },
     index: { type: 'boolean', default: true },
   },
@@ -32,10 +33,18 @@ const cell: Cell = {
   switches: { checkCaches: values.caches, groupIndex: values.index },
 }
 
+if (cell.seconds < shortestRunSeconds)
+  throw new Error(`--seconds must be at least ${String(shortestRunSeconds)}, or the run has too few samples to judge\n${usage}`)
+
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = fileURLToPath(new URL(`../raw/${rawDir}/`, import.meta.url))
 await mkdir(directory, { recursive: true })
-const { result, stats } = await withLab((lab) => runCell(lab, cell, rawDir))
+const { stats, ...result } = await withLab((lab) =>
+  withSampling(async (sampling) => {
+    const session = await waitUntilQuiet(sampling)
+    return { session, ...(await runUntilQuiet(lab, sampling, cell, rawDir)) }
+  }),
+)
 await writeFile(`${directory}summary.json`, `${JSON.stringify(result, null, 2)}\n`)
 await writeFile(`${directory}stats.json`, `${JSON.stringify(stats)}\n`)
 console.info(JSON.stringify(result, null, 2))

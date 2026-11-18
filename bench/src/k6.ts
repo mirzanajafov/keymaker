@@ -21,13 +21,19 @@ export interface ClientResult {
   dropped: number
 }
 
+export interface StatsRead {
+  at: number
+  stats: ServiceStats
+}
+
 export interface ChecksRun {
   client: ClientResult
-  before: ServiceStats
-  after: ServiceStats
+  before: StatsRead
+  after: StatsRead
 }
 
 const warmUpSeconds = 2
+const clockSkewMs = 2000
 
 function number(fields: Record<string, unknown>, name: string): number {
   const value = fields[name]
@@ -51,10 +57,10 @@ export function parseK6Summary(text: string): ClientResult {
   }
 }
 
-export function statsLogged(consoleText: string, edge: 'before' | 'after'): ServiceStats {
-  const encoded = new RegExp(`keymaker-stats ${edge} ([A-Za-z0-9+/=]+)`).exec(consoleText)?.[1]
-  if (encoded === undefined) throw new Error(`k6 logged no stats from ${edge} the measured part:\n${consoleText}`)
-  return parseStats(Buffer.from(encoded, 'base64').toString('utf8'))
+export function statsLogged(consoleText: string, edge: 'before' | 'after'): StatsRead {
+  const [, at, encoded] = new RegExp(`keymaker-stats ${edge} (\\d+) ([A-Za-z0-9+/=]+)`).exec(consoleText) ?? []
+  if (at === undefined || encoded === undefined) throw new Error(`k6 logged no stats from ${edge} the measured part:\n${consoleText}`)
+  return { at: Number(at), stats: parseStats(Buffer.from(encoded, 'base64').toString('utf8')) }
 }
 
 export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string): Promise<ChecksRun> {
@@ -70,6 +76,7 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     SECONDS: String(seconds),
   }
   const consoleFile = `${rawDir}/k6-console.log`
+  const startedAt = Date.now()
   const output = await lab.k6([
     'run',
     '--quiet',
@@ -81,5 +88,13 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     '/scripts/check.ts',
   ])
   const consoleText = await readFile(fileURLToPath(new URL(`../raw/${consoleFile}`, import.meta.url)), 'utf8')
-  return { client: parseK6Summary(output), before: statsLogged(consoleText, 'before'), after: statsLogged(consoleText, 'after') }
+  const endedAt = Date.now()
+  const before = statsLogged(consoleText, 'before')
+  const after = statsLogged(consoleText, 'after')
+  if (before.at < startedAt - clockSkewMs || after.at > endedAt + clockSkewMs) {
+    throw new Error(
+      `k6 read the stats at ${String(before.at)} and ${String(after.at)}, outside the run from ${String(startedAt)} to ${String(endedAt)}, so the VM's clock is off`,
+    )
+  }
+  return { client: parseK6Summary(output), before, after }
 }

@@ -1,0 +1,114 @@
+import { execFile, spawn } from 'node:child_process'
+import { availableParallelism } from 'node:os'
+import { promisify } from 'node:util'
+import { fieldsOf } from './json.ts'
+import { lineSampler, type Sampler } from './sampler.ts'
+
+export interface WindowsSample {
+  at: number
+  processorPerformance: number
+  outsideVmPercent: number
+  availableMb: number
+}
+
+export interface BusyProcess {
+  name: string
+  percentOfMachine: number
+}
+
+export interface WindowsState {
+  pluggedIn: boolean
+  powerMode: string
+  maxProcessorState: number
+  maxProcessorStateClass1: number
+  freeDiskCGb: number
+  busy: BusyProcess[]
+  browsers: string[]
+}
+
+const run = promisify(execFile)
+const logicalProcessors = availableParallelism()
+const counters = [
+  String.raw`\Processor Information(_Total)\% Processor Performance`,
+  String.raw`\Processor(_Total)\% Processor Time`,
+  String.raw`\Process(vmmemWSL)\% Processor Time`,
+  String.raw`\Memory\Available MBytes`,
+]
+const powerModes: Partial<Record<string, string>> = {
+  'ded574b5-45a0-4f42-8737-46345c09c238': 'best performance',
+  '00000000-0000-0000-0000-000000000000': 'balanced',
+  '961cc777-2547-4f9d-8174-7d86181b8a7a': 'best power efficiency',
+}
+const processSampleSeconds = 10
+
+async function powershell(script: string): Promise<string> {
+  return (await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])).stdout
+}
+
+export function parseTypeperf(line: string, at: number, processors = logicalProcessors): WindowsSample | undefined {
+  const values = [...line.matchAll(/"([^"]*)"/g)].slice(1).map(([, value]) => (value?.trim() ? Number(value) : Number.NaN))
+  if (values.length !== counters.length || values.some((value) => Number.isNaN(value) || value < 0)) return undefined
+  const [processorPerformance = 0, total = 0, vm = 0, availableMb = 0] = values
+  return { at, processorPerformance, outsideVmPercent: total - vm / processors, availableMb }
+}
+
+export function startWindowsSampler(intervalSeconds: number): Sampler<WindowsSample> {
+  const typeperf = spawn('typeperf', [...counters, '-si', String(intervalSeconds)], { stdio: ['ignore', 'pipe', 'ignore'] })
+  return lineSampler('Windows', typeperf, parseTypeperf, () => {
+    typeperf.kill()
+    return Promise.resolve()
+  })
+}
+
+export function parseProcessorLimit(text: string, setting: string): number {
+  const value = /Current AC Power Setting Index: 0x([0-9a-f]+)/i.exec(text)?.[1]
+  if (value === undefined) throw new Error(`powercfg printed no AC value for ${setting}:\n${text}`)
+  return Number.parseInt(value, 16)
+}
+
+async function processorLimit(setting: string): Promise<number> {
+  return parseProcessorLimit((await run('powercfg', ['/qh', 'SCHEME_CURRENT', 'SUB_PROCESSOR', setting])).stdout, setting)
+}
+
+export function parseBusyProcesses(text: string, processors = logicalProcessors): BusyProcess[] {
+  const parsed: unknown = JSON.parse(text.trim() || '[]')
+  if (!Array.isArray(parsed)) throw new Error(`the Windows process sample read back as ${text}`)
+  return parsed.map((entry: unknown) => {
+    const { name, cpu } = fieldsOf(entry)
+    if (typeof name !== 'string' || typeof cpu !== 'number') throw new Error(`the Windows process sample read back as ${text}`)
+    return { name, percentOfMachine: cpu / processors }
+  })
+}
+
+async function busyProcesses(): Promise<BusyProcess[]> {
+  const script = [
+    `$samples = (Get-Counter '\\Process(*)\\% Processor Time' -SampleInterval ${String(processSampleSeconds)} -MaxSamples 1).CounterSamples`,
+    "ConvertTo-Json -Compress -InputObject @($samples | Where-Object { $_.InstanceName -notin @('_total', 'idle') -and $_.CookedValue -gt 0 } | ForEach-Object { [pscustomobject]@{ name = $_.InstanceName; cpu = $_.CookedValue } })",
+  ].join('; ')
+  return parseBusyProcesses(await powershell(script))
+}
+
+export async function readWindowsState(): Promise<WindowsState> {
+  const script =
+    "[pscustomobject]@{ pluggedIn = (Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus).PowerOnline; overlay = (Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes').ActiveOverlayAcPowerScheme; freeC = (Get-PSDrive C).Free; browsers = @(Get-Process -Name msedge, chrome -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name -Unique) } | ConvertTo-Json -Compress"
+  const [text, maxProcessorState, maxProcessorStateClass1, busy] = await Promise.all([
+    powershell(script),
+    processorLimit('PROCTHROTTLEMAX'),
+    processorLimit('PROCTHROTTLEMAX1'),
+    busyProcesses(),
+  ])
+  const parsed: unknown = JSON.parse(text)
+  const { pluggedIn, overlay, freeC, browsers } = fieldsOf(parsed)
+  if (typeof pluggedIn !== 'boolean' || typeof overlay !== 'string' || typeof freeC !== 'number' || !Array.isArray(browsers)) {
+    throw new Error(`the Windows state read back as ${text}`)
+  }
+  return {
+    pluggedIn,
+    powerMode: powerModes[overlay] ?? overlay,
+    maxProcessorState,
+    maxProcessorStateClass1,
+    freeDiskCGb: freeC / 2 ** 30,
+    busy,
+    browsers: browsers.map(String),
+  }
+}

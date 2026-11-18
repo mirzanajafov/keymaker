@@ -1,10 +1,9 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import type { Config } from '@keymaker/service/config'
+import { command, compose, lines, repository } from './docker.ts'
 import { onAdmin } from './templates.ts'
 
 export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
@@ -29,20 +28,10 @@ export const serviceUrl = 'http://127.0.0.1:3161'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
 
-const run = promisify(execFile)
-const repository = fileURLToPath(new URL('../..', import.meta.url))
-const composeFile = fileURLToPath(new URL('../docker-compose.lab.yml', import.meta.url))
 const readyWithinMs = 300_000
+const laidOutForCpus = 16
 const serviceImage = (commit: string) => `keymaker-lab-service:${commit}`
 const onOff = (on: boolean) => (on ? 'on' : 'off')
-
-async function command(file: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
-  const { stdout } = await run(file, args, { cwd: repository, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 })
-  return stdout
-}
-
-const compose = (args: readonly string[], env: Record<string, string> = {}) => command('docker', ['compose', '-f', composeFile, ...args], env)
-const lines = (text: string) => text.split('\n').filter(Boolean)
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -62,6 +51,11 @@ async function committedCode(): Promise<string> {
   const changes = (await command('git', ['status', '--porcelain'])).trim()
   if (changes !== '') throw new Error(`the lab measures committed code only, and the working tree has changes:\n${changes}`)
   return (await command('git', ['rev-parse', 'HEAD'])).trim()
+}
+
+async function refuseOtherLayout(): Promise<void> {
+  const cpus = Number(await command('docker', ['info', '--format', '{{.NCPU}}']))
+  if (cpus !== laidOutForCpus) throw new Error(`the lab's cpusets are laid out for ${String(laidOutForCpus)} vCPUs, and Docker has ${String(cpus)}`)
 }
 
 async function refuseOtherContainers(): Promise<void> {
@@ -104,6 +98,7 @@ export function parseCgroup(text: string): CgroupReading {
 
 export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
   const commit = await committedCode()
+  await refuseOtherLayout()
   await refuseOtherContainers()
   await buildService(commit)
   const lab: Lab = {

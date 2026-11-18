@@ -5,6 +5,7 @@ services:
     extends:
       file: ../docker-compose.yml
       service: postgres
+    cgroup_parent: /keymaker-lab
     cpuset: "0-11"
     mem_limit: 3g
     shm_size: 256m
@@ -18,6 +19,7 @@ services:
   keymaker:
     image: keymaker-lab-service:${COMMIT:-none}
     init: true
+    cgroup_parent: /keymaker-lab
     cpuset: "0-11"
     mem_limit: 2g
     environment:
@@ -31,11 +33,20 @@ services:
   k6:
     image: grafana/k6:1.8.2
     entrypoint: [sleep, infinity]
+    cgroup_parent: /keymaker-lab
     cpuset: "12-15"
     mem_limit: 1536m
     volumes:
       - ./k6:/scripts:ro
       - ./raw:/raw
+
+  sampler:
+    image: busybox:1.37.0
+    profiles: [sampler]
+    cgroup_parent: /keymaker-lab
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/cg:ro
 
 volumes:
   worlds:

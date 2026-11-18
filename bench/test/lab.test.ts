@@ -9,7 +9,8 @@ function someStats(checkQueries: number): ServiceStats {
   return { checks: { evaluation: empty, cache: { answerHits: 0 } }, database: { checkQueries, poolWait: empty }, eventLoopDelay: empty, cpuMicros: 0 }
 }
 
-const logged = (edge: string, stats: ServiceStats) => `keymaker-stats ${edge} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
+const logged = (edge: string, at: number, stats: ServiceStats) =>
+  `keymaker-stats ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
 
 describe('reading the lab', () => {
   it("reads a container's CPU time and memory from its cgroup files", () => {
@@ -36,12 +37,13 @@ describe('reading the lab', () => {
   })
 
   it('finds the stats k6 logged at both edges of the measured part, whatever wraps the console line', () => {
-    const consoleText = [`time="2026-11-18T14:30:00Z" level=info msg="${logged('before', someStats(10))}" source=console`, logged('after', someStats(40))].join(
-      '\n',
-    )
+    const consoleText = [
+      `time="2026-11-18T14:30:00Z" level=info msg="${logged('before', 1_700_000_000_000, someStats(10))}" source=console`,
+      logged('after', 1_700_000_070_200, someStats(40)),
+    ].join('\n')
 
-    expect(statsLogged(consoleText, 'before').database.checkQueries).toBe(10)
-    expect(statsLogged(consoleText, 'after').database.checkQueries).toBe(40)
+    expect(statsLogged(consoleText, 'before')).toMatchObject({ at: 1_700_000_000_000, stats: { database: { checkQueries: 10 } } })
+    expect(statsLogged(consoleText, 'after')).toMatchObject({ at: 1_700_000_070_200, stats: { database: { checkQueries: 40 } } })
     expect(() => statsLogged('nothing logged', 'after')).toThrow('k6 logged no stats from after the measured part')
   })
 })
