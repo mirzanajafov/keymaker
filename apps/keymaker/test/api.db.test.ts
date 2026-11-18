@@ -338,6 +338,8 @@ describe('the HTTP API', () => {
     }
 
     expect(await getFrom(switchedOn, '/internal/stats', null)).toMatchObject({ status: 401 })
+    expect((await switchedOn.inject({ method: 'GET', url: '/internal/empty' })).statusCode).toBe(401)
+    expect((await switchedOn.inject({ method: 'GET', url: '/internal/empty', headers: { authorization: `Bearer ${serviceToken}` } })).statusCode).toBe(204)
     expect(await getFrom(switchedOn, '/internal/stats')).toMatchObject({
       status: 200,
       body: { checks: { evaluation: { count: 2 }, cache: { answerHits: 1, indexAnswers: 1 } } },

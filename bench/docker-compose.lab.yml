@@ -30,6 +30,18 @@ services:
     ports:
       - "127.0.0.1:3161:3160"
 
+  bare:
+    image: keymaker-lab-bare:${COMMIT:-none}
+    profiles: [e0]
+    init: true
+    cgroup_parent: /keymaker-lab
+    cpuset: "0-11"
+    mem_limit: 256m
+    environment:
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+    ports:
+      - "127.0.0.1:3171:3170"
+
   k6:
     image: grafana/k6:1.8.2
     entrypoint: [sleep, infinity]

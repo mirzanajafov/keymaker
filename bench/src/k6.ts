@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import { bareUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
 import { parseStats } from './stats.ts'
@@ -60,25 +60,29 @@ export function parseK6Summary(text: string): ClientResult {
   }
 }
 
-export function statsLogged(consoleText: string, edge: 'before' | 'after'): StatsRead {
-  const [, at, encoded] = new RegExp(`keymaker-stats ${edge} (\\d+) ([A-Za-z0-9+/=]+)`).exec(consoleText) ?? []
-  if (at === undefined || encoded === undefined) throw new Error(`k6 logged no stats from ${edge} the measured part:\n${consoleText}`)
-  return { at: Number(at), stats: parseStats(Buffer.from(encoded, 'base64').toString('utf8')) }
+export interface EdgeRead {
+  at: number
+  payload: string
 }
 
-export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string): Promise<ChecksRun> {
-  const settings = {
-    SERVICE_URL: serviceUrlInLab,
-    SERVICE_TOKEN: serviceToken,
-    RESOURCE: question.resource,
-    PERMISSION: question.permission,
-    SUBJECT: question.subject,
-    ALLOWED: String(question.allowed),
-    RATE: String(rate),
-    WARM_UP_SECONDS: String(warmUpSeconds),
-    SECONDS: String(seconds),
-  }
-  const consoleFile = `${rawDir}/k6-console.log`
+export interface Measured {
+  client: ClientResult
+  before: EdgeRead
+  after: EdgeRead
+  startedAt: number
+  endedAt: number
+}
+
+export type EmptyTarget = 'nest' | 'fastify'
+
+export function edgeLogged(consoleText: string, edge: 'before' | 'after'): EdgeRead {
+  const [, at, encoded] = new RegExp(`keymaker-edge ${edge} (\\d+) ([A-Za-z0-9+/=]*)`).exec(consoleText) ?? []
+  if (at === undefined || encoded === undefined) throw new Error(`k6 logged no read from ${edge} the measured part:\n${consoleText}`)
+  return { at: Number(at), payload: Buffer.from(encoded, 'base64').toString('utf8') }
+}
+
+async function runK6(lab: Lab, script: string, settings: Record<string, string>, rate: number, seconds: number, rawDir: string): Promise<Measured> {
+  const all = { ...settings, SERVICE_TOKEN: serviceToken, RATE: String(rate), WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
   const startedAt = Date.now()
   const output = await lab.k6([
     'run',
@@ -86,26 +90,40 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     '--out',
     `json=/raw/${rawDir}/requests.json.gz`,
     '--console-output',
-    `/raw/${consoleFile}`,
-    ...Object.entries(settings).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
-    '/scripts/check.ts',
+    `/raw/${rawDir}/k6-console.log`,
+    ...Object.entries(all).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
+    `/scripts/${script}`,
   ])
   const consoleText = await readFile(`${rawPath(rawDir)}k6-console.log`, 'utf8')
-  return {
-    client: parseK6Summary(output),
-    before: statsLogged(consoleText, 'before'),
-    after: statsLogged(consoleText, 'after'),
-    startedAt,
-    endedAt: Date.now(),
-  }
+  return { client: parseK6Summary(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
 }
 
-export function measuredWindow(run: ChecksRun, { offsetMs, uncertaintyMs }: ClockOffset): Window {
+export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string): Promise<ChecksRun> {
+  const settings = {
+    SERVICE_URL: serviceUrlInLab,
+    RESOURCE: question.resource,
+    PERMISSION: question.permission,
+    SUBJECT: question.subject,
+    ALLOWED: String(question.allowed),
+  }
+  const { before, after, ...run } = await runK6(lab, 'check.ts', settings, rate, seconds, rawDir)
+  return { ...run, before: { at: before.at, stats: parseStats(before.payload) }, after: { at: after.at, stats: parseStats(after.payload) } }
+}
+
+export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured> {
+  const url = target === 'nest' ? `${serviceUrlInLab}/internal/empty` : `${bareUrlInLab}/empty`
+  return runK6(lab, 'empty.ts', { URL: url }, rate, seconds, rawDir)
+}
+
+export function measuredWindow(
+  run: { before: { at: number }; after: { at: number }; startedAt: number; endedAt: number },
+  { offsetMs, uncertaintyMs }: ClockOffset,
+): Window {
   const window = { startedAt: run.before.at - offsetMs, endedAt: run.after.at - offsetMs }
   const warmUpMs = warmUpSeconds * 1000
   if (window.startedAt < run.startedAt + warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
     throw new Error(
-      `with the VM's clock ${String(Math.round(offsetMs))} ms off Windows', k6's stats reads land at ${String(window.startedAt)} and ${String(window.endedAt)}, outside its run from ${String(run.startedAt)} to ${String(run.endedAt)} and past its warm-up`,
+      `with the VM's clock ${String(Math.round(offsetMs))} ms off Windows', k6's reads at the measured part's edges land at ${String(window.startedAt)} and ${String(window.endedAt)}, outside its run from ${String(run.startedAt)} to ${String(run.endedAt)} and past its warm-up`,
     )
   }
   return window

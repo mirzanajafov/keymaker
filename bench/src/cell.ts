@@ -46,8 +46,8 @@ export interface CellResult {
   }
 }
 
-const runDatabase = 'keymaker_run'
-const settleMs = 10_000
+export const runDatabase = 'keymaker_run'
+export const settleMs = 10_000
 const noiseRetries = 3
 
 export async function runCell(
@@ -66,7 +66,7 @@ export async function runCell(
       await lab.serve(runDatabase, cell.switches)
       await sleep(settleMs)
       refuseLowMemory(sampling)
-      const offset = await lab.clockOffset()
+      const offset = await lab.clockOffset('keymaker')
       const before = await lab.cgroupOf('postgres')
       const checks = await runChecks(lab, question, cell.rate, cell.seconds, rawDir)
       const [after, service] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('keymaker')])
@@ -158,9 +158,16 @@ export function runUntilQuiet(
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: CellResult; stats: ServiceStats }>> {
+  return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, attemptDir, cellClock))
+}
+
+export function rerunInAttempts<T extends { result: { quiet: { noise: readonly string[] } } }>(
+  rawDir: string,
+  attempt: (attemptDir: string) => Promise<T>,
+): Promise<Outcome<T>> {
   return rerunWhileNoisy(async (number) => {
     const attemptDir = `${rawDir}/attempt-${String(number)}`
     await mkdir(rawPath(attemptDir), { recursive: true })
-    return runCell(lab, sampling, cell, attemptDir, cellClock)
+    return attempt(attemptDir)
   })
 }

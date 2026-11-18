@@ -14,25 +14,29 @@ export interface CgroupReading {
   memoryBytes: number
 }
 
-export type LabService = 'postgres' | 'keymaker'
+export type LabService = 'postgres' | 'keymaker' | 'bare'
 
 export interface Lab {
   commit: string
   serve(database: string, switches: Switches): Promise<void>
   stopService(): Promise<void>
+  startBare(): Promise<void>
+  stopBare(): Promise<void>
   cgroupOf(service: LabService): Promise<CgroupReading>
-  clockOffset(): Promise<ClockOffset>
+  clockOffset(service: 'keymaker' | 'bare'): Promise<ClockOffset>
+  nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
 }
 
 export const adminUrl = 'postgresql://keymaker:keymaker@127.0.0.1:5461/postgres'
 export const serviceUrl = 'http://127.0.0.1:3161'
+const bareUrl = 'http://127.0.0.1:3171'
 export const serviceUrlInLab = 'http://keymaker:3160'
+export const bareUrlInLab = 'http://bare:3170'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
 
 const readyWithinMs = 300_000
 const laidOutForCpus = 16
-const serviceImage = (commit: string) => `keymaker-lab-service:${commit}`
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
@@ -75,11 +79,11 @@ async function exited(child: ChildProcess, what: string): Promise<void> {
   if (closed[0] !== 0) throw new Error(`${what} exited with ${String(closed[0])}`)
 }
 
-async function buildService(commit: string): Promise<void> {
-  if ((await command('docker', ['images', '-q', serviceImage(commit)])).trim() !== '') return
+async function buildImage(image: string, dockerfile: string, commit: string): Promise<void> {
+  if ((await command('docker', ['images', '-q', image])).trim() !== '') return
   const archive = spawn('git', ['-c', 'core.autocrlf=false', 'archive', commit], { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
-  const build = spawn('docker', ['build', '-q', '-t', serviceImage(commit), '-f', 'apps/keymaker/Dockerfile', '-'], { stdio: ['pipe', 'ignore', 'inherit'] })
-  await Promise.all([pipeline(archive.stdout, build.stdin), exited(archive, 'git archive'), exited(build, `building ${serviceImage(commit)}`)])
+  const build = spawn('docker', ['build', '-q', '-t', image, '-f', dockerfile, '-'], { stdio: ['pipe', 'ignore', 'inherit'] })
+  await Promise.all([pipeline(archive.stdout, build.stdin), exited(archive, 'git archive'), exited(build, `building ${image}`)])
 }
 
 async function waitFor(service: LabService, ready: () => Promise<boolean>): Promise<void> {
@@ -105,7 +109,7 @@ export function parseCgroup(text: string): CgroupReading {
 export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
   const commit = await committedCode()
   await refuseToShareTheLaptop()
-  await buildService(commit)
+  await buildImage(`keymaker-lab-service:${commit}`, 'apps/keymaker/Dockerfile', commit)
   const lab: Lab = {
     commit,
     serve: async (database, { checkCaches, groupIndex }) => {
@@ -126,12 +130,31 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
     stopService: async () => {
       await compose(['rm', '--stop', '--force', 'keymaker'])
     },
+    startBare: async () => {
+      await buildImage(`keymaker-lab-bare:${commit}`, 'bench/bare/Dockerfile', commit)
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'bare'], { COMMIT: commit, SERVICE_TOKEN: serviceToken })
+      await waitFor('bare', () =>
+        fetch(`${bareUrl}/empty`).then(
+          ({ status }) => status === 401,
+          () => false,
+        ),
+      )
+    },
+    stopBare: async () => {
+      await compose(['rm', '--stop', '--force', 'bare'])
+    },
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
-    clockOffset: async () => {
+    clockOffset: async (service) => {
       const sentAt = Date.now()
-      const vmNow = Number(await compose(['exec', '-T', 'keymaker', 'node', '-e', 'process.stdout.write(String(Date.now()))']))
+      const vmNow = Number(await compose(['exec', '-T', service, 'node', '-e', 'process.stdout.write(String(Date.now()))']))
       return clockOffset(sentAt, vmNow, Date.now())
     },
+    nodeInService: (script, args) =>
+      compose(['run', '--rm', '--no-deps', '-T', 'keymaker', 'node', '-e', script, ...args], {
+        COMMIT: commit,
+        DATABASE: 'postgres',
+        SERVICE_TOKEN: serviceToken,
+      }),
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
   return withCleanup(

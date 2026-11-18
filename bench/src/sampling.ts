@@ -77,6 +77,12 @@ export function refuseLowMemory(sampling: Sampling): void {
     throw new Error(`${(latest / 1024).toFixed(1)} GB of memory is free before a run, under ${String(quietLimits.sessionFreeMb / 1024)} GB`)
 }
 
+export async function idleWindow(sampling: Sampling): Promise<QuietRun> {
+  const startedAt = Date.now()
+  await sleep(shortestRunSeconds * 1000)
+  return quietOfRun(sampling, { startedAt, endedAt: Date.now() })
+}
+
 export async function sampledPast(sampling: Sampled, time: number, waitMs = lateSampleWaitMs): Promise<void> {
   const deadline = Date.now() + waitMs
   const past = (samples: readonly { at: number }[]) => samples.some(({ at }) => at >= time)

@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, UseGuards } from '@nestjs/common'
+import { Controller, Get, HttpCode, Inject, UseGuards } from '@nestjs/common'
 import { Checker } from '../check/checker.ts'
 import { EventLoopMonitor } from '../stats/event-loop-monitor.ts'
 import type { ServiceStats } from '../stats/service-stats.ts'
@@ -15,6 +15,12 @@ export class StatsController {
     @Inject(Database) private readonly database: Database,
     @Inject(EventLoopMonitor) private readonly eventLoop: EventLoopMonitor,
   ) {}
+
+  @Get('empty')
+  @HttpCode(204)
+  empty(): void {
+    return undefined
+  }
 
   @Get('stats')
   stats(): ServiceStats {

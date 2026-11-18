@@ -2,7 +2,7 @@ import { Histogram } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { clockOffset } from '../src/clock.ts'
-import { type ChecksRun, measuredWindow, parseK6Summary, statsLogged } from '../src/k6.ts'
+import { type ChecksRun, edgeLogged, measuredWindow, parseK6Summary } from '../src/k6.ts'
 import { changesThatBlockTheLab, parseCgroup } from '../src/lab.ts'
 
 function someStats(checkQueries: number): ServiceStats {
@@ -10,8 +10,7 @@ function someStats(checkQueries: number): ServiceStats {
   return { checks: { evaluation: empty, cache: { answerHits: 0 } }, database: { checkQueries, poolWait: empty }, eventLoopDelay: empty, cpuMicros: 0 }
 }
 
-const logged = (edge: string, at: number, stats: ServiceStats) =>
-  `keymaker-stats ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
+const logged = (edge: string, at: number, stats: ServiceStats) => `keymaker-edge ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
 
 describe('reading the lab', () => {
   it("reads a container's CPU time and memory from its cgroup files", () => {
@@ -37,15 +36,16 @@ describe('reading the lab', () => {
     expect(() => parseK6Summary(JSON.stringify({ ...summary, dropped: undefined }))).toThrow("k6's summary has no number dropped")
   })
 
-  it('finds the stats k6 logged at both edges of the measured part, whatever wraps the console line', () => {
+  it('finds what k6 logged at both edges of the measured part, whatever wraps the console line, with or without a payload', () => {
     const consoleText = [
       `time="2026-11-18T14:30:00Z" level=info msg="${logged('before', 1_700_000_000_000, someStats(10))}" source=console`,
       logged('after', 1_700_000_070_200, someStats(40)),
     ].join('\n')
 
-    expect(statsLogged(consoleText, 'before')).toMatchObject({ at: 1_700_000_000_000, stats: { database: { checkQueries: 10 } } })
-    expect(statsLogged(consoleText, 'after')).toMatchObject({ at: 1_700_000_070_200, stats: { database: { checkQueries: 40 } } })
-    expect(() => statsLogged('nothing logged', 'after')).toThrow('k6 logged no stats from after the measured part')
+    expect(JSON.parse(edgeLogged(consoleText, 'before').payload)).toMatchObject({ database: { checkQueries: 10 } })
+    expect(edgeLogged(consoleText, 'after')).toMatchObject({ at: 1_700_000_070_200 })
+    expect(edgeLogged('keymaker-edge before 1700000000000 \nkeymaker-edge after 1700000070200 ', 'after')).toEqual({ at: 1_700_000_070_200, payload: '' })
+    expect(() => edgeLogged('nothing logged', 'after')).toThrow('k6 logged no read from after the measured part')
   })
 
   it("puts k6's stats reads on Windows' clock by the VM's measured offset, and refuses reads that land outside the run or inside its warm-up", () => {
