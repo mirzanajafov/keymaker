@@ -1,4 +1,5 @@
 import type { ChildProcessByStdio } from 'node:child_process'
+import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
 
@@ -17,6 +18,10 @@ export function lineSampler<T>(
   const samples: T[] = []
   let failure: Error | undefined
   let stopping = false
+  const exited = once(child, 'close').then(
+    () => undefined,
+    () => undefined,
+  )
   child.on('error', (error) => {
     if (!stopping) failure = new Error(`the ${name} sampler failed to start`, { cause: error })
   })
@@ -37,6 +42,7 @@ export function lineSampler<T>(
     stop: async () => {
       stopping = true
       await stop()
+      await exited
     },
   }
 }

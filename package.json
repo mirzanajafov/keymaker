@@ -19,7 +19,8 @@
     "proof:reverify": "node --experimental-transform-types --no-warnings proof/src/reverify.ts",
     "bench:templates": "node --experimental-transform-types --no-warnings bench/src/build-templates.ts",
     "bench:once": "node --experimental-transform-types --no-warnings bench/src/once.ts",
-    "bench:quiet": "node --experimental-transform-types --no-warnings bench/src/quiet-check.ts"
+    "bench:quiet": "node --experimental-transform-types --no-warnings bench/src/quiet-check.ts",
+    "bench:session": "node --experimental-transform-types --no-warnings bench/src/run-session.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

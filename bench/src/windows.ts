@@ -47,7 +47,7 @@ const typeperfNumber = /^\d+(\.\d+)?$/
 const missingReadings = new Set(['', '-1'])
 const missingLinesAllowed = 3
 
-async function powershell(script: string): Promise<string> {
+export async function powershell(script: string): Promise<string> {
   return (await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])).stdout
 }
 

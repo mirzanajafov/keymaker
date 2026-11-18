@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
+import { rawPath } from './paths.ts'
 import { parseStats } from './stats.ts'
 import type { Question } from './worlds.ts'
 
@@ -90,7 +90,7 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     ...Object.entries(settings).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
     '/scripts/check.ts',
   ])
-  const consoleText = await readFile(fileURLToPath(new URL(`../raw/${consoleFile}`, import.meta.url)), 'utf8')
+  const consoleText = await readFile(`${rawPath(rawDir)}k6-console.log`, 'utf8')
   return {
     client: parseK6Summary(output),
     before: statsLogged(consoleText, 'before'),

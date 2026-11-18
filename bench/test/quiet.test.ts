@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
+import { clockReference, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
 import type { VmSample } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
@@ -99,7 +99,7 @@ describe('a run on a quiet laptop', () => {
       'the VM outside the lab averaged 1.00 cores',
       'the VM outside the lab reached 3.00 cores',
       'the VM outside the lab reached 3.0 MB/s of IO',
-      "the clock averaged 120% of base against 150% at the session's start",
+      'the clock averaged 120% of base against 150% for the same cell in the first session that stood',
     ])
   })
 
@@ -108,6 +108,18 @@ describe('a run on a quiet laptop', () => {
     const short = quietDuring(windows, vm, { startedAt: 0, endedAt: 30_000 }, intervalMs)
 
     expect(noiseDuring(short)).toEqual([`only 5 samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`])
+  })
+})
+
+describe('the clock rule', () => {
+  it('counts the service over the measured window and Postgres over the whole k6 run as the lab kept busy', () => {
+    expect(labBusyCores(42_000_000, 70_000, 22_000_000, 88_000)).toBeCloseTo(0.85)
+  })
+
+  it("judges a run on the same cell's clock only when the run kept the lab at least half a core busy", () => {
+    expect(clockReference(168, 0.85)).toBe(168)
+    expect(clockReference(168, 0.1)).toBeUndefined()
+    expect(clockReference(undefined, 0.85)).toBeUndefined()
   })
 })
 
