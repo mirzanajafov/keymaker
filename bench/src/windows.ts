@@ -45,17 +45,20 @@ const processSampleSeconds = 10
 const typeperfTime = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})$/
 const typeperfNumber = /^\d+(\.\d+)?$/
 const missingReadings = new Set(['', '-1'])
+const missingLinesAllowed = 3
 
 async function powershell(script: string): Promise<string> {
   return (await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])).stdout
 }
 
-export function parseTypeperf(line: string, receivedAt: number, processors = logicalProcessors): WindowsSample | undefined {
+export function parseTypeperf(line: string, receivedAt: number, processors = logicalProcessors): WindowsSample | { missing: string[] } | undefined {
   const [time, ...readings] = [...line.matchAll(/"([^"]*)"/g)].map(([, value = '']) => value.trim())
   if (time === undefined || !/^\d/.test(time)) return undefined
   const parts = typeperfTime.exec(time)
   if (parts === null) throw new Error(`typeperf printed the time "${time}", not as MM/DD/YYYY HH:MM:SS.mmm`)
-  if (readings.length !== counters.length || readings.some((reading) => missingReadings.has(reading))) return undefined
+  if (readings.length !== counters.length) return undefined
+  const missing = counters.filter((_, index) => missingReadings.has(readings[index] ?? ''))
+  if (missing.length > 0) return { missing }
   const unreadable = readings.find((reading) => !typeperfNumber.test(reading))
   if (unreadable !== undefined) throw new Error(`typeperf printed "${unreadable}", not a number with a point for decimals`)
   const [month = 1, day = 1, year = 0, hour = 0, minute = 0, second = 0, millisecond = 0] = parts.slice(1).map(Number)
@@ -70,9 +73,24 @@ export function parseTypeperf(line: string, receivedAt: number, processors = log
   }
 }
 
+export function typeperfReader(processors = logicalProcessors): (line: string, receivedAt: number) => WindowsSample | undefined {
+  let missingInARow = 0
+  return (line, receivedAt) => {
+    const reading = parseTypeperf(line, receivedAt, processors)
+    if (reading === undefined || !('missing' in reading)) {
+      if (reading !== undefined) missingInARow = 0
+      return reading
+    }
+    missingInARow += 1
+    if (missingInARow >= missingLinesAllowed)
+      throw new Error(`typeperf read nothing for ${reading.missing.join(', ')} in ${String(missingInARow)} lines in a row`)
+    return undefined
+  }
+}
+
 export function startWindowsSampler(intervalSeconds: number): Sampler<WindowsSample> {
   const typeperf = spawn('typeperf', [...counters, '-si', String(intervalSeconds)], { stdio: ['ignore', 'pipe', 'ignore'] })
-  return lineSampler('Windows', typeperf, parseTypeperf, () => {
+  return lineSampler('Windows', typeperf, typeperfReader(), () => {
     typeperf.kill()
     return Promise.resolve()
   })

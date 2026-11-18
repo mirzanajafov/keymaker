@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseVmReading, vmSamples } from '../src/vm.ts'
-import { parseBusyProcesses, parseProcessorLimit, parseTypeperf } from '../src/windows.ts'
+import { parseBusyProcesses, parseProcessorLimit, parseTypeperf, typeperfReader } from '../src/windows.ts'
 
 describe('the Windows sampler', () => {
   it("dates a typeperf line by typeperf's own clock, and reads the clock speed, the CPU outside the VM, the VM's cores and the free memory", () => {
@@ -16,11 +16,25 @@ describe('the Windows sampler', () => {
       vmCores: 0.64,
       availableMb: 8192,
     })
-    expect(parseTypeperf('"11/18/2026 15:50:30.708","147.5"," ","64.0","8192.0"', 5, 16)).toBeUndefined()
+    expect(parseTypeperf('"11/18/2026 15:50:30.708","147.5"," ","64.0","8192.0"', 5, 16)).toEqual({
+      missing: [String.raw`\Processor(_Total)\% Processor Time`],
+    })
   })
 
-  it('skips a line where typeperf had no value for a counter, which it prints as -1', () => {
-    expect(parseTypeperf('"11/18/2026 23:58:01.112","-1","14.0","64.0","8192.0"', 5, 16)).toBeUndefined()
+  it('skips a line where typeperf had no value for a counter, which it prints as -1, and ends loudly when a counter stays missing', () => {
+    const read = typeperfReader(16)
+    const missingVm = (second: number) => `"11/18/2026 23:58:${String(second).padStart(2, '0')}.112","150.0","14.0","-1","8192.0"`
+    const full = '"11/18/2026 23:58:30.112","150.0","14.0","64.0","8192.0"'
+
+    expect(parseTypeperf(missingVm(1), 5, 16)).toEqual({ missing: [String.raw`\Process(vmmemWSL)\% Processor Time`] })
+    expect([read(missingVm(1), 1), read(missingVm(6), 6), read(full, 30), read(missingVm(36), 36), read(missingVm(41), 41)]).toEqual([
+      undefined,
+      undefined,
+      expect.objectContaining({ vmCores: 0.64 }),
+      undefined,
+      undefined,
+    ])
+    expect(() => read(missingVm(46), 46)).toThrow(String.raw`typeperf read nothing for \Process(vmmemWSL)\% Processor Time in 3 lines in a row`)
   })
 
   it('refuses a time or a number in a format it would misread, naming the value', () => {
