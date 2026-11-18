@@ -108,10 +108,9 @@ describe('the group index', () => {
       const history: { revision: Revision; change: Change; live: Set<string> }[] = []
       const index = anIndex([], 0n)
       for (let revision = 1; revision <= 60; revision += 1) {
-        const text =
-          random.chance(0.6)
-            ? `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
-            : `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${random.pick(['u0', 'u1', 'u2'])}`
+        const text = random.chance(0.6)
+          ? `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
+          : `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${random.pick(['u0', 'u1', 'u2'])}`
         const change = live.has(text) ? deleted(revision, text) : created(revision, text)
         if (change.op === 'create') live.add(text)
         else live.delete(text)
