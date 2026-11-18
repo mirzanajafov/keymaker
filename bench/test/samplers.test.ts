@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { parseVmReading, vmSamples } from '../src/vm.ts'
+import { parseBusyProcesses, parseProcessorLimit, parseTypeperf, typeperfReader } from '../src/windows.ts'
+
+describe('the Windows sampler', () => {
+  it("dates a typeperf line by typeperf's own clock, and reads the clock speed, the CPU outside the VM, the VM's cores and the free memory", () => {
+    const header =
+      '"(PDH-CSV 4.0)","\\\\host\\Processor Information(_Total)\\% Processor Performance","\\\\host\\Processor(_Total)\\% Processor Time","\\\\host\\Process(vmmemWSL)\\% Processor Time","\\\\host\\Memory\\Available MBytes"'
+
+    expect(parseTypeperf(header, 0, 16)).toBeUndefined()
+    expect(parseTypeperf('"11/18/2026 15:50:30.708","147.5","14.0","64.0","8192.0"', 5, 16)).toEqual({
+      at: new Date(2026, 10, 18, 15, 50, 30, 708).getTime(),
+      receivedAt: 5,
+      processorPerformance: 147.5,
+      outsideVmPercent: 10,
+      vmCores: 0.64,
+      availableMb: 8192,
+    })
+    expect(parseTypeperf('"11/18/2026 15:50:30.708","147.5"," ","64.0","8192.0"', 5, 16)).toEqual({
+      missing: [String.raw`\Processor(_Total)\% Processor Time`],
+    })
+  })
+
+  it('skips a line where typeperf had no value for a counter, which it prints as -1, and ends loudly when a counter stays missing', () => {
+    const read = typeperfReader(16)
+    const missingVm = (second: number) => `"11/18/2026 23:58:${String(second).padStart(2, '0')}.112","150.0","14.0","-1","8192.0"`
+    const full = '"11/18/2026 23:58:30.112","150.0","14.0","64.0","8192.0"'
+
+    expect(parseTypeperf(missingVm(1), 5, 16)).toEqual({ missing: [String.raw`\Process(vmmemWSL)\% Processor Time`] })
+    expect([read(missingVm(1), 1), read(missingVm(6), 6), read(full, 30), read(missingVm(36), 36), read(missingVm(41), 41)]).toEqual([
+      undefined,
+      undefined,
+      expect.objectContaining({ vmCores: 0.64 }),
+      undefined,
+      undefined,
+    ])
+    expect(() => read(missingVm(46), 46)).toThrow(String.raw`typeperf read nothing for \Process(vmmemWSL)\% Processor Time in 3 lines in a row`)
+  })
+
+  it('refuses a time or a number in a format it would misread, naming the value', () => {
+    expect(() => parseTypeperf('"11/18/2026 15:50:30.708","147,5","14,0","64,0","8192"', 5, 16)).toThrow(
+      'typeperf printed "147,5", not a number with a point for decimals',
+    )
+    expect(() => parseTypeperf('"18.11.2026 15:50:30","147.5","14.0","64.0","8192.0"', 5, 16)).toThrow(
+      'typeperf printed the time "18.11.2026 15:50:30", not as MM/DD/YYYY HH:MM:SS.mmm',
+    )
+  })
+
+  it("reads the AC processor limit from powercfg, and refuses output that doesn't have one", () => {
+    const output =
+      'Power Setting GUID: bc5038f7-23e0-4960-96da-33abaf5935ec  (Maximum processor state)\n    Current AC Power Setting Index: 0x00000064\n    Current DC Power Setting Index: 0x00000032'
+
+    expect(parseProcessorLimit(output, 'PROCTHROTTLEMAX')).toBe(100)
+    expect(() => parseProcessorLimit('nothing here', 'PROCTHROTTLEMAX1')).toThrow('powercfg printed no AC value for PROCTHROTTLEMAX1')
+  })
+
+  it('turns per-core process CPU into a share of the machine', () => {
+    expect(parseBusyProcesses('[{"name":"msmpeng","cpu":48},{"name":"chrome#3","cpu":8}]', 16)).toEqual([
+      { name: 'msmpeng', percentOfMachine: 3 },
+      { name: 'chrome#3', percentOfMachine: 0.5 },
+    ])
+    expect(parseBusyProcesses('', 16)).toEqual([])
+  })
+})
+
+describe('the VM sampler', () => {
+  it("reads the uptime, the whole VM's CPU ticks and disk sectors, the lab's CPU and IO, the pressure, and each lab container's memory", () => {
+    expect(parseVmReading('100.00 10000 2000 5000000 4096 0.50 1.25 abc123=104857600 def456=52428800', 7)).toEqual({
+      at: 7,
+      uptimeSeconds: 100,
+      busyTicks: 10_000,
+      diskSectors: 2000,
+      labUsec: 5_000_000,
+      labIoBytes: 4096,
+      cpuSome: 0.5,
+      ioSome: 1.25,
+      labMemory: { abc123: 104_857_600, def456: 52_428_800 },
+    })
+    expect(parseVmReading('100.00 10000 2000 5000000', 7)).toBeUndefined()
+  })
+
+  it('counts what the whole VM did between two readings, minus what the lab did, as the load outside the lab', () => {
+    const first = parseVmReading('100 10000 0 0 0 0 0', 1)
+    const second = parseVmReading('105 10500 20000 1500000 240000 2.5 0 abc=1', 2)
+    if (first === undefined || second === undefined) throw new Error('a reading failed to parse')
+
+    expect(vmSamples([first, second])).toEqual([{ at: 2, vmCores: 1, othersCores: 0.7, othersIoMBps: 2, cpuSome: 2.5, ioSome: 0, labMemory: { abc: 1 } }])
+  })
+})

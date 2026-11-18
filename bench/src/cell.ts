@@ -1,7 +1,11 @@
+import { mkdir } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import { type ClientResult, runChecks } from './k6.ts'
+import type { ClockOffset } from './clock.ts'
+import { type ClientResult, measuredWindow, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
+import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
 import { type Latency, latencyOf, statsSince } from './stats.ts'
 import { cloneWorld, onAdmin, templateName } from './templates.ts'
 import { smallWorld } from './worlds.ts'
@@ -18,6 +22,7 @@ export interface CellResult {
   cell: Cell
   commit: string
   startedAt: string
+  clock: ClockOffset
   valid: boolean
   client: ClientResult
   service: {
@@ -30,6 +35,7 @@ export interface CellResult {
     cpuSeconds: number
     memoryBytes: number
   }
+  quiet: QuietRun
   postgres: {
     cpuSecondsWholeRun: number
     memoryBytes: number
@@ -39,24 +45,37 @@ export interface CellResult {
 
 const runDatabase = 'keymaker_run'
 const settleMs = 10_000
+const noiseRetries = 3
 
-export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ result: CellResult; stats: ServiceStats }> {
+export async function runCell(
+  lab: Lab,
+  sampling: Sampling,
+  cell: Cell,
+  rawDir: string,
+  referenceProcessorPerformance?: number,
+): Promise<{ result: CellResult; stats: ServiceStats }> {
   const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
   await cloneWorld(adminUrl, templateName(cell.world), runDatabase)
   const startedAt = new Date().toISOString()
-  const { run, postgresBefore, postgresAfter, keymaker, settings } = await withCleanup(
+  const { run, clock, quiet, postgresBefore, postgresAfter, keymaker, settings } = await withCleanup(
     async () => {
       await lab.serve(runDatabase, cell.switches)
       await sleep(settleMs)
+      refuseLowMemory(sampling)
+      const offset = await lab.clockOffset()
       const before = await lab.cgroupOf('postgres')
       const checks = await runChecks(lab, question, cell.rate, cell.seconds, rawDir)
-      const [after, service] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('keymaker')])
+      const [after, service, runQuiet] = await Promise.all([
+        lab.cgroupOf('postgres'),
+        lab.cgroupOf('keymaker'),
+        quietOfRun(sampling, measuredWindow(checks, offset), referenceProcessorPerformance),
+      ])
       const settingRows = await onAdmin<{ name: string; setting: string }>(
         adminUrl,
         "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
       )
-      return { run: checks, postgresBefore: before, postgresAfter: after, keymaker: service, settings: settingRows }
+      return { run: checks, clock: offset, quiet: runQuiet, postgresBefore: before, postgresAfter: after, keymaker: service, settings: settingRows }
     },
     async () => {
       await lab.stopService()
@@ -66,13 +85,14 @@ export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ r
   const { client } = run
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
 
-  const stats = statsSince(run.before, run.after)
+  const stats = statsSince(run.before.stats, run.after.stats)
   const checks = stats.checks.evaluation.count
   return {
     result: {
       cell,
       commit: lab.commit,
       startedAt,
+      clock,
       valid: client.dropped === 0 && client.failedRequests === 0,
       client,
       service: {
@@ -85,6 +105,7 @@ export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ r
         cpuSeconds: stats.cpuMicros / 1e6,
         memoryBytes: keymaker.memoryBytes,
       },
+      quiet,
       postgres: {
         cpuSecondsWholeRun: (postgresAfter.cpuUsec - postgresBefore.cpuUsec) / 1e6,
         memoryBytes: postgresAfter.memoryBytes,
@@ -93,4 +114,33 @@ export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ r
     },
     stats,
   }
+}
+
+export type Outcome<T> = { quiet: true; attempts: T[]; counted: T } | { quiet: false; attempts: T[] }
+
+export async function rerunWhileNoisy<T extends { result: { quiet: { noise: readonly string[] } } }>(
+  attempt: (number: number) => Promise<T>,
+): Promise<Outcome<T>> {
+  const attempts: T[] = []
+  for (let number = 1; number <= 1 + noiseRetries; number += 1) {
+    const tried = await attempt(number)
+    attempts.push(tried)
+    if (tried.result.quiet.noise.length === 0) return { quiet: true, attempts, counted: tried }
+    console.info(`attempt ${String(number)} was noisy: ${tried.result.quiet.noise.join(', ')}`)
+  }
+  return { quiet: false, attempts }
+}
+
+export function runUntilQuiet(
+  lab: Lab,
+  sampling: Sampling,
+  cell: Cell,
+  rawDir: string,
+  referenceProcessorPerformance?: number,
+): Promise<Outcome<{ result: CellResult; stats: ServiceStats }>> {
+  return rerunWhileNoisy(async (number) => {
+    const attemptDir = `${rawDir}/attempt-${String(number)}`
+    await mkdir(fileURLToPath(new URL(`../raw/${attemptDir}/`, import.meta.url)), { recursive: true })
+    return runCell(lab, sampling, cell, attemptDir, referenceProcessorPerformance)
+  })
 }

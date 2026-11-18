@@ -1,10 +1,10 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import type { Config } from '@keymaker/service/config'
+import { command, compose, lines, repository } from './docker.ts'
+import { type ClockOffset, clockOffset } from './clock.ts'
 import { onAdmin } from './templates.ts'
 
 export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
@@ -21,6 +21,7 @@ export interface Lab {
   serve(database: string, switches: Switches): Promise<void>
   stopService(): Promise<void>
   cgroupOf(service: LabService): Promise<CgroupReading>
+  clockOffset(): Promise<ClockOffset>
   k6(args: readonly string[]): Promise<string>
 }
 
@@ -29,20 +30,10 @@ export const serviceUrl = 'http://127.0.0.1:3161'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
 
-const run = promisify(execFile)
-const repository = fileURLToPath(new URL('../..', import.meta.url))
-const composeFile = fileURLToPath(new URL('../docker-compose.lab.yml', import.meta.url))
 const readyWithinMs = 300_000
+const laidOutForCpus = 16
 const serviceImage = (commit: string) => `keymaker-lab-service:${commit}`
 const onOff = (on: boolean) => (on ? 'on' : 'off')
-
-async function command(file: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
-  const { stdout } = await run(file, args, { cwd: repository, env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 })
-  return stdout
-}
-
-const compose = (args: readonly string[], env: Record<string, string> = {}) => command('docker', ['compose', '-f', composeFile, ...args], env)
-const lines = (text: string) => text.split('\n').filter(Boolean)
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -64,10 +55,15 @@ async function committedCode(): Promise<string> {
   return (await command('git', ['rev-parse', 'HEAD'])).trim()
 }
 
-async function refuseOtherContainers(): Promise<void> {
-  const ours = new Set(lines(await compose(['ps', '--format', '{{.Name}}'])))
-  const others = lines(await command('docker', ['ps', '--format', '{{.Names}}'])).filter((name) => !ours.has(name))
-  if (others.length > 0) throw new Error(`the lab runs alone, and these containers are running: ${others.join(', ')}`)
+export async function refuseToShareTheLaptop(): Promise<void> {
+  await refuseOtherLayout()
+  const running = lines(await command('docker', ['ps', '--format', '{{.Names}}']))
+  if (running.length > 0) throw new Error(`the lab runs alone, and these containers are running: ${running.join(', ')}`)
+}
+
+async function refuseOtherLayout(): Promise<void> {
+  const cpus = Number(await command('docker', ['info', '--format', '{{.NCPU}}']))
+  if (cpus !== laidOutForCpus) throw new Error(`the lab's cpusets are laid out for ${String(laidOutForCpus)} vCPUs, and Docker has ${String(cpus)}`)
 }
 
 async function exited(child: ChildProcess, what: string): Promise<void> {
@@ -104,7 +100,7 @@ export function parseCgroup(text: string): CgroupReading {
 
 export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
   const commit = await committedCode()
-  await refuseOtherContainers()
+  await refuseToShareTheLaptop()
   await buildService(commit)
   const lab: Lab = {
     commit,
@@ -127,6 +123,11 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
       await compose(['rm', '--stop', '--force', 'keymaker'])
     },
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
+    clockOffset: async () => {
+      const sentAt = Date.now()
+      const vmNow = Number(await compose(['exec', '-T', 'keymaker', 'node', '-e', 'process.stdout.write(String(Date.now()))']))
+      return clockOffset(sentAt, vmNow, Date.now())
+    },
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
   return withCleanup(

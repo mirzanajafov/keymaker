@@ -1,7 +1,8 @@
 import { Histogram } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
-import { parseK6Summary, statsLogged } from '../src/k6.ts'
+import { clockOffset } from '../src/clock.ts'
+import { type ChecksRun, measuredWindow, parseK6Summary, statsLogged } from '../src/k6.ts'
 import { parseCgroup } from '../src/lab.ts'
 
 function someStats(checkQueries: number): ServiceStats {
@@ -9,7 +10,8 @@ function someStats(checkQueries: number): ServiceStats {
   return { checks: { evaluation: empty, cache: { answerHits: 0 } }, database: { checkQueries, poolWait: empty }, eventLoopDelay: empty, cpuMicros: 0 }
 }
 
-const logged = (edge: string, stats: ServiceStats) => `keymaker-stats ${edge} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
+const logged = (edge: string, at: number, stats: ServiceStats) =>
+  `keymaker-stats ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
 
 describe('reading the lab', () => {
   it("reads a container's CPU time and memory from its cgroup files", () => {
@@ -36,12 +38,31 @@ describe('reading the lab', () => {
   })
 
   it('finds the stats k6 logged at both edges of the measured part, whatever wraps the console line', () => {
-    const consoleText = [`time="2026-11-18T14:30:00Z" level=info msg="${logged('before', someStats(10))}" source=console`, logged('after', someStats(40))].join(
-      '\n',
-    )
+    const consoleText = [
+      `time="2026-11-18T14:30:00Z" level=info msg="${logged('before', 1_700_000_000_000, someStats(10))}" source=console`,
+      logged('after', 1_700_000_070_200, someStats(40)),
+    ].join('\n')
 
-    expect(statsLogged(consoleText, 'before').database.checkQueries).toBe(10)
-    expect(statsLogged(consoleText, 'after').database.checkQueries).toBe(40)
+    expect(statsLogged(consoleText, 'before')).toMatchObject({ at: 1_700_000_000_000, stats: { database: { checkQueries: 10 } } })
+    expect(statsLogged(consoleText, 'after')).toMatchObject({ at: 1_700_000_070_200, stats: { database: { checkQueries: 40 } } })
     expect(() => statsLogged('nothing logged', 'after')).toThrow('k6 logged no stats from after the measured part')
+  })
+
+  it("puts k6's stats reads on Windows' clock by the VM's measured offset, and refuses reads that land outside the run or inside its warm-up", () => {
+    const vmAhead = clockOffset(1000, 6100, 1200)
+    const run = (beforeAt: number, afterAt: number): ChecksRun => ({
+      client: parseK6Summary(
+        JSON.stringify({ latencyMs: { med: 1, 'p(99)': 1, 'p(99.9)': 1, max: 1 }, requests: 1, failedRequests: 0, wrongAnswers: 0, dropped: 0 }),
+      ),
+      before: { at: beforeAt, stats: someStats(0) },
+      after: { at: afterAt, stats: someStats(0) },
+      startedAt: 10_000,
+      endedAt: 90_000,
+    })
+
+    expect(vmAhead).toEqual({ offsetMs: 5000, uncertaintyMs: 100 })
+    expect(measuredWindow(run(18_000, 93_000), vmAhead)).toEqual({ startedAt: 13_000, endedAt: 88_000 })
+    expect(() => measuredWindow(run(18_000, 93_000), { offsetMs: 0, uncertaintyMs: 100 })).toThrow("with the VM's clock 0 ms off Windows'")
+    expect(() => measuredWindow(run(16_000, 93_000), vmAhead)).toThrow('past its warm-up')
   })
 })

@@ -65,7 +65,7 @@ export function ask(): void {
 
 function logStats(edge: string): void {
   const response = http.get(`${serviceUrl}/internal/stats`, { headers: { authorization } })
-  console.log(`keymaker-stats ${edge} ${encoding.b64encode(typeof response.body === 'string' ? response.body : '')}`)
+  console.log(`keymaker-stats ${edge} ${String(Date.now())} ${encoding.b64encode(typeof response.body === 'string' ? response.body : '')}`)
 }
 
 export function statsBefore(): void {
