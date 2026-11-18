@@ -21,14 +21,20 @@ export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak'> {
   noise: string[]
 }
 
+interface Sampled {
+  windows: Sampler<{ at: number }>
+  vm: Sampler<{ at: number }>
+}
+
 const sampleEverySeconds = 5
 const settleMs = 30_000
 const maintenanceRecheckMs = 60_000
 const maintenanceWaitMs = 30 * 60_000
+const lateSampleWaitMs = 3 * sampleEverySeconds * 1000
 
 export const shortestRunSeconds = (quietLimits.minSamples + 1) * sampleEverySeconds
 
-function failed(sampling: Sampling): void {
+function failed(sampling: Sampled): void {
   const failure = sampling.windows.failure() ?? sampling.vm.failure()
   if (failure !== undefined) throw failure
 }
@@ -71,8 +77,18 @@ export function refuseLowMemory(sampling: Sampling): void {
     throw new Error(`${(latest / 1024).toFixed(1)} GB of memory is free before a run, under ${String(quietLimits.sessionFreeMb / 1024)} GB`)
 }
 
+export async function sampledPast(sampling: Sampled, time: number, waitMs = lateSampleWaitMs): Promise<void> {
+  const deadline = Date.now() + waitMs
+  const past = (samples: readonly { at: number }[]) => samples.some(({ at }) => at >= time)
+  while (!past(sampling.windows.samples) || !past(sampling.vm.samples)) {
+    failed(sampling)
+    if (Date.now() > deadline) throw new Error(`the samplers had nothing from after ${new Date(time).toISOString()} within ${String(waitMs / 1000)} s`)
+    await sleep(250)
+  }
+}
+
 export async function quietOfRun(sampling: Sampling, window: Window, referenceProcessorPerformance?: number): Promise<QuietRun> {
-  failed(sampling)
+  await sampledPast(sampling, window.endedAt)
   const { labMemoryPeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
   const services = await labServices()
   return {
