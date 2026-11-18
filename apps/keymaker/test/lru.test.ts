@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Lru } from '../src/check/lru.ts'
-import { seeded } from './support/random.ts'
+import { Random } from './support/random.ts'
 
 class ReferenceLru {
   private order: { key: string; value: string[] }[] = []
@@ -59,20 +59,20 @@ describe('the LRU', () => {
   })
 
   it.each([1, 2, 3, 4, 5])('answers every get like a plain reference LRU over random gets and sets %i', (seed) => {
-    const random = seeded(seed)
+    const random = new Random(seed)
     const capacity = 12
     const lru = new Lru<string[]>(capacity, (list) => list.length)
     const reference = new ReferenceLru(capacity)
     const answered: (string[] | undefined)[] = []
     const expected: (string[] | undefined)[] = []
     for (let step = 0; step < 2000; step += 1) {
-      const key = `k${String(Math.floor(random() * 20))}`
-      if (random() < 0.5) {
+      const key = `k${String(random.below(20))}`
+      if (random.chance(0.5)) {
         answered.push(lru.get(key))
         expected.push(reference.get(key))
         continue
       }
-      const value = Array.from({ length: 1 + Math.floor(random() * 5) }, (_, n) => `${String(step)}.${String(n)}`)
+      const value = Array.from({ length: 1 + random.below(5) }, (_, n) => `${String(step)}.${String(n)}`)
       lru.set(key, value)
       reference.set(key, value)
     }

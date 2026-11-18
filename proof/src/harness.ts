@@ -3,8 +3,8 @@ import { type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/che
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
+import { Random } from '@keymaker/service/test-support/random'
 import type { History, RecordedConsistency } from './history.ts'
-import { Random } from './random.ts'
 import { Recorder } from './recorder.ts'
 import {
   aSubjectForTheLoops,

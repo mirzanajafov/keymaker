@@ -1,4 +1,4 @@
-import { Random } from '@keymaker/proof/random'
+import { Random } from '@keymaker/service/test-support/random'
 import type { Tuple } from '@keymaker/service/store/tuples'
 
 export interface Question {

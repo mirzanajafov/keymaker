@@ -1,6 +1,6 @@
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
-import type { Random } from './random.ts'
+import type { Random } from '@keymaker/service/test-support/random'
 
 export const users = ['u0', 'u1', 'u2', 'u3', 'u4', 'u5']
 const loopMembers = ['u0', 'u1']

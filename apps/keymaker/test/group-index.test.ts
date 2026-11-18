@@ -3,7 +3,7 @@ import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
 import type { Change, Revision, SubjectRef } from '../src/store/tuples.ts'
 import { groupMembers } from './support/checks.ts'
-import { seeded } from './support/random.ts'
+import { Random } from './support/random.ts'
 import { tuple } from './support/stores.ts'
 
 const groupLike = [{ type: 'group', relation: 'member' }]
@@ -103,27 +103,22 @@ describe('the group index', () => {
   it.each([1, 2, 3, 4, 5])(
     'agrees with a walk over the tuples at every revision of random history %i, built at the start, at that revision, or partway and then followed',
     (seed) => {
-      const random = seeded(seed)
-      const pick = <T>(items: readonly T[]): T => {
-        const item = items[Math.floor(random() * items.length)]
-        if (item === undefined) throw new Error('picked from an empty list')
-        return item
-      }
+      const random = new Random(seed)
       const live = new Set<string>()
       const history: { revision: Revision; change: Change; live: Set<string> }[] = []
       const index = anIndex([], 0n)
       for (let revision = 1; revision <= 60; revision += 1) {
         const text =
-          random() < 0.6
-            ? `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
-            : `group:${pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${pick(['u0', 'u1', 'u2'])}`
+          random.chance(0.6)
+            ? `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member`
+            : `group:${random.pick(['g0', 'g1', 'g2', 'g3', 'g4'])}#member@user:${random.pick(['u0', 'u1', 'u2'])}`
         const change = live.has(text) ? deleted(revision, text) : created(revision, text)
         if (change.op === 'create') live.add(text)
         else live.delete(text)
         index.apply([change], BigInt(revision))
         history.push({ revision: BigInt(revision), change, live: new Set(live) })
       }
-      const start = pick(history)
+      const start = random.pick(history)
       const followed = anIndex([...start.live], start.revision)
       for (const { revision, change } of history) if (revision > start.revision) followed.apply([change], revision)
 
