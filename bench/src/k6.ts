@@ -1,10 +1,8 @@
 import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import type { Question } from './worlds.ts'
 
-export interface Question {
-  resource: string
-  permission: string
-  subject: string
+export interface ExpectedAnswer extends Question {
   allowed: boolean
 }
 
@@ -41,7 +39,7 @@ export function parseK6Summary(text: string): ClientResult {
   }
 }
 
-export async function runChecks(lab: Lab, question: Question, rate: number, seconds: number, rawFile?: string): Promise<ClientResult> {
+export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawFile?: string): Promise<ClientResult> {
   const settings = {
     SERVICE_URL: serviceUrlInLab,
     SERVICE_TOKEN: serviceToken,

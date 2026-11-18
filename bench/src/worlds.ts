@@ -1,11 +1,15 @@
 import { Random } from '@keymaker/proof/random'
 import type { Tuple } from '@keymaker/service/store/tuples'
 
-export interface Asked {
+export interface Question {
   resource: string
   permission: string
-  allowed: string
-  denied: string
+  subject: string
+}
+
+export interface Asked {
+  allowed: Question
+  denied: Question
 }
 
 export interface SmallWorld {
@@ -35,8 +39,12 @@ function sharedWithGroup(objectType: string, objectId: string, relation: string,
   return tuple(objectType, objectId, relation, 'group', group, 'member')
 }
 
+function viewing(document: string, subject: string): Question {
+  return { resource: `document:${document}`, permission: 'view', subject }
+}
+
 function viewDocument(allowed: string): Asked {
-  return { resource: 'document:doc', permission: 'view', allowed, denied: outsider }
+  return { allowed: viewing('doc', allowed), denied: viewing('doc', outsider) }
 }
 
 export function depthWorld(depth: number): SmallWorld {
@@ -65,10 +73,12 @@ export function fanInWorld(groups: number): SmallWorld {
   return {
     name: `fan-in-${String(groups)}`,
     tuples: [
-      sharedWithGroup('document', 'doc', 'viewer', 'fan_0'),
+      sharedWithGroup('document', 'doc', 'viewer', `fan_${String(groups - 1)}`),
+      sharedWithGroup('document', 'locked', 'viewer', 'outsiders'),
+      tuple('group', 'outsiders', 'member', 'user', 'outsider'),
       ...Array.from({ length: groups }, (_, n) => tuple('group', `fan_${String(n)}`, 'member', 'user', 'fan')),
     ],
-    asked: viewDocument('user:fan'),
+    asked: { allowed: viewing('doc', 'user:fan'), denied: viewing('locked', 'user:fan') },
   }
 }
 
@@ -111,7 +121,7 @@ function layered(count: number, shares: readonly number[], random: Random, prefi
     const end = layer === shares.length - 1 ? count : Math.min(count, start + Math.round(count * share))
     const here = ids.slice(start, end)
     if (above.length > 0) for (const id of here) parents.push([id, random.pick(above)])
-    above = here
+    if (here.length > 0) above = here
     start = end
   }
   return { ids, parents }

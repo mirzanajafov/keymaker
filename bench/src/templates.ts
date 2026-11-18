@@ -25,20 +25,29 @@ export function templateName(world: string): string {
   return `${templatePrefix}${world.replaceAll('-', '_')}`
 }
 
-export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<string> {
+export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<void> {
   const existing = await onAdmin(adminUrl, 'SELECT 1 FROM pg_database WHERE datname = $1', [name])
   if (existing.length > 0) throw new Error(`the template ${name} exists already, and a template is built only once`)
-  await onAdmin(adminUrl, `CREATE DATABASE ${pg.escapeIdentifier(name)}`)
-  const url = databaseUrl(adminUrl, name)
-  await migrate(url)
-  await load(url)
+  const building = pg.escapeIdentifier(`${name}_building`)
+  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${building}`)
+  await onAdmin(adminUrl, `CREATE DATABASE ${building}`)
+  try {
+    const url = databaseUrl(adminUrl, `${name}_building`)
+    await migrate(url)
+    await load(url)
+    await onAdmin(url, 'VACUUM (FREEZE, ANALYZE)')
+    await onAdmin(adminUrl, `ALTER DATABASE ${building} RENAME TO ${pg.escapeIdentifier(name)}`)
+  } catch (error) {
+    await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${building} WITH (FORCE)`).catch(() => undefined)
+    throw error
+  }
   await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(name)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
-  return url
 }
 
 export async function cloneWorld(adminUrl: string, template: string, name: string): Promise<string> {
-  await onAdmin(adminUrl, 'CHECKPOINT')
-  await onAdmin(adminUrl, `CREATE DATABASE ${pg.escapeIdentifier(name)} TEMPLATE ${pg.escapeIdentifier(template)}`)
+  const [found] = await onAdmin<{ datistemplate: boolean }>(adminUrl, 'SELECT datistemplate FROM pg_database WHERE datname = $1', [template])
+  if (found?.datistemplate !== true) throw new Error(`${template} is not a finished template`)
+  await onAdmin(adminUrl, `CREATE DATABASE ${pg.escapeIdentifier(name)} TEMPLATE ${pg.escapeIdentifier(template)} STRATEGY = FILE_COPY`)
   return databaseUrl(adminUrl, name)
 }
 

@@ -38,18 +38,38 @@ describe('the worlds', () => {
     const { tuples, asked } = widthWorld(3)
 
     expect(tuples).toHaveLength(1 + 3 + 30)
-    expect(asked).toEqual({ resource: 'document:doc', permission: 'view', allowed: 'user:sub_2_9', denied: 'user:outsider' })
+    expect(asked).toEqual({
+      allowed: { resource: 'document:doc', permission: 'view', subject: 'user:sub_2_9' },
+      denied: { resource: 'document:doc', permission: 'view', subject: 'user:outsider' },
+    })
   })
 
-  it('builds fan-in as a user in m groups, one of which views the document', () => {
-    expect(fanInWorld(10).tuples).toHaveLength(11)
+  it('builds fan-in as a user in m groups, asked about a document only the last group views and one none of them does', () => {
+    const { tuples, asked } = fanInWorld(10)
+
+    expect(tuples).toHaveLength(10 + 3)
+    expect(tuples.map(formatTuple)).toContain('document:doc#viewer@group:fan_9#member')
+    expect(tuples.filter(({ subjectId }) => subjectId === 'fan')).toHaveLength(10)
+    expect(asked).toEqual({
+      allowed: { resource: 'document:doc', permission: 'view', subject: 'user:fan' },
+      denied: { resource: 'document:locked', permission: 'view', subject: 'user:fan' },
+    })
   })
 
   it('builds members-m as one group of m users and 2 subgroups, and asks about a user only a subgroup reaches', () => {
     const { tuples, asked } = membersWorld(1000)
 
     expect(tuples).toHaveLength(1 + 1000 + 4)
-    expect(asked.allowed).toBe('user:deep_1_user')
+    expect(asked.allowed.subject).toBe('user:deep_1_user')
+  })
+
+  it('nests every group below the top layer in one above it, even when a thin layer rounds to nothing', () => {
+    const groups = 20
+    const nestings = [...orgWorld(7, { users: 10, groups, folders: 10, documents: 10 })].filter(
+      ({ objectType, subjectType }) => objectType === 'group' && subjectType === 'group',
+    )
+
+    expect(nestings).toHaveLength(groups - Math.round(groups * 0.3))
   })
 
   it('builds org from its seed, the same every time, with groups at most 8 deep and folders at most 6', () => {

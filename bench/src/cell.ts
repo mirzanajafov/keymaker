@@ -51,8 +51,7 @@ async function readings(lab: Lab): Promise<[ServiceStats, CgroupReading, CgroupR
 }
 
 export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ result: CellResult; stats: ServiceStats }> {
-  const { asked } = smallWorld(cell.world)
-  const question = { resource: asked.resource, permission: asked.permission, subject: asked[cell.subject], allowed: cell.subject === 'allowed' }
+  const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
   await cloneWorld(adminUrl, templateName(cell.world), runDatabase)
   await lab.serve(runDatabase, cell.switches)
