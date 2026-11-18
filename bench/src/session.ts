@@ -13,6 +13,7 @@ export interface RunRecord {
   name: string
   cell: Cell
   contaminated: boolean
+  clock: number | undefined
   attempts: CellResult[]
 }
 
@@ -24,7 +25,7 @@ export interface SessionRecord {
   experiment: string
   session: number
   dir: string
-  firstStoodAnchorP50Ms: number | undefined
+  firstStood: FirstStood | undefined
   commit: string | undefined
   startedAt: string | undefined
   stood: boolean
@@ -34,9 +35,14 @@ export interface SessionRecord {
   cells: RunRecord[]
 }
 
+export interface FirstStood {
+  anchorP50Ms: number
+  clocks: Record<string, number>
+}
+
 export interface SessionHistory {
   next: number
-  firstStoodAnchorP50Ms: number | undefined
+  firstStood: FirstStood | undefined
 }
 
 const resultFile = /session-(\d+)\.json$/
@@ -55,11 +61,16 @@ function localDate(time = new Date()): string {
   return `${String(time.getFullYear())}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`
 }
 
-function openingAnchorP50(text: string): number {
+function firstStoodOf(text: string): FirstStood {
   const parsed: unknown = JSON.parse(text)
-  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(fieldsOf(parsed).anchors).opening).outcome)
-  if (typeof p50Ms !== 'number') throw new Error(`a session that stood has no opening anchor p50: ${text.slice(0, 200)}`)
-  return p50Ms
+  const { anchors, cells } = fieldsOf(parsed)
+  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(anchors).opening).outcome)
+  if (typeof p50Ms !== 'number' || !Array.isArray(cells)) throw new Error(`a session that stood has no opening anchor p50 or no cells: ${text.slice(0, 200)}`)
+  const clocks = cells.flatMap((cell: unknown) => {
+    const { name, clock } = fieldsOf(cell)
+    return typeof name === 'string' && typeof clock === 'number' ? [[name, clock] as const] : []
+  })
+  return { anchorP50Ms: p50Ms, clocks: Object.fromEntries(clocks) }
 }
 
 export async function sessionHistory(experimentName: string, at: SessionRoots): Promise<SessionHistory> {
@@ -77,7 +88,7 @@ export async function sessionHistory(experimentName: string, at: SessionRoots): 
   const first = stood[0]
   return {
     next: nextSessionNumber([...results, ...raw, ...archived].map((entry) => basename(entry))),
-    firstStoodAnchorP50Ms: first === undefined ? undefined : openingAnchorP50(await readFile(join(at.results, experimentName, first.entry), 'utf8')),
+    firstStood: first === undefined ? undefined : firstStoodOf(await readFile(join(at.results, experimentName, first.entry), 'utf8')),
   }
 }
 
@@ -86,7 +97,7 @@ export function newSession(chosen: Experiment, history: SessionHistory): Session
     experiment: chosen.name,
     session: history.next,
     dir: `${chosen.name}/${localDate()}/session-${String(history.next)}`,
-    firstStoodAnchorP50Ms: history.firstStoodAnchorP50Ms,
+    firstStood: history.firstStood,
     commit: undefined,
     startedAt: undefined,
     stood: false,
@@ -105,11 +116,18 @@ function anchorOutcome(counted: CellResult | undefined): AnchorOutcome {
   return { p50Ms: counted.client.p50Ms }
 }
 
-async function measured(lab: Lab, sampling: Sampling, cell: Cell, name: string, dir: string, reference: number | undefined) {
-  const outcome = await runUntilQuiet(lab, sampling, cell, dir, reference)
+async function measured(lab: Lab, sampling: Sampling, cell: Cell, name: string, dir: string, cellClock: number | undefined) {
+  const outcome = await runUntilQuiet(lab, sampling, cell, dir, cellClock)
   if (outcome.quiet) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
-  const record: RunRecord = { name, cell, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }
-  return { record, counted: outcome.quiet ? outcome.counted.result : undefined }
+  const counted = outcome.quiet ? outcome.counted.result : undefined
+  const record: RunRecord = {
+    name,
+    cell,
+    contaminated: !outcome.quiet,
+    clock: counted?.quiet.processorPerformanceMean,
+    attempts: outcome.attempts.map(({ result }) => result),
+  }
+  return { record, counted }
 }
 
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
@@ -119,16 +137,16 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
   const opening = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-opening`, undefined)
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }
-  const early = openingProblems(openingOutcome, record.firstStoodAnchorP50Ms)
+  const early = openingProblems(openingOutcome, record.firstStood?.anchorP50Ms)
   if ('failure' in openingOutcome || early.length > 0) {
     record.problems.push(...early)
     return
   }
-  const reference = opening.counted?.quiet.processorPerformanceMean
   for (const cell of shuffled(chosen.cells, record.session)) {
-    record.cells.push((await measured(lab, sampling, cell, cellName(cell), `${record.dir}/${cellName(cell)}`, reference)).record)
+    const name = cellName(cell)
+    record.cells.push((await measured(lab, sampling, cell, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])).record)
   }
-  const closing = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-closing`, reference)
+  const closing = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-closing`, undefined)
   const closingOutcome = anchorOutcome(closing.counted)
   record.anchors.closing = { ...closing.record, outcome: closingOutcome }
   const contaminated = record.cells.filter(({ contaminated: noisy }) => noisy).map(({ name }) => name)

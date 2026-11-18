@@ -27,7 +27,7 @@ async function someRoots(): Promise<SessionRoots> {
 }
 
 function aStartedSession(): SessionRecord {
-  return { ...newSession(experiment('smoke'), { next: 4, firstStoodAnchorP50Ms: undefined }), startedAt: '2026-11-19T01:00:00.000Z', commit: 'abc123' }
+  return { ...newSession(experiment('smoke'), { next: 4, firstStood: undefined }), startedAt: '2026-11-19T01:00:00.000Z', commit: 'abc123' }
 }
 
 describe('a session', () => {
@@ -72,15 +72,23 @@ describe('a session', () => {
     expect(closingProblems(0.7, { failure: 'was contaminated' }, [])).toEqual(['the closing anchor was contaminated'])
   })
 
-  it('numbers itself from results, raw and the archive together, and reads its anchor from the first session that stood', async () => {
+  it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's clock from the first session that stood", async () => {
     const at = await someRoots()
-    await aFile(join(at.results, 'smoke', '2026-11-19', 'session-3.json'), JSON.stringify({ anchors: { opening: { outcome: { p50Ms: 0.71 } } } }))
-    await aFile(join(at.results, 'smoke', '2026-11-20', 'session-5.json'), JSON.stringify({ anchors: { opening: { outcome: { p50Ms: 0.9 } } } }))
+    const stood = (p50Ms: number, clock: number) =>
+      JSON.stringify({
+        anchors: { opening: { outcome: { p50Ms } } },
+        cells: [
+          { name: 'depth-8-denied-no-caches-no-index', clock },
+          { name: 'noisy', clock: undefined },
+        ],
+      })
+    await aFile(join(at.results, 'smoke', '2026-11-19', 'session-3.json'), stood(0.71, 168))
+    await aFile(join(at.results, 'smoke', '2026-11-20', 'session-5.json'), stood(0.9, 150))
     await aFile(join(at.raw, 'smoke', '2026-11-20', 'session-6', 'session.json'), '{}')
     await aFile(join(at.archive, 'smoke', '2026-11-19', 'session-4', 'session.json.gz'), '')
 
-    expect(await sessionHistory('smoke', at)).toEqual({ next: 7, firstStoodAnchorP50Ms: 0.71 })
-    expect(await sessionHistory('unknown', at)).toEqual({ next: 1, firstStoodAnchorP50Ms: undefined })
+    expect(await sessionHistory('smoke', at)).toEqual({ next: 7, firstStood: { anchorP50Ms: 0.71, clocks: { 'depth-8-denied-no-caches-no-index': 168 } } })
+    expect(await sessionHistory('unknown', at)).toEqual({ next: 1, firstStood: undefined })
   })
 
   it('keeps a record and archives its raws when it stops on an error, with the error as the reason it was sent back', async () => {
@@ -114,7 +122,7 @@ describe('a session', () => {
 
   it('keeps no record when it fails before it began, such as the lab refusing to start', async () => {
     const at = await someRoots()
-    const record = newSession(experiment('smoke'), { next: 1, firstStoodAnchorP50Ms: undefined })
+    const record = newSession(experiment('smoke'), { next: 1, firstStood: undefined })
 
     await expect(
       keepingTheRecord(

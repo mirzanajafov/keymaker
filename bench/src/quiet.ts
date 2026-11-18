@@ -8,6 +8,7 @@ export const quietLimits = {
   othersMaxCores: 3,
   othersMaxIoMBps: 3,
   clockDrift: 0.1,
+  clockBusyCores: 0.5,
   minSamples: 12,
   pressurePercent: 5,
   busyProcessPercent: 1,
@@ -73,6 +74,14 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
   }
 }
 
+export function labBusyCores(serviceCpuMicros: number, windowMs: number, postgresCpuUsec: number, runMs: number): number {
+  return serviceCpuMicros / 1000 / windowMs + postgresCpuUsec / 1000 / runMs
+}
+
+export function clockReference(cellClock: number | undefined, busyCores: number): number | undefined {
+  return busyCores >= quietLimits.clockBusyCores ? cellClock : undefined
+}
+
 export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referenceProcessorPerformance?: number): string[] {
   const fewest = Math.min(quiet.windowsSamples, quiet.vmSamples)
   if (fewest < quietLimits.minSamples) return [`only ${String(fewest)} samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`]
@@ -85,7 +94,7 @@ export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referencePro
     [quiet.othersIoMBpsMax >= quietLimits.othersMaxIoMBps, `the VM outside the lab reached ${quiet.othersIoMBpsMax.toFixed(1)} MB/s of IO`],
     [
       drift > quietLimits.clockDrift,
-      `the clock averaged ${quiet.processorPerformanceMean.toFixed(0)}% of base against ${String(referenceProcessorPerformance)}% at the session's start`,
+      `the clock averaged ${quiet.processorPerformanceMean.toFixed(0)}% of base against ${String(referenceProcessorPerformance)}% for the same cell in the first session that stood`,
     ],
   ]
   return noise.flatMap(([broken, reason]) => (broken ? [reason] : []))
