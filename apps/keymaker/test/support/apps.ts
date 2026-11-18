@@ -6,8 +6,8 @@ import { documentsSchemaFile } from '../../src/schema/documents.ts'
 
 export const serviceToken = 'test-only-service-token-not-a-secret'
 
-export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
-  const app = await createApp({
+export function aConfig(url: string, overrides: Partial<Config> = {}): Config {
+  return {
     port: 0,
     databaseUrl: url,
     serviceToken,
@@ -16,8 +16,14 @@ export async function anApp(url: string, overrides: Partial<Config> = {}): Promi
     indexFullReadTimeoutMs: 10_000,
     gcWindowMs: 7_200_000,
     gcSweepMs: 60_000,
+    checkCaches: true,
+    groupIndex: true,
     ...overrides,
-  })
+  }
+}
+
+export async function anApp(url: string, overrides: Partial<Config> = {}): Promise<NestFastifyApplication> {
+  const app = await createApp(aConfig(url, overrides))
   onTestFinished(() => app.close())
   await app.init()
   await app.getHttpAdapter().getInstance().ready()

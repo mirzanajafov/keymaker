@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { type DynamicModule, Module } from '@nestjs/common'
+import type { Config } from '../config.ts'
 import { IndexConsumer } from '../groups/index-consumer.ts'
 import { PLANTED, type Planted } from '../planted/planted.ts'
 import { compileSchema } from '../schema/compile.ts'
@@ -32,7 +33,13 @@ async function loadSchema(file: string, store: TupleStore): Promise<Schema> {
 
 @Module({})
 export class CheckModule {
-  static register({ schemaFile, quantumMs, indexFullReadTimeoutMs }: { schemaFile: string; quantumMs: number; indexFullReadTimeoutMs: number }): DynamicModule {
+  static register({
+    schemaFile,
+    quantumMs,
+    indexFullReadTimeoutMs,
+    checkCaches,
+    groupIndex,
+  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'groupIndex'>): DynamicModule {
     return {
       module: CheckModule,
       global: true,
@@ -42,12 +49,13 @@ export class CheckModule {
         {
           provide: IndexConsumer,
           useFactory: (store: TupleStore, schema: Schema, planted: Planted) =>
-            IndexConsumer.start(store, schema, planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
+            IndexConsumer.start(store, groupIndex ? schema.groupLike : [], planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
           inject: [TupleStore, SCHEMA, PLANTED],
         },
         {
           provide: Checker,
-          useFactory: (schema: Schema, reads: CheckReads, planted: Planted, consumer: IndexConsumer) => new Checker(schema, reads, planted, consumer.index),
+          useFactory: (schema: Schema, reads: CheckReads, planted: Planted, consumer: IndexConsumer) =>
+            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches }),
           inject: [SCHEMA, CheckReads, PLANTED, IndexConsumer],
         },
       ],

@@ -15,8 +15,8 @@ import { until } from './support/until.ts'
 const fresh = (zookie: unknown) => ({ mode: 'at_least_as_fresh', zookie })
 const writeOf = (...tuples: string[]) => ({ updates: tuples.map((tuple) => ({ op: 'touch', tuple })) })
 
-async function watchOn(app: NestFastifyApplication, query: string, token: string | null = serviceToken): Promise<Reply> {
-  const response = await app.inject({ method: 'GET', url: `/v1/watch?${query}`, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
+async function getOn(app: NestFastifyApplication, url: string, token: string | null = serviceToken): Promise<Reply> {
+  const response = await app.inject({ method: 'GET', url, headers: token === null ? {} : { authorization: `Bearer ${token}` } })
   return { status: response.statusCode, body: response.json<Record<string, unknown>>() }
 }
 
@@ -246,7 +246,7 @@ describe('the HTTP API', () => {
         ],
       }),
     )
-    const watch = async (query: string, token: string | null = serviceToken) => watchOn(app, query, token)
+    const watch = async (query: string, token: string | null = serviceToken) => getOn(app, `/v1/watch?${query}`, token)
 
     expect(await watch(`after=${first}`)).toEqual({
       status: 200,
@@ -273,11 +273,11 @@ describe('the HTTP API', () => {
     await call(app, '/v1/write', writeOf('document:roadmap#viewer@user:bob'))
     await queryRows(url, 'UPDATE gc_horizon SET rev = 2')
 
-    expect(await watchOn(app, `after=${typeof body.writtenAt === 'string' ? body.writtenAt : ''}&waitMs=0`)).toEqual({
+    expect(await getOn(app, `/v1/watch?after=${typeof body.writtenAt === 'string' ? body.writtenAt : ''}&waitMs=0`)).toEqual({
       status: 410,
       body: { code: 'revision_expired', message: 'changes after revision 1 may be gone, since the GC horizon is 2' },
     })
-    expect(await watchOn(app, `after=${encodeZookie({ epoch: 1, revision: 99n })}&waitMs=0`)).toMatchObject({
+    expect(await getOn(app, `/v1/watch?after=${encodeZookie({ epoch: 1, revision: 99n })}&waitMs=0`)).toMatchObject({
       status: 400,
       body: { code: 'revision_from_future' },
     })
@@ -326,6 +326,34 @@ describe('the HTTP API', () => {
     const app = await anAppOnAnEmptyDatabase()
 
     expect(await call(app, '/v1/read', payload)).toEqual({ status: 400, body: { code: 'invalid_argument', message } })
+  })
+
+  it('counts checks and what the caches and the index answered, and neither cache nor index once both are switched off', async () => {
+    const url = await aMigratedDatabase()
+    await aStore(url).write([
+      create('group:eng#member@user:bob'),
+      create('group:all#member@group:eng#member'),
+      create('document:roadmap#viewer@group:all#member'),
+    ])
+    const bobViews = { resource: 'document:roadmap', permission: 'view', subject: 'user:bob', consistency: { mode: 'fully_consistent' } }
+    const switchedOn = await anApp(url)
+    const switchedOff = await anApp(url, { checkCaches: false, groupIndex: false })
+
+    for (const app of [switchedOn, switchedOff, switchedOn, switchedOff]) {
+      expect(await call(app, '/v1/check', bobViews)).toMatchObject({ status: 200, body: { allowed: true } })
+    }
+
+    expect(await getOn(switchedOn, '/internal/stats', null)).toMatchObject({ status: 401 })
+    expect(await getOn(switchedOn, '/internal/stats')).toMatchObject({
+      status: 200,
+      body: { checks: { evaluation: { count: 2 }, cache: { answerHits: 1, indexAnswers: 1 } } },
+    })
+    const off = await getOn(switchedOff, '/internal/stats')
+    expect(off).toMatchObject({
+      status: 200,
+      body: { checks: { evaluation: { count: 2 }, cache: { answerHits: 0, readHits: 0, joinedReads: 0, indexAnswers: 0 } } },
+    })
+    expect(Object.keys(off.body)).toEqual(['checks', 'database', 'eventLoopDelay'])
   })
 
   it('answers 400 for a body that is not JSON', async () => {
