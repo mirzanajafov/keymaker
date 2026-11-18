@@ -1,11 +1,7 @@
 import { Random } from '@keymaker/proof/random'
 import type { Cell } from './cell.ts'
 
-export interface AnchorReadings {
-  opening: number | undefined
-  closing: number | undefined
-  firstStood: number | undefined
-}
+export type AnchorOutcome = { p50Ms: number } | { failure: string }
 
 const anchorLimit = 0.1
 const sessionName = /^session-(\d+)(\.json)?$/
@@ -34,18 +30,20 @@ const drift = (measured: number, reference: number) => Math.abs(measured / refer
 const ms = (value: number) => `${value.toFixed(3)} ms`
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 
-export function sessionProblems({ opening, closing, firstStood }: AnchorReadings, contaminatedCells: readonly string[]): string[] {
-  if (opening === undefined) return ['the opening anchor was contaminated, so no cell ran']
-  const problems: string[] = []
-  if (firstStood !== undefined && drift(opening, firstStood) > anchorLimit) {
-    problems.push(
-      `the opening anchor's client p50 of ${ms(opening)} is ${percent(drift(opening, firstStood))} from the first session that stood (${ms(firstStood)})`,
-    )
-  }
-  if (contaminatedCells.length > 0) problems.push(`these cells were contaminated: ${contaminatedCells.join(', ')}`)
-  if (closing === undefined) problems.push('the closing anchor was contaminated')
-  else if (drift(closing, opening) > anchorLimit) {
-    problems.push(`the closing anchor's client p50 of ${ms(closing)} is ${percent(drift(closing, opening))} from the opening one (${ms(opening)})`)
-  }
-  return problems
+export function openingProblems(opening: AnchorOutcome, firstStood: number | undefined): string[] {
+  if ('failure' in opening) return [`the opening anchor ${opening.failure}, so no cell ran`]
+  if (firstStood === undefined || drift(opening.p50Ms, firstStood) <= anchorLimit) return []
+  return [
+    `the opening anchor's client p50 of ${ms(opening.p50Ms)} is ${percent(drift(opening.p50Ms, firstStood))} from the first session that stood (${ms(firstStood)}), so no cell ran`,
+  ]
+}
+
+export function closingProblems(openingP50Ms: number, closing: AnchorOutcome, contaminatedCells: readonly string[]): string[] {
+  const problems = contaminatedCells.length > 0 ? [`these cells were contaminated: ${contaminatedCells.join(', ')}`] : []
+  if ('failure' in closing) return [...problems, `the closing anchor ${closing.failure}`]
+  if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return problems
+  return [
+    ...problems,
+    `the closing anchor's client p50 of ${ms(closing.p50Ms)} is ${percent(drift(closing.p50Ms, openingP50Ms))} from the opening one (${ms(openingP50Ms)})`,
+  ]
 }

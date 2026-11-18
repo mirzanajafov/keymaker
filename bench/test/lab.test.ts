@@ -3,7 +3,7 @@ import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { clockOffset } from '../src/clock.ts'
 import { type ChecksRun, measuredWindow, parseK6Summary, statsLogged } from '../src/k6.ts'
-import { parseCgroup } from '../src/lab.ts'
+import { changesThatBlockTheLab, parseCgroup } from '../src/lab.ts'
 
 function someStats(checkQueries: number): ServiceStats {
   const empty = new Histogram().snapshot()
@@ -64,5 +64,11 @@ describe('reading the lab', () => {
     expect(measuredWindow(run(18_000, 93_000), vmAhead)).toEqual({ startedAt: 13_000, endedAt: 88_000 })
     expect(() => measuredWindow(run(18_000, 93_000), { offsetMs: 0, uncertaintyMs: 100 })).toThrow("with the VM's clock 0 ms off Windows'")
     expect(() => measuredWindow(run(16_000, 93_000), vmAhead)).toThrow('past its warm-up')
+  })
+
+  it('measures only committed code, letting new session results through but not edits to committed ones', () => {
+    expect(
+      changesThatBlockTheLab(['?? bench/results/smoke/2026-11-19/session-2.json', ' M bench/results/smoke/2026-11-18/session-1.json', ' M bench/src/lab.ts']),
+    ).toEqual([' M bench/results/smoke/2026-11-18/session-1.json', ' M bench/src/lab.ts'])
   })
 })

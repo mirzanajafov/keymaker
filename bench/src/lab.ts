@@ -49,9 +49,13 @@ export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Prom
   return result
 }
 
+export function changesThatBlockTheLab(porcelain: readonly string[]): string[] {
+  return porcelain.filter((line) => !line.startsWith('?? bench/results/'))
+}
+
 async function committedCode(): Promise<string> {
-  const changes = (await command('git', ['status', '--porcelain', '--', '.', ':(exclude)bench/results'])).trim()
-  if (changes !== '') throw new Error(`the lab measures committed code only, and the working tree has changes:\n${changes}`)
+  const changes = changesThatBlockTheLab(lines(await command('git', ['status', '--porcelain'])))
+  if (changes.length > 0) throw new Error(`the lab measures committed code only, and the working tree has changes:\n${changes.join('\n')}`)
   return (await command('git', ['rev-parse', 'HEAD'])).trim()
 }
 

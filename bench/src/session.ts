@@ -1,12 +1,13 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { moveToArchive } from './archive.ts'
 import { type Cell, type CellResult, runUntilQuiet } from './cell.ts'
 import { anchor, type Experiment } from './experiments.ts'
 import { fieldsOf } from './json.ts'
-import type { Lab } from './lab.ts'
-import { archiveRoot, rawPath, rawRoot, resultsRoot } from './paths.ts'
+import { type Lab, withCleanup } from './lab.ts'
+import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
-import { cellName, nextSessionNumber, sessionProblems, shuffled } from './session-rules.ts'
+import { type AnchorOutcome, cellName, closingProblems, nextSessionNumber, openingProblems, shuffled } from './session-rules.ts'
 
 export interface RunRecord {
   name: string
@@ -16,19 +17,20 @@ export interface RunRecord {
 }
 
 export interface AnchorRecord extends RunRecord {
-  p50Ms: number | undefined
+  outcome: AnchorOutcome
 }
 
 export interface SessionRecord {
   experiment: string
   session: number
   dir: string
-  commit: string
-  startedAt: string
+  firstStoodAnchorP50Ms: number | undefined
+  commit: string | undefined
+  startedAt: string | undefined
   stood: boolean
   problems: string[]
-  start: SessionStart
-  anchors: { opening: AnchorRecord; closing: AnchorRecord | undefined }
+  start: SessionStart | undefined
+  anchors: { opening: AnchorRecord | undefined; closing: AnchorRecord | undefined }
   cells: RunRecord[]
 }
 
@@ -38,7 +40,6 @@ export interface SessionHistory {
 }
 
 const resultFile = /session-(\d+)\.json$/
-const isMissing = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 
 async function listed(dir: string): Promise<string[]> {
   try {
@@ -56,16 +57,16 @@ function localDate(time = new Date()): string {
 
 function openingAnchorP50(text: string): number {
   const parsed: unknown = JSON.parse(text)
-  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(parsed).anchors).opening)
+  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(fieldsOf(parsed).anchors).opening).outcome)
   if (typeof p50Ms !== 'number') throw new Error(`a session that stood has no opening anchor p50: ${text.slice(0, 200)}`)
   return p50Ms
 }
 
-export async function sessionHistory(experimentName: string, roots = { results: resultsRoot, raw: rawRoot, archive: archiveRoot }): Promise<SessionHistory> {
+export async function sessionHistory(experimentName: string, at: SessionRoots): Promise<SessionHistory> {
   const [results, raw, archived] = await Promise.all([
-    listed(join(roots.results, experimentName)),
-    listed(join(roots.raw, experimentName)),
-    listed(join(roots.archive, experimentName)),
+    listed(join(at.results, experimentName)),
+    listed(join(at.raw, experimentName)),
+    listed(join(at.archive, experimentName)),
   ])
   const stood = results
     .flatMap((entry) => {
@@ -76,8 +77,32 @@ export async function sessionHistory(experimentName: string, roots = { results: 
   const first = stood[0]
   return {
     next: nextSessionNumber([...results, ...raw, ...archived].map((entry) => basename(entry))),
-    firstStoodAnchorP50Ms: first === undefined ? undefined : openingAnchorP50(await readFile(join(roots.results, experimentName, first.entry), 'utf8')),
+    firstStoodAnchorP50Ms: first === undefined ? undefined : openingAnchorP50(await readFile(join(at.results, experimentName, first.entry), 'utf8')),
   }
+}
+
+export function newSession(chosen: Experiment, history: SessionHistory): SessionRecord {
+  return {
+    experiment: chosen.name,
+    session: history.next,
+    dir: `${chosen.name}/${localDate()}/session-${String(history.next)}`,
+    firstStoodAnchorP50Ms: history.firstStoodAnchorP50Ms,
+    commit: undefined,
+    startedAt: undefined,
+    stood: false,
+    problems: [],
+    start: undefined,
+    anchors: { opening: undefined, closing: undefined },
+    cells: [],
+  }
+}
+
+function anchorOutcome(counted: CellResult | undefined): AnchorOutcome {
+  if (counted === undefined) return { failure: 'was contaminated' }
+  if (!counted.valid) {
+    return { failure: `wasn't valid, with ${String(counted.client.dropped)} dropped iterations and ${String(counted.client.failedRequests)} failed requests` }
+  }
+  return { p50Ms: counted.client.p50Ms }
 }
 
 async function measured(lab: Lab, sampling: Sampling, cell: Cell, name: string, dir: string, reference: number | undefined) {
@@ -87,44 +112,58 @@ async function measured(lab: Lab, sampling: Sampling, cell: Cell, name: string, 
   return { record, counted: outcome.quiet ? outcome.counted.result : undefined }
 }
 
-export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, history: SessionHistory): Promise<SessionRecord> {
-  const session = history.next
-  const dir = `${chosen.name}/${localDate()}/session-${String(session)}`
-  const startedAt = new Date().toISOString()
-  const start = await waitUntilQuiet(sampling)
-  const opening = await measured(lab, sampling, anchor, 'anchor', `${dir}/anchor-opening`, undefined)
+export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
+  record.startedAt = new Date().toISOString()
+  record.commit = lab.commit
+  record.start = await waitUntilQuiet(sampling)
+  const opening = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-opening`, undefined)
+  const openingOutcome = anchorOutcome(opening.counted)
+  record.anchors.opening = { ...opening.record, outcome: openingOutcome }
+  const early = openingProblems(openingOutcome, record.firstStoodAnchorP50Ms)
+  if ('failure' in openingOutcome || early.length > 0) {
+    record.problems.push(...early)
+    return
+  }
   const reference = opening.counted?.quiet.processorPerformanceMean
-  const cells: RunRecord[] = []
-  let closing: Awaited<ReturnType<typeof measured>> | undefined
-  if (opening.counted !== undefined) {
-    for (const cell of shuffled(chosen.cells, session))
-      cells.push((await measured(lab, sampling, cell, cellName(cell), `${dir}/${cellName(cell)}`, reference)).record)
-    closing = await measured(lab, sampling, anchor, 'anchor', `${dir}/anchor-closing`, reference)
+  for (const cell of shuffled(chosen.cells, record.session)) {
+    record.cells.push((await measured(lab, sampling, cell, cellName(cell), `${record.dir}/${cellName(cell)}`, reference)).record)
   }
-  const problems = sessionProblems(
-    { opening: opening.counted?.client.p50Ms, closing: closing?.counted?.client.p50Ms, firstStood: history.firstStoodAnchorP50Ms },
-    cells.filter(({ contaminated }) => contaminated).map(({ name }) => name),
-  )
-  return {
-    experiment: chosen.name,
-    session,
-    dir,
-    commit: lab.commit,
-    startedAt,
-    stood: problems.length === 0,
-    problems,
-    start,
-    anchors: {
-      opening: { ...opening.record, p50Ms: opening.counted?.client.p50Ms },
-      closing: closing === undefined ? undefined : { ...closing.record, p50Ms: closing.counted?.client.p50Ms },
-    },
-    cells,
-  }
+  const closing = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-closing`, reference)
+  const closingOutcome = anchorOutcome(closing.counted)
+  record.anchors.closing = { ...closing.record, outcome: closingOutcome }
+  const contaminated = record.cells.filter(({ contaminated: noisy }) => noisy).map(({ name }) => name)
+  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated))
+  record.stood = record.problems.length === 0
 }
 
-export async function keepSession(record: SessionRecord): Promise<string> {
-  const file = record.stood ? join(resultsRoot, `${record.dir}.json`) : join(rawPath(record.dir), 'session.json')
-  await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, `${JSON.stringify(record, null, 2)}\n`)
-  return file
+async function keepAndArchive(record: SessionRecord, at: SessionRoots): Promise<{ kept: string; archived: number }> {
+  const kept = record.stood ? join(at.results, `${record.dir}.json`) : join(at.raw, record.dir, 'session.json')
+  await mkdir(dirname(kept), { recursive: true })
+  await writeFile(kept, `${JSON.stringify(record, null, 2)}\n`)
+  return { kept, archived: await moveToArchive(join(at.raw, record.dir), join(at.archive, record.dir)) }
+}
+
+export async function keepingTheRecord(
+  record: SessionRecord,
+  at: SessionRoots,
+  run: () => Promise<void>,
+  checkStopped: () => Promise<void>,
+): Promise<{ kept: string; archived: number } | undefined> {
+  let finished: { kept: string; archived: number } | undefined
+  await withCleanup(
+    async () => {
+      try {
+        await run()
+      } catch (error) {
+        record.stood = false
+        record.problems.push(`the session stopped on an error: ${error instanceof Error ? error.message : String(error)}`)
+        throw error
+      }
+    },
+    async () => {
+      if (record.startedAt !== undefined) finished = await keepAndArchive(record, at)
+    },
+  )
+  await checkStopped()
+  return finished
 }

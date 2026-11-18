@@ -3,10 +3,11 @@ import { fieldsOf } from './json.ts'
 import { powershell } from './windows.ts'
 
 const ourProcesses =
-  "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.Name -eq 'typeperf.exe' -or $_.CommandLine -like '*docker-compose.lab.yml*') } | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; command = $_.CommandLine } })"
+  "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID -and ($_.Name -eq 'typeperf.exe' -or $_.CommandLine -like '*docker-compose.lab.yml*') } | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; command = $_.CommandLine } })"
 
 export function parseLeftoverProcesses(text: string): string[] {
-  const parsed: unknown = JSON.parse(text.trim() || '[]')
+  if (text.trim() === '') throw new Error('the process list came back empty, so whether the lab stopped is unknown')
+  const parsed: unknown = JSON.parse(text)
   if (!Array.isArray(parsed)) throw new Error(`the process list read back as ${text}`)
   return parsed.map((entry: unknown) => {
     const { pid, command: line } = fieldsOf(entry)
