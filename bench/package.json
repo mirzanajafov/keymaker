@@ -1,0 +1,22 @@
+{
+  "name": "@keymaker/bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@keymaker/proof": "workspace:*",
+    "@keymaker/service": "workspace:*",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
+    "@types/pg-copy-streams": "^1.2.5",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

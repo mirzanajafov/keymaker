@@ -110,6 +110,15 @@ function revisionIn(rows: { rev: string }[], what: string): Revision {
   return BigInt(onlyRow(rows, what).rev)
 }
 
+export async function takeRevision(transaction: Queryable): Promise<Revision> {
+  return revisionIn(await transaction.query('UPDATE revision_head SET rev = rev + 1 RETURNING rev'), 'taking a revision')
+}
+
+export async function recordRevision(transaction: Queryable, revision: Revision): Promise<void> {
+  await transaction.query('INSERT INTO revisions (rev, written_at) SELECT $1::bigint, greatest(clock_timestamp(), max(written_at)) FROM revisions', [revision])
+  await transaction.query('NOTIFY tuples_changed')
+}
+
 function refuseRepeatedTuples(updates: readonly Update[]): void {
   const named = new Set<string>()
   for (const { tuple } of updates) {
@@ -173,17 +182,14 @@ export class TupleStore {
   async write(updates: readonly Update[], preconditions: readonly Precondition[] = []): Promise<Revision> {
     refuseRepeatedTuples(updates)
     return this.database.transaction('read committed', async (transaction) => {
-      const revision = await this.takeRevision(transaction)
+      const revision = await this.nextRevision(transaction)
       if (this.planted.pause) await this.planted.pause('write-after-revision', String(revision))
       for (const precondition of preconditions) await checkPrecondition(transaction, precondition)
       const deleted = updates.filter(({ op }) => op === 'delete').map(({ tuple }) => tuple)
       if (deleted.length > 0) await deleteTuples(transaction, revision, deleted)
       const added = updates.filter(({ op }) => op !== 'delete')
       if (added.length > 0) await addTuples(transaction, revision, added)
-      await transaction.query('INSERT INTO revisions (rev, written_at) SELECT $1::bigint, greatest(clock_timestamp(), max(written_at)) FROM revisions', [
-        revision,
-      ])
-      await transaction.query('NOTIFY tuples_changed')
+      await recordRevision(transaction, revision)
       return revision
     })
   }
@@ -326,8 +332,8 @@ export class TupleStore {
     return rows.map((row) => ({ epoch: row.epoch, startedAfter: BigInt(row.started_after_rev) }))
   }
 
-  private async takeRevision(transaction: Queryable): Promise<Revision> {
-    if (!this.sequenceRevision) return revisionIn(await transaction.query('UPDATE revision_head SET rev = rev + 1 RETURNING rev'), 'taking a revision')
+  private async nextRevision(transaction: Queryable): Promise<Revision> {
+    if (!this.sequenceRevision) return takeRevision(transaction)
     await transaction.query('CREATE SEQUENCE IF NOT EXISTS planted_revision_sequence')
     return revisionIn(await transaction.query("SELECT nextval('planted_revision_sequence') AS rev"), 'taking a revision from the planted sequence')
   }
