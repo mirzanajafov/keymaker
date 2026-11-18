@@ -19,6 +19,10 @@ describe('the Windows sampler', () => {
     expect(parseTypeperf('"11/18/2026 15:50:30.708","147.5"," ","64.0","8192.0"', 5, 16)).toBeUndefined()
   })
 
+  it('skips a line where typeperf had no value for a counter, which it prints as -1', () => {
+    expect(parseTypeperf('"11/18/2026 23:58:01.112","-1","14.0","64.0","8192.0"', 5, 16)).toBeUndefined()
+  })
+
   it('refuses a time or a number in a format it would misread, naming the value', () => {
     expect(() => parseTypeperf('"11/18/2026 15:50:30.708","147,5","14,0","64,0","8192"', 5, 16)).toThrow(
       'typeperf printed "147,5", not a number with a point for decimals',

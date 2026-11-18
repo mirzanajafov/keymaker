@@ -44,6 +44,7 @@ const powerModes: Partial<Record<string, string>> = {
 const processSampleSeconds = 10
 const typeperfTime = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})\.(\d{3})$/
 const typeperfNumber = /^\d+(\.\d+)?$/
+const missingReadings = new Set(['', '-1'])
 
 async function powershell(script: string): Promise<string> {
   return (await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script])).stdout
@@ -54,7 +55,7 @@ export function parseTypeperf(line: string, receivedAt: number, processors = log
   if (time === undefined || !/^\d/.test(time)) return undefined
   const parts = typeperfTime.exec(time)
   if (parts === null) throw new Error(`typeperf printed the time "${time}", not as MM/DD/YYYY HH:MM:SS.mmm`)
-  if (readings.length !== counters.length || readings.includes('')) return undefined
+  if (readings.length !== counters.length || readings.some((reading) => missingReadings.has(reading))) return undefined
   const unreadable = readings.find((reading) => !typeperfNumber.test(reading))
   if (unreadable !== undefined) throw new Error(`typeperf printed "${unreadable}", not a number with a point for decimals`)
   const [month = 1, day = 1, year = 0, hour = 0, minute = 0, second = 0, millisecond = 0] = parts.slice(1).map(Number)
