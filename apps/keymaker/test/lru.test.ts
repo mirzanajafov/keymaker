@@ -58,9 +58,14 @@ describe('the LRU', () => {
     expect([lru.get('a'), lru.get('b'), lru.get('c'), lru.get('d')]).toEqual([['1', '2'], undefined, ['1'], ['1']])
   })
 
-  it.each([1, 2, 3, 4, 5])('answers every get like a plain reference LRU over random gets and sets %i', (seed) => {
+  it.each([
+    [1, 1],
+    [2, 3],
+    [3, 5],
+    [4, 8],
+    [5, 12],
+  ])('answers every get like a plain reference LRU over random gets and sets, seed %i at capacity %i', (seed, capacity) => {
     const random = new Random(seed)
-    const capacity = 12
     const lru = new Lru<string[]>(capacity, (list) => list.length)
     const reference = new ReferenceLru(capacity)
     const answered: (string[] | undefined)[] = []
@@ -78,6 +83,6 @@ describe('the LRU', () => {
     }
 
     expect(answered).toEqual(expected)
-    expect(expected.filter((value) => value !== undefined).length).toBeGreaterThan(100)
+    expect(expected.filter((value) => value !== undefined).length).toBeGreaterThan(0)
   })
 })

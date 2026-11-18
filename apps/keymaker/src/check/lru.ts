@@ -1,7 +1,7 @@
 interface Entry<V> {
   readonly key: string
-  readonly value: V
-  readonly weight: number
+  value: V
+  weight: number
   newer: Entry<V> | undefined
   older: Entry<V> | undefined
 }
@@ -20,18 +20,24 @@ export class Lru<V> {
   get(key: string): V | undefined {
     const entry = this.entries.get(key)
     if (!entry) return undefined
-    this.unlink(entry)
-    this.pushNewest(entry)
+    this.moveToNewest(entry)
     return entry.value
   }
 
   set(key: string, value: V): void {
-    const previous = this.entries.get(key)
-    if (previous) this.remove(previous)
-    const entry: Entry<V> = { key, value, weight: this.weigh(value), newer: undefined, older: undefined }
-    this.entries.set(key, entry)
-    this.pushNewest(entry)
-    this.total += entry.weight
+    const weight = this.weigh(value)
+    const existing = this.entries.get(key)
+    if (existing) {
+      this.total += weight - existing.weight
+      existing.value = value
+      existing.weight = weight
+      this.moveToNewest(existing)
+    } else {
+      const entry: Entry<V> = { key, value, weight, newer: undefined, older: undefined }
+      this.entries.set(key, entry)
+      this.pushNewest(entry)
+      this.total += weight
+    }
     while (this.oldest && this.total > this.capacity) this.remove(this.oldest)
   }
 
@@ -39,6 +45,12 @@ export class Lru<V> {
     this.unlink(entry)
     this.entries.delete(entry.key)
     this.total -= entry.weight
+  }
+
+  private moveToNewest(entry: Entry<V>): void {
+    if (entry === this.newest) return
+    this.unlink(entry)
+    this.pushNewest(entry)
   }
 
   private unlink(entry: Entry<V>): void {
