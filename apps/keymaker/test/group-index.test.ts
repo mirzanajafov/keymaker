@@ -3,6 +3,7 @@ import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted, type Planted } from '../src/planted/planted.ts'
 import type { Change, Revision, SubjectRef } from '../src/store/tuples.ts'
 import { groupMembers } from './support/checks.ts'
+import { seeded } from './support/random.ts'
 import { tuple } from './support/stores.ts'
 
 const groupLike = [{ type: 'group', relation: 'member' }]
@@ -17,14 +18,6 @@ function anIndex(texts: readonly string[], at = 1n, planted: Planted = nothingPl
 
 function groupsHolding(index: GroupIndex, subject: SubjectRef, snapshot: Revision): string[] {
   return [...groupMembers(index).containing(['g0', 'g1', 'g2', 'g3', 'g4'], subject, snapshot)]
-}
-
-function seeded(seed: number): () => number {
-  let state = seed
-  return () => {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
-    return state / 2_147_483_648
-  }
 }
 
 function walked(texts: ReadonlySet<string>, subject: SubjectRef): string[] {

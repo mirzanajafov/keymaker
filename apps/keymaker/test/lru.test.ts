@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { Lru } from '../src/check/lru.ts'
+import { seeded } from './support/random.ts'
+
+class ReferenceLru {
+  private order: { key: string; value: string[] }[] = []
+
+  constructor(private readonly capacity: number) {}
+
+  get(key: string): string[] | undefined {
+    const entry = this.order.find((held) => held.key === key)
+    if (!entry) return undefined
+    this.order = [...this.order.filter((held) => held !== entry), entry]
+    return entry.value
+  }
+
+  set(key: string, value: string[]): void {
+    this.order = [...this.order.filter((held) => held.key !== key), { key, value }]
+    while (this.order.reduce((total, held) => total + held.value.length, 0) > this.capacity) this.order.shift()
+  }
+}
 
 describe('the LRU', () => {
   it('evicts the least recently used entry once it is over capacity', () => {
@@ -26,5 +45,39 @@ describe('the LRU', () => {
     lru.set('denied', false)
 
     expect(lru.get('denied')).toBe(false)
+  })
+
+  it('makes a key set again the most recently used and counts its new weight', () => {
+    const lru = new Lru<string[]>(4, (list) => list.length)
+    lru.set('a', ['1'])
+    lru.set('b', ['1'])
+    lru.set('c', ['1'])
+    lru.set('a', ['1', '2'])
+    lru.set('d', ['1'])
+
+    expect([lru.get('a'), lru.get('b'), lru.get('c'), lru.get('d')]).toEqual([['1', '2'], undefined, ['1'], ['1']])
+  })
+
+  it.each([1, 2, 3, 4, 5])('answers every get like a plain reference LRU over random gets and sets %i', (seed) => {
+    const random = seeded(seed)
+    const capacity = 12
+    const lru = new Lru<string[]>(capacity, (list) => list.length)
+    const reference = new ReferenceLru(capacity)
+    const answered: (string[] | undefined)[] = []
+    const expected: (string[] | undefined)[] = []
+    for (let step = 0; step < 2000; step += 1) {
+      const key = `k${String(Math.floor(random() * 20))}`
+      if (random() < 0.5) {
+        answered.push(lru.get(key))
+        expected.push(reference.get(key))
+        continue
+      }
+      const value = Array.from({ length: 1 + Math.floor(random() * 5) }, (_, n) => `${String(step)}.${String(n)}`)
+      lru.set(key, value)
+      reference.set(key, value)
+    }
+
+    expect(answered).toEqual(expected)
+    expect(expected.filter((value) => value !== undefined).length).toBeGreaterThan(100)
   })
 })
