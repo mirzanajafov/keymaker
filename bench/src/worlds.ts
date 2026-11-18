@@ -48,6 +48,10 @@ function viewDocument(allowed: string): Asked {
   return { allowed: viewing('doc', allowed), denied: viewing('doc', outsider) }
 }
 
+export function directWorld(): SmallWorld {
+  return { name: 'direct', tuples: [tuple('document', 'doc', 'viewer', 'user', 'alice')], asked: viewDocument('user:alice') }
+}
+
 export function depthWorld(depth: number): SmallWorld {
   const nesting = Array.from({ length: depth - 1 }, (_, level) => sharedWithGroup('group', `level_${String(level)}`, 'member', `level_${String(level + 1)}`))
   return {
@@ -99,6 +103,7 @@ export function membersWorld(members: number): SmallWorld {
 }
 
 const smallWorlds = new Map<string, () => SmallWorld>([
+  ['direct', directWorld],
   ...[1, 2, 4, 8, 16, 32].map((depth) => [`depth-${String(depth)}`, () => depthWorld(depth)] as const),
   ...[10, 100, 1000, 10_000].map((width) => [`width-${String(width)}`, () => widthWorld(width)] as const),
   ...[10, 1000].map((groups) => [`fan-in-${String(groups)}`, () => fanInWorld(groups)] as const),

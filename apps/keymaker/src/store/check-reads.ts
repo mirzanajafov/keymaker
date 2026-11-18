@@ -13,28 +13,33 @@ export interface ObjectRef {
   id: string
 }
 
+export const holdingSql = `SELECT object_id FROM tuples
+       WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
+         AND subject_type = $5 AND subject_id = $6 AND subject_relation = $7`
+
+export function subjectsSql(kind: 'usersets' | 'objects'): string {
+  return `SELECT object_id, subject_type, subject_id, subject_relation FROM tuples
+       WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
+         AND subject_relation ${kind === 'usersets' ? "<> ''" : "= ''"}`
+}
+
 export class CheckReads {
   queries = 0
 
   constructor(private readonly database: Database) {}
 
   async holding(objectType: string, objectIds: readonly string[], relation: string, subject: SubjectRef, snapshot: Revision): Promise<string[]> {
-    const rows = await this.query<{ object_id: string }>(
-      `SELECT object_id FROM tuples
-       WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
-         AND subject_type = $5 AND subject_id = $6 AND subject_relation = $7`,
-      [objectType, objectIds, relation, snapshot, subject.type, subject.id, subject.relation],
-    )
+    const rows = await this.query<{ object_id: string }>(holdingSql, [objectType, objectIds, relation, snapshot, subject.type, subject.id, subject.relation])
     return rows.map((row) => row.object_id)
   }
 
   async subjects(objectType: string, objectIds: readonly string[], relation: string, snapshot: Revision, kind: 'usersets' | 'objects'): Promise<HeldSubject[]> {
-    const rows = await this.query<{ object_id: string; subject_type: string; subject_id: string; subject_relation: string }>(
-      `SELECT object_id, subject_type, subject_id, subject_relation FROM tuples
-       WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
-         AND subject_relation ${kind === 'usersets' ? "<> ''" : "= ''"}`,
-      [objectType, objectIds, relation, snapshot],
-    )
+    const rows = await this.query<{ object_id: string; subject_type: string; subject_id: string; subject_relation: string }>(subjectsSql(kind), [
+      objectType,
+      objectIds,
+      relation,
+      snapshot,
+    ])
     return rows.map((row) => ({ objectId: row.object_id, subject: { type: row.subject_type, id: row.subject_id, relation: row.subject_relation } }))
   }
 

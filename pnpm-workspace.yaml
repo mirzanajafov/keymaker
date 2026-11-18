@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "proof"
   - "bench"
+  - "bench/bare"
 
 catalog:
   "@types/node": ^24.19.2

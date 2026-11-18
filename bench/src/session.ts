@@ -1,20 +1,24 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
-import { type Cell, type CellResult, runUntilQuiet } from './cell.ts'
-import { anchor, type Experiment } from './experiments.ts'
+import { type CellResult, runUntilQuiet } from './cell.ts'
+import { anchor, type Experiment, type Run } from './experiments.ts'
+import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
+import type { ClientResult } from './k6.ts'
 import { fieldsOf } from './json.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
-import { type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
-import { type AnchorOutcome, cellName, closingProblems, nextSessionNumber, openingProblems, shuffled } from './session-rules.ts'
+import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
+import { settleMs } from './stage.ts'
+import { type AnchorOutcome, closingProblems, nextSessionNumber, openingProblems, runName, shuffled } from './session-rules.ts'
 
 export interface RunRecord {
   name: string
-  cell: Cell
+  run: Run
   contaminated: boolean
   clock: number | undefined
-  attempts: CellResult[]
+  attempts: (CellResult | EmptyResult)[]
 }
 
 export interface AnchorRecord extends RunRecord {
@@ -31,6 +35,7 @@ export interface SessionRecord {
   stood: boolean
   problems: string[]
   start: SessionStart | undefined
+  floors: { selectOne: Floor | undefined; idle: QuietRun | undefined }
   anchors: { opening: AnchorRecord | undefined; closing: AnchorRecord | undefined }
   cells: RunRecord[]
 }
@@ -56,7 +61,7 @@ async function listed(dir: string): Promise<string[]> {
   }
 }
 
-function localDate(time = new Date()): string {
+export function localDate(time = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${String(time.getFullYear())}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`
 }
@@ -103,12 +108,13 @@ export function newSession(chosen: Experiment, history: SessionHistory): Session
     stood: false,
     problems: [],
     start: undefined,
+    floors: { selectOne: undefined, idle: undefined },
     anchors: { opening: undefined, closing: undefined },
     cells: [],
   }
 }
 
-function anchorOutcome(counted: CellResult | undefined): AnchorOutcome {
+function anchorOutcome(counted: { valid: boolean; client: ClientResult } | undefined): AnchorOutcome {
   if (counted === undefined) return { failure: 'was contaminated' }
   if (!counted.valid) {
     return { failure: `wasn't valid, with ${String(counted.client.dropped)} dropped iterations and ${String(counted.client.failedRequests)} failed requests` }
@@ -116,13 +122,19 @@ function anchorOutcome(counted: CellResult | undefined): AnchorOutcome {
   return { p50Ms: counted.client.p50Ms }
 }
 
-async function measured(lab: Lab, sampling: Sampling, cell: Cell, name: string, dir: string, cellClock: number | undefined) {
-  const outcome = await runUntilQuiet(lab, sampling, cell, dir, cellClock)
+async function attempted(lab: Lab, sampling: Sampling, run: Run, dir: string, cellClock: number | undefined) {
+  if ('empty' in run) return emptyUntilQuiet(lab, sampling, run.empty, anchor.rate, anchor.seconds, dir)
+  const outcome = await runUntilQuiet(lab, sampling, run.check, dir, cellClock)
   if (outcome.quiet) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
+  return outcome
+}
+
+async function measured(lab: Lab, sampling: Sampling, run: Run, name: string, dir: string, cellClock: number | undefined) {
+  const outcome = await attempted(lab, sampling, run, dir, cellClock)
   const counted = outcome.quiet ? outcome.counted.result : undefined
   const record: RunRecord = {
     name,
-    cell,
+    run,
     contaminated: !outcome.quiet,
     clock: counted?.quiet.processorPerformanceMean,
     attempts: outcome.attempts.map(({ result }) => result),
@@ -134,7 +146,12 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
   record.startedAt = new Date().toISOString()
   record.commit = lab.commit
   record.start = await waitUntilQuiet(sampling)
-  const opening = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-opening`, undefined)
+  record.floors.selectOne = await selectOneFloor(lab)
+  if (chosen.idleWindow) {
+    await sleep(settleMs)
+    record.floors.idle = await idleWindow(sampling)
+  }
+  const opening = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-opening`, undefined)
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }
   const early = openingProblems(openingOutcome, record.firstStood?.anchorP50Ms)
@@ -142,15 +159,18 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     record.problems.push(...early)
     return
   }
-  for (const cell of shuffled(chosen.cells, record.session)) {
-    const name = cellName(cell)
-    record.cells.push((await measured(lab, sampling, cell, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])).record)
+  const invalidFloors: string[] = []
+  for (const run of shuffled(chosen.runs, record.session)) {
+    const name = runName(run)
+    const { record: ran, counted } = await measured(lab, sampling, run, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])
+    record.cells.push(ran)
+    if ('empty' in run && counted !== undefined && !counted.valid) invalidFloors.push(name)
   }
-  const closing = await measured(lab, sampling, anchor, 'anchor', `${record.dir}/anchor-closing`, undefined)
+  const closing = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-closing`, undefined)
   const closingOutcome = anchorOutcome(closing.counted)
   record.anchors.closing = { ...closing.record, outcome: closingOutcome }
   const contaminated = record.cells.filter(({ contaminated: noisy }) => noisy).map(({ name }) => name)
-  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated))
+  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated, invalidFloors))
   record.stood = record.problems.length === 0
 }
 

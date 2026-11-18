@@ -15,7 +15,10 @@ const record = newSession(chosen, await sessionHistory(chosen.name, roots))
 const finished = await keepingTheRecord(
   record,
   roots,
-  () => withLab((lab) => withSampling((sampling) => runSession(lab, sampling, chosen, record))),
+  () =>
+    withLab((lab) => withSampling((sampling) => runSession(lab, sampling, chosen, record)), {
+      bare: chosen.runs.some((run) => 'empty' in run && run.empty === 'fastify'),
+    }),
   refuseLeftovers,
 )
 console.info(`session ${String(record.session)} of ${record.experiment} ${record.stood ? 'stood' : 'was sent back'}: ${JSON.stringify(finished)}`)

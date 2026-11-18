@@ -1,5 +1,6 @@
 import { Random } from '@keymaker/proof/random'
 import type { Cell } from './cell.ts'
+import type { Run } from './experiments.ts'
 
 export type AnchorOutcome = { p50Ms: number } | { failure: string }
 
@@ -16,6 +17,10 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
 
 export function cellName({ world, subject, switches }: Cell): string {
   return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...(switches.groupIndex ? [] : ['no-index'])].join('-')
+}
+
+export function runName(run: Run): string {
+  return 'check' in run ? cellName(run.check) : `empty-${run.empty}`
 }
 
 export function nextSessionNumber(names: readonly string[]): number {
@@ -38,8 +43,16 @@ export function openingProblems(opening: AnchorOutcome, firstStood: number | und
   ]
 }
 
-export function closingProblems(openingP50Ms: number, closing: AnchorOutcome, contaminatedCells: readonly string[]): string[] {
-  const problems = contaminatedCells.length > 0 ? [`these cells were contaminated: ${contaminatedCells.join(', ')}`] : []
+export function closingProblems(
+  openingP50Ms: number,
+  closing: AnchorOutcome,
+  contaminatedCells: readonly string[],
+  invalidFloors: readonly string[] = [],
+): string[] {
+  const problems = [
+    ...(contaminatedCells.length > 0 ? [`these cells were contaminated: ${contaminatedCells.join(', ')}`] : []),
+    ...(invalidFloors.length > 0 ? [`these floors weren't valid: ${invalidFloors.join(', ')}`] : []),
+  ]
   if ('failure' in closing) return [...problems, `the closing anchor ${closing.failure}`]
   if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return problems
   return [

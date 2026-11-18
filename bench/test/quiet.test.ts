@@ -85,8 +85,8 @@ describe('a run on a quiet laptop', () => {
       aQuietRun({
         outsideVmMeanPercent: 12,
         outsideVmMaxPercent: 30,
-        othersCoresMean: 1,
-        othersCoresMax: 3,
+        othersCoresMean: 0.25,
+        othersCoresMax: 1,
         othersIoMBpsMax: 3,
         processorPerformanceMean: 120,
       }),
@@ -96,8 +96,8 @@ describe('a run on a quiet laptop', () => {
     expect(noise).toEqual([
       'Windows outside the VM averaged 12.0% of the machine',
       'Windows outside the VM reached 30.0% of the machine',
-      'the VM outside the lab averaged 1.00 cores',
-      'the VM outside the lab reached 3.00 cores',
+      'the VM outside the lab averaged 0.25 cores',
+      'the VM outside the lab reached 1.00 cores',
       'the VM outside the lab reached 3.0 MB/s of IO',
       'the clock averaged 120% of base against 150% for the same cell in the first session that stood',
     ])
