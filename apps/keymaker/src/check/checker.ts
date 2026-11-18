@@ -99,7 +99,7 @@ interface Shared {
   exact: boolean
 }
 
-export interface CheckerOptions {
+interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
 }
@@ -252,7 +252,7 @@ export class Checker {
       answerPrefix: this.answerKeysWithoutRevision ? '|' : revision,
       flightPrefix: this.flightsWithoutRevision ? '|' : revision,
       readPrefix: this.readKeysWithoutRevision ? '|' : revision,
-      reusesAnswers: reusesAnswers && this.caches,
+      reusesAnswers,
       snapshot,
       gate: new Gate(queriesPerCheck),
       deadline,
@@ -350,17 +350,13 @@ export class Checker {
   ): Promise<Outcome> {
     if (open.length === 0) return { allowed: new Set(), denied: new Map() }
     const ids = open.map(({ id }) => id)
+    if (!this.caches) return this.compute(walk, type, relation, ids, frame, need, node)
     return this.answersInFlight.run(
       open.map(({ flightKey }) => flightKey),
       walk.check,
       async (share) => {
         if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
-        const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
-        const member = memberOf(this.schema, type, relation)
-        const computed =
-          member.kind === 'relation'
-            ? await this.relation(walk, type, relation, ids, here, need, node)
-            : await this.rewrite(walk, type, member.rewrite, ids, here, need, node)
+        const computed = await this.compute(walk, type, relation, ids, frame, need, node)
         for (const { id, answerKey, flightKey } of open) {
           const low = computed.denied.get(id)
           if (computed.allowed.has(id)) {
@@ -376,6 +372,14 @@ export class Checker {
         return computed
       },
     )
+  }
+
+  private async compute(walk: Walk, type: string, relation: string, ids: string[], frame: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
+    const here = { ...frame, chain: [...frame.chain, { relation, depth: frame.depth }] }
+    const member = memberOf(this.schema, type, relation)
+    return member.kind === 'relation'
+      ? this.relation(walk, type, relation, ids, here, need, node)
+      : this.rewrite(walk, type, member.rewrite, ids, here, need, node)
   }
 
   private async computeAndJoin(

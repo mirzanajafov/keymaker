@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { formatTuple, type Revision, type Tuple } from '@keymaker/service/store/tuples'
 import pg from 'pg'
 import { from as copyFrom } from 'pg-copy-streams'
+import { fieldsOf } from './json.ts'
 
 const updatesPerWrite = 1000
 const linesPerChunk = 1000
@@ -17,10 +18,10 @@ export async function loadThroughWrite(baseUrl: string, serviceToken: string, tu
       body: JSON.stringify({ updates }),
     })
     const body: unknown = await response.json()
-    if (!response.ok || typeof body !== 'object' || body === null || !('writtenAt' in body) || typeof body.writtenAt !== 'string') {
-      throw new Error(`a write of ${String(updates.length)} tuples failed with ${String(response.status)}: ${JSON.stringify(body)}`)
-    }
-    writtenAt = body.writtenAt
+    const { writtenAt: written } = fieldsOf(body)
+    if (!response.ok || typeof written !== 'string')
+      throw new Error(`a write of ${String(updates.length)} tuples answered ${String(response.status)} with ${JSON.stringify(body)}`)
+    writtenAt = written
   }
   return writtenAt
 }

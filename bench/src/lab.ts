@@ -1,11 +1,12 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import type { Config } from '@keymaker/service/config'
+import { onAdmin } from './templates.ts'
 
-export interface Switches {
-  checkCaches: boolean
-  groupIndex: boolean
-}
+export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
 
 export interface CgroupReading {
   cpuUsec: number
@@ -23,16 +24,15 @@ export interface Lab {
   k6(args: readonly string[]): Promise<string>
 }
 
-export const labLabel = 'keymaker-lab'
 export const adminUrl = 'postgresql://keymaker:keymaker@127.0.0.1:5461/postgres'
 export const serviceUrl = 'http://127.0.0.1:3161'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
-export const allOn: Switches = { checkCaches: true, groupIndex: true }
 
 const run = promisify(execFile)
 const repository = fileURLToPath(new URL('../..', import.meta.url))
 const composeFile = fileURLToPath(new URL('../docker-compose.lab.yml', import.meta.url))
+const readyWithinMs = 300_000
 const serviceImage = (commit: string) => `keymaker-lab-service:${commit}`
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
@@ -42,6 +42,7 @@ async function command(file: string, args: readonly string[], env: Record<string
 }
 
 const compose = (args: readonly string[], env: Record<string, string> = {}) => command('docker', ['compose', '-f', composeFile, ...args], env)
+const lines = (text: string) => text.split('\n').filter(Boolean)
 
 async function committedCode(): Promise<string> {
   const changes = (await command('git', ['status', '--porcelain'])).trim()
@@ -50,20 +51,14 @@ async function committedCode(): Promise<string> {
 }
 
 async function refuseOtherContainers(): Promise<void> {
-  const names = async (args: readonly string[]) => (await command('docker', ['ps', ...args, '--format', '{{.Names}}'])).split('\n').filter(Boolean)
-  const ours = new Set(await names(['--filter', `label=${labLabel}`]))
-  const others = (await names([])).filter((name) => !ours.has(name))
+  const ours = new Set(lines(await compose(['ps', '--format', '{{.Name}}'])))
+  const others = lines(await command('docker', ['ps', '--format', '{{.Names}}'])).filter((name) => !ours.has(name))
   if (others.length > 0) throw new Error(`the lab runs alone, and these containers are running: ${others.join(', ')}`)
 }
 
-function exited(child: ChildProcess, what: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    child.once('error', reject)
-    child.once('close', (code) => {
-      if (code === 0) resolve()
-      else reject(new Error(`${what} exited with ${String(code)}`))
-    })
-  })
+async function exited(child: ChildProcess, what: string): Promise<void> {
+  const closed: unknown[] = await once(child, 'close')
+  if (closed[0] !== 0) throw new Error(`${what} exited with ${String(closed[0])}`)
 }
 
 async function buildService(commit: string): Promise<void> {
@@ -74,9 +69,27 @@ async function buildService(commit: string): Promise<void> {
   await Promise.all([exited(archive, 'git archive'), exited(build, `building ${serviceImage(commit)}`)])
 }
 
+async function until(what: string, ready: () => Promise<unknown>): Promise<void> {
+  const deadline = Date.now() + readyWithinMs
+  for (;;) {
+    try {
+      await ready()
+      return
+    } catch (error) {
+      if (Date.now() > deadline) throw new Error(`${what} wasn't ready within ${String(readyWithinMs / 1000)} s`, { cause: error })
+    }
+    await sleep(250)
+  }
+}
+
+async function healthy(): Promise<void> {
+  const response = await fetch(`${serviceUrl}/health`)
+  if (!response.ok) throw new Error(`health answered ${String(response.status)}`)
+}
+
 export function parseCgroup(text: string): CgroupReading {
   const usage = /^usage_usec (\d+)$/m.exec(text)?.[1]
-  const [memoryBytes, memoryPeakBytes] = text.split('\n').filter((line) => /^\d+$/.test(line))
+  const [memoryBytes, memoryPeakBytes] = lines(text).filter((line) => /^\d+$/.test(line))
   if (usage === undefined || memoryBytes === undefined || memoryPeakBytes === undefined) throw new Error(`the cgroup files read back as:\n${text}`)
   return { cpuUsec: Number(usage), memoryBytes: Number(memoryBytes), memoryPeakBytes: Number(memoryPeakBytes) }
 }
@@ -88,12 +101,14 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
   const lab: Lab = {
     commit,
     serve: async (database, { checkCaches, groupIndex }) => {
-      await compose(['up', '-d', '--wait', '--force-recreate', '--no-deps', 'keymaker'], {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'keymaker'], {
         COMMIT: commit,
         DATABASE: database,
+        SERVICE_TOKEN: serviceToken,
         CHECK_CACHES: onOff(checkCaches),
         GROUP_INDEX: onOff(groupIndex),
       })
+      await until('the service', healthy)
     },
     stopService: async () => {
       await compose(['rm', '--stop', '--force', 'keymaker'])
@@ -103,7 +118,8 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
   try {
-    await compose(['up', '-d', '--wait', 'postgres', 'k6'])
+    await compose(['up', '-d', 'postgres', 'k6'])
+    await until('Postgres', () => onAdmin(adminUrl, 'SELECT 1'))
     return await work(lab)
   } finally {
     await compose(['down'])

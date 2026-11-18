@@ -20,7 +20,6 @@ export interface Queryable {
 
 export class Database implements Queryable {
   readonly poolWait = new Histogram()
-  queries = 0
   private readonly pool: pg.Pool
   private readonly logger = new Logger(Database.name)
 
@@ -41,14 +40,14 @@ export class Database implements Queryable {
 
   async query<Row extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<Row[]> {
     const client = await this.connect()
-    let failure: Error | undefined
+    let failed = false
     try {
       return await this.run<Row>(client, sql, params)
     } catch (error) {
-      failure = error instanceof Error ? error : new Error(String(error))
+      failed = true
       throw error
     } finally {
-      client.release(failure)
+      client.release(failed)
     }
   }
 
@@ -86,14 +85,13 @@ export class Database implements Queryable {
   }
 
   private async run<Row extends pg.QueryResultRow>(
-    queryable: pg.PoolClient,
+    client: pg.PoolClient,
     sql: string,
     params: unknown[],
     statementTimeoutMs = this.statementTimeoutMs,
   ): Promise<Row[]> {
-    this.queries += 1
     try {
-      return (await queryable.query<Row>(sql, params)).rows
+      return (await client.query<Row>(sql, params)).rows
     } catch (error) {
       if (error instanceof pg.DatabaseError && error.code === queryCanceled && statementTimeoutMs !== noStatementTimeout) {
         throw new KeymakerError('deadline_exceeded', `a query ran past the ${String(statementTimeoutMs)} ms statement timeout`)

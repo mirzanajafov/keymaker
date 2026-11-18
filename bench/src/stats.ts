@@ -1,5 +1,5 @@
-import type { ServiceStats } from '@keymaker/service/api/stats.controller'
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
+import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { fieldsOf } from './json.ts'
 import { serviceToken, serviceUrl } from './lab.ts'
 
@@ -19,8 +19,10 @@ function isHistogram(value: unknown): value is HistogramSnapshot {
 function isServiceStats(value: unknown): value is ServiceStats {
   const { checks, database, eventLoopDelay } = fieldsOf(value)
   const { evaluation, cache } = fieldsOf(checks)
-  const { queries, poolWait } = fieldsOf(database)
-  return isHistogram(evaluation) && isHistogram(poolWait) && isHistogram(eventLoopDelay) && isNumber(queries) && Object.values(fieldsOf(cache)).every(isNumber)
+  const { checkQueries, poolWait } = fieldsOf(database)
+  return (
+    isHistogram(evaluation) && isHistogram(poolWait) && isHistogram(eventLoopDelay) && isNumber(checkQueries) && Object.values(fieldsOf(cache)).every(isNumber)
+  )
 }
 
 export async function readStats(): Promise<ServiceStats> {
@@ -45,7 +47,10 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
       evaluation: histogramSince(before.checks.evaluation, after.checks.evaluation),
       cache: Object.fromEntries(Object.entries(after.checks.cache).map(([name, count]) => [name, count - (before.checks.cache[name] ?? 0)])),
     },
-    database: { queries: after.database.queries - before.database.queries, poolWait: histogramSince(before.database.poolWait, after.database.poolWait) },
+    database: {
+      checkQueries: after.database.checkQueries - before.database.checkQueries,
+      poolWait: histogramSince(before.database.poolWait, after.database.poolWait),
+    },
     eventLoopDelay: histogramSince(before.eventLoopDelay, after.eventLoopDelay),
   }
 }

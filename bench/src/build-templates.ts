@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util'
-import { adminUrl, allOn, serviceToken, serviceUrl, withLab } from './lab.ts'
+import { adminUrl, serviceToken, serviceUrl, withLab } from './lab.ts'
 import { loadThroughWrite } from './load.ts'
 import { buildTemplate, loadOrg, templateName, templates } from './templates.ts'
 import { smallWorld, smallWorldNames } from './worlds.ts'
@@ -13,7 +13,7 @@ await withLab(async (lab) => {
     const template = templateName(world)
     if (built.has(template)) continue
     await buildTemplate(adminUrl, template, async () => {
-      await lab.serve(template, allOn)
+      await lab.serve(template, { checkCaches: true, groupIndex: true })
       try {
         await loadThroughWrite(serviceUrl, serviceToken, smallWorld(world).tuples)
       } finally {

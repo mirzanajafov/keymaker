@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { ServiceStats } from '@keymaker/service/api/stats.controller'
+import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { type ClientResult, runChecks } from './k6.ts'
 import { adminUrl, type CgroupReading, type Lab, type LabService, type Switches } from './lab.ts'
 import { type Latency, latencyOf, readStats, statsSince } from './stats.ts'
@@ -24,7 +24,7 @@ export interface CellResult {
   cell: Cell
   commit: string
   startedAt: string
-  counts: boolean
+  valid: boolean
   client: ClientResult
   service: {
     checks: number
@@ -51,11 +51,10 @@ async function readings(lab: Lab): Promise<[ServiceStats, CgroupReading, CgroupR
 }
 
 export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ result: CellResult; stats: ServiceStats }> {
-  const { name, asked } = smallWorld(cell.world)
+  const { asked } = smallWorld(cell.world)
   const question = { resource: asked.resource, permission: asked.permission, subject: asked[cell.subject], allowed: cell.subject === 'allowed' }
-  await lab.stopService()
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
-  await cloneWorld(adminUrl, templateName(name), runDatabase)
+  await cloneWorld(adminUrl, templateName(cell.world), runDatabase)
   await lab.serve(runDatabase, cell.switches)
   await sleep(settleMs)
   await runChecks(lab, question, cell.rate, warmUpSeconds)
@@ -70,7 +69,7 @@ export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ r
   )
   await lab.stopService()
   await onAdmin(adminUrl, `DROP DATABASE ${runDatabase}`)
-  if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${name} wrong`)
+  if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
 
   const stats = statsSince(statsBefore, statsAfter)
   const checks = stats.checks.evaluation.count
@@ -79,18 +78,18 @@ export async function runCell(lab: Lab, cell: Cell, rawDir: string): Promise<{ r
       cell,
       commit: lab.commit,
       startedAt,
-      counts: client.dropped === 0 && client.failedRequests === 0,
+      valid: client.dropped === 0 && client.failedRequests === 0,
       client,
       service: {
         checks,
         evaluation: latencyOf(stats.checks.evaluation),
-        queriesPerCheck: stats.database.queries / checks,
+        queriesPerCheck: stats.database.checkQueries / checks,
         poolWait: latencyOf(stats.database.poolWait),
         eventLoopDelay: latencyOf(stats.eventLoopDelay),
         cache: stats.checks.cache,
       },
       usage: { keymaker: usageBetween(keymakerBefore, keymakerAfter), postgres: usageBetween(postgresBefore, postgresAfter) },
-      postgresSettings: Object.fromEntries(settings.map(({ name: setting, setting: value }) => [setting, value])),
+      postgresSettings: Object.fromEntries(settings.map(({ name, setting }) => [name, setting])),
     },
     stats,
   }

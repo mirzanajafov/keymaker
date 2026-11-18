@@ -22,7 +22,7 @@ describe('the worlds', () => {
   it('names every small world of the plan and builds each from its name', () => {
     expect(smallWorldNames).toHaveLength(15)
     for (const name of smallWorldNames) expect(smallWorld(name).name).toBe(name)
-    for (const name of ['depth', 'constructor-1', 'org-1']) expect(() => smallWorld(name)).toThrow(`there is no small world called ${name}`)
+    for (const name of ['depth-3', 'constructor', 'org-1']) expect(() => smallWorld(name)).toThrow(`there is no small world called ${name}`)
   })
 
   it('builds depth-d as a chain of nested groups, the user at the bottom and the document shared with the top', () => {

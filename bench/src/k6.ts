@@ -1,4 +1,4 @@
-import { fieldsOf, numberIn } from './json.ts'
+import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 
 export interface Question {
@@ -19,11 +19,16 @@ export interface ClientResult {
   dropped: number
 }
 
+function number(fields: Record<string, unknown>, name: string): number {
+  const value = fields[name]
+  if (typeof value !== 'number') throw new Error(`k6's summary has no number ${name}: ${JSON.stringify(fields)}`)
+  return value
+}
+
 export function parseK6Summary(text: string): ClientResult {
   const parsed: unknown = JSON.parse(text)
   const summary = fieldsOf(parsed)
   const latency = fieldsOf(summary.latencyMs)
-  const number = (fields: Record<string, unknown>, name: string) => numberIn(fields, name, "k6's summary")
   return {
     p50Ms: number(latency, 'med'),
     p99Ms: number(latency, 'p(99)'),

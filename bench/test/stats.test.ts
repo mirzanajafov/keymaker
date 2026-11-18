@@ -1,5 +1,5 @@
-import type { ServiceStats } from '@keymaker/service/api/stats.controller'
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
+import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { latencyOf, percentileMs, statsSince } from '../src/stats.ts'
 
@@ -9,10 +9,10 @@ function aHistogram(...times: number[]): HistogramSnapshot {
   return histogram.snapshot()
 }
 
-function someStats(evaluationMs: number[], queries: number, answerHits: number): ServiceStats {
+function someStats(evaluationMs: number[], checkQueries: number, answerHits: number): ServiceStats {
   return {
     checks: { evaluation: aHistogram(...evaluationMs), cache: { answerHits } },
-    database: { queries, poolWait: aHistogram(0.02) },
+    database: { checkQueries, poolWait: aHistogram(0.02) },
     eventLoopDelay: aHistogram(0.5),
   }
 }
@@ -24,7 +24,7 @@ describe("a run's service stats", () => {
     expect(run.checks.evaluation).toMatchObject({ count: 3, sumMs: 15 })
     expect(percentileMs(run.checks.evaluation, 0.01)).toBe(percentileMs(aHistogram(5), 0.5))
     expect(run.checks.cache).toEqual({ answerHits: 4 })
-    expect(run.database.queries).toBe(30)
+    expect(run.database.checkQueries).toBe(30)
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
   })
 

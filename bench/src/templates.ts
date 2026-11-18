@@ -19,8 +19,10 @@ export async function onAdmin<Row extends pg.QueryResultRow>(adminUrl: string, s
   }
 }
 
+const templatePrefix = 'keymaker_world_'
+
 export function templateName(world: string): string {
-  return `keymaker_world_${world.replaceAll('-', '_')}`
+  return `${templatePrefix}${world.replaceAll('-', '_')}`
 }
 
 export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<string> {
@@ -43,7 +45,8 @@ export async function cloneWorld(adminUrl: string, template: string, name: strin
 export async function templates(adminUrl: string): Promise<{ name: string; bytes: number }[]> {
   return onAdmin(
     adminUrl,
-    "SELECT datname AS name, pg_database_size(datname)::float8 AS bytes FROM pg_database WHERE datistemplate AND starts_with(datname, 'keymaker_world_') ORDER BY datname",
+    'SELECT datname AS name, pg_database_size(datname)::float8 AS bytes FROM pg_database WHERE datistemplate AND starts_with(datname, $1) ORDER BY datname',
+    [templatePrefix],
   )
 }
 
