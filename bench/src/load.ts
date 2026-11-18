@@ -5,6 +5,7 @@ import { recordRevision, takeRevision } from '@keymaker/service/store/tuple-stor
 import { formatTuple, type Revision, type Tuple } from '@keymaker/service/store/tuples'
 import pg from 'pg'
 import { from as copyFrom } from 'pg-copy-streams'
+import { fieldsOf } from './json.ts'
 
 const updatesPerWrite = 1000
 const linesPerChunk = 1000
@@ -21,10 +22,9 @@ export async function loadThroughWrite(baseUrl: string, serviceToken: string, tu
     const batch = `the write of tuples ${String(start)} to ${String(start + updates.length - 1)}`
     if (!response.ok) throw new Error(`${batch} answered ${String(response.status)}: ${await response.text()}`)
     const body: unknown = await response.json()
-    if (typeof body !== 'object' || body === null || !('writtenAt' in body) || typeof body.writtenAt !== 'string') {
-      throw new Error(`${batch} answered without a zookie: ${JSON.stringify(body)}`)
-    }
-    writtenAt = body.writtenAt
+    const { writtenAt: written } = fieldsOf(body)
+    if (typeof written !== 'string') throw new Error(`${batch} answered without a zookie: ${JSON.stringify(body)}`)
+    writtenAt = written
   }
   return writtenAt
 }

@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { anApp, call } from '@keymaker/service/test-support/apps'
+import { createApp } from '@keymaker/service/bootstrap'
+import { aConfig, anApp, call, serviceToken } from '@keymaker/service/test-support/apps'
 import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { copyIntoTuples } from '../src/load.ts'
-import { buildTemplate, cloneWorld, loadOrg, loadSmallWorld } from '../src/templates.ts'
+import { buildTemplate, cloneWorld, loadOrg, loadThroughService, type ServiceForLoading, templates } from '../src/templates.ts'
 import { depthWorld, type OrgSizes, orgWorld } from '../src/worlds.ts'
 
 const tinyOrg: OrgSizes = { users: 50, groups: 10, folders: 20, documents: 100 }
@@ -21,6 +22,23 @@ function dropAfterwards(name: string): void {
   })
 }
 
+function anInProcessService(): ServiceForLoading & { startedOn: string[] } {
+  let app: Awaited<ReturnType<typeof createApp>> | undefined
+  const startedOn: string[] = []
+  return {
+    startedOn,
+    start: async ({ name, url }) => {
+      startedOn.push(name)
+      app = await createApp(aConfig(url))
+      await app.listen({ port: 0, host: '127.0.0.1' })
+      return app.getUrl()
+    },
+    stop: async () => {
+      await app?.close()
+    },
+  }
+}
+
 async function databasesStartingWith(prefix: string): Promise<string[]> {
   const rows = await queryRows<{ datname: string }>(adminUrl, `SELECT datname FROM pg_database WHERE starts_with(datname, '${prefix}')`)
   return rows.map(({ datname }) => datname)
@@ -34,10 +52,13 @@ async function tuplesIn(url: string) {
 }
 
 describe('a world template', () => {
-  it('is built once through Write, frozen and analyzed, and cloned for every run', async () => {
+  it('is built once through a service on the database being built, frozen and analyzed, and cloned for every run', async () => {
     const template = aName('world')
     dropAfterwards(template)
-    await buildTemplate(adminUrl, template, (url) => loadSmallWorld(url, depthWorld(3)))
+    const service = anInProcessService()
+    await buildTemplate(adminUrl, template, loadThroughService(service, serviceToken, depthWorld(3)))
+    expect(service.startedOn).toEqual([`${template}_building`])
+    expect((await templates(adminUrl)).find(({ name }) => name === template)?.bytes).toBeGreaterThan(0)
 
     for (const run of [aName('run'), aName('run')]) {
       dropAfterwards(run)
@@ -82,7 +103,7 @@ describe('a world template', () => {
   it('holds org copied in at one revision, which a service on a clone answers from', async () => {
     const template = aName('world')
     dropAfterwards(template)
-    await buildTemplate(adminUrl, template, (url) => loadOrg(url, 3, tinyOrg))
+    await buildTemplate(adminUrl, template, ({ url }) => loadOrg(url, 3, tinyOrg))
     const run = aName('run')
     dropAfterwards(run)
     const url = await cloneWorld(adminUrl, template, run)

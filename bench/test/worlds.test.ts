@@ -4,7 +4,7 @@ import { shapeProblem } from '@keymaker/service/schema/conformance'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
-import { depthWorld, fanInWorld, membersWorld, type OrgSizes, orgWorld, widthWorld } from '../src/worlds.ts'
+import { depthWorld, fanInWorld, membersWorld, type OrgSizes, orgWorld, smallWorld, smallWorldNames, widthWorld } from '../src/worlds.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const smallOrg: OrgSizes = { users: 200, groups: 50, folders: 100, documents: 1000 }
@@ -19,6 +19,12 @@ function deepest(edges: readonly [string, string][]): number {
 }
 
 describe('the worlds', () => {
+  it('names every small world of the plan and builds each from its name', () => {
+    expect(smallWorldNames).toHaveLength(15)
+    for (const name of smallWorldNames) expect(smallWorld(name).name).toBe(name)
+    for (const name of ['depth-3', 'constructor', 'org-1']) expect(() => smallWorld(name)).toThrow(`there is no small world called ${name}`)
+  })
+
   it('builds depth-d as a chain of nested groups, the user at the bottom and the document shared with the top', () => {
     expect(depthWorld(3).tuples.map(formatTuple)).toEqual([
       'document:doc#viewer@group:level_0#member',
