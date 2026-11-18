@@ -1,7 +1,6 @@
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { fieldsOf } from './json.ts'
-import { serviceToken, serviceUrl } from './lab.ts'
 
 export interface Latency {
   p50Ms: number
@@ -17,18 +16,22 @@ function isHistogram(value: unknown): value is HistogramSnapshot {
 }
 
 function isServiceStats(value: unknown): value is ServiceStats {
-  const { checks, database, eventLoopDelay } = fieldsOf(value)
+  const { checks, database, eventLoopDelay, cpuMicros } = fieldsOf(value)
   const { evaluation, cache } = fieldsOf(checks)
   const { checkQueries, poolWait } = fieldsOf(database)
   return (
-    isHistogram(evaluation) && isHistogram(poolWait) && isHistogram(eventLoopDelay) && isNumber(checkQueries) && Object.values(fieldsOf(cache)).every(isNumber)
+    isHistogram(evaluation) &&
+    isHistogram(poolWait) &&
+    isHistogram(eventLoopDelay) &&
+    isNumber(checkQueries) &&
+    isNumber(cpuMicros) &&
+    Object.values(fieldsOf(cache)).every(isNumber)
   )
 }
 
-export async function readStats(): Promise<ServiceStats> {
-  const response = await fetch(`${serviceUrl}/internal/stats`, { headers: { authorization: `Bearer ${serviceToken}` } })
-  const stats: unknown = await response.json()
-  if (!response.ok || !isServiceStats(stats)) throw new Error(`the service's stats answered ${String(response.status)} with ${JSON.stringify(stats)}`)
+export function parseStats(text: string): ServiceStats {
+  const stats: unknown = JSON.parse(text)
+  if (!isServiceStats(stats)) throw new Error(`the service's stats read back as ${text}`)
   return stats
 }
 
@@ -52,6 +55,7 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
       poolWait: histogramSince(before.database.poolWait, after.database.poolWait),
     },
     eventLoopDelay: histogramSince(before.eventLoopDelay, after.eventLoopDelay),
+    cpuMicros: after.cpuMicros - before.cpuMicros,
   }
 }
 

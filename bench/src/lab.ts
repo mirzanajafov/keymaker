@@ -1,5 +1,6 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -11,7 +12,6 @@ export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
 export interface CgroupReading {
   cpuUsec: number
   memoryBytes: number
-  memoryPeakBytes: number
 }
 
 export type LabService = 'postgres' | 'keymaker'
@@ -44,6 +44,20 @@ async function command(file: string, args: readonly string[], env: Record<string
 const compose = (args: readonly string[], env: Record<string, string> = {}) => command('docker', ['compose', '-f', composeFile, ...args], env)
 const lines = (text: string) => text.split('\n').filter(Boolean)
 
+export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
+  let result: T
+  try {
+    result = await work()
+  } catch (error) {
+    await cleanup().catch((cleanupError: unknown) => {
+      throw new AggregateError([error, cleanupError], 'the work failed, and cleaning up after it failed too')
+    })
+    throw error
+  }
+  await cleanup()
+  return result
+}
+
 async function committedCode(): Promise<string> {
   const changes = (await command('git', ['status', '--porcelain'])).trim()
   if (changes !== '') throw new Error(`the lab measures committed code only, and the working tree has changes:\n${changes}`)
@@ -65,33 +79,27 @@ async function buildService(commit: string): Promise<void> {
   if ((await command('docker', ['images', '-q', serviceImage(commit)])).trim() !== '') return
   const archive = spawn('git', ['-c', 'core.autocrlf=false', 'archive', commit], { cwd: repository, stdio: ['ignore', 'pipe', 'inherit'] })
   const build = spawn('docker', ['build', '-q', '-t', serviceImage(commit), '-f', 'apps/keymaker/Dockerfile', '-'], { stdio: ['pipe', 'ignore', 'inherit'] })
-  archive.stdout.pipe(build.stdin)
-  await Promise.all([exited(archive, 'git archive'), exited(build, `building ${serviceImage(commit)}`)])
+  await Promise.all([pipeline(archive.stdout, build.stdin), exited(archive, 'git archive'), exited(build, `building ${serviceImage(commit)}`)])
 }
 
-async function until(what: string, ready: () => Promise<unknown>): Promise<void> {
+async function waitFor(service: LabService, ready: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + readyWithinMs
-  for (;;) {
-    try {
-      await ready()
-      return
-    } catch (error) {
-      if (Date.now() > deadline) throw new Error(`${what} wasn't ready within ${String(readyWithinMs / 1000)} s`, { cause: error })
+  while (!(await ready())) {
+    const state = (await compose(['ps', '--all', '--format', '{{.State}}', service])).trim()
+    if (state !== 'running' || Date.now() > deadline) {
+      const logs = await compose(['logs', '--no-color', '--tail', '40', service])
+      const why = state === 'running' ? `wasn't ready within ${String(readyWithinMs / 1000)} s` : `is ${state === '' ? 'gone' : state}`
+      throw new Error(`${service} ${why}, and its log ends with:\n${logs}`)
     }
     await sleep(250)
   }
 }
 
-async function healthy(): Promise<void> {
-  const response = await fetch(`${serviceUrl}/health`)
-  if (!response.ok) throw new Error(`health answered ${String(response.status)}`)
-}
-
 export function parseCgroup(text: string): CgroupReading {
   const usage = /^usage_usec (\d+)$/m.exec(text)?.[1]
-  const [memoryBytes, memoryPeakBytes] = lines(text).filter((line) => /^\d+$/.test(line))
-  if (usage === undefined || memoryBytes === undefined || memoryPeakBytes === undefined) throw new Error(`the cgroup files read back as:\n${text}`)
-  return { cpuUsec: Number(usage), memoryBytes: Number(memoryBytes), memoryPeakBytes: Number(memoryPeakBytes) }
+  const memory = lines(text).find((line) => /^\d+$/.test(line))
+  if (usage === undefined || memory === undefined) throw new Error(`the cgroup files read back as:\n${text}`)
+  return { cpuUsec: Number(usage), memoryBytes: Number(memory) }
 }
 
 export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
@@ -108,20 +116,32 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
         CHECK_CACHES: onOff(checkCaches),
         GROUP_INDEX: onOff(groupIndex),
       })
-      await until('the service', healthy)
+      await waitFor('keymaker', () =>
+        fetch(`${serviceUrl}/health`).then(
+          ({ ok }) => ok,
+          () => false,
+        ),
+      )
     },
     stopService: async () => {
       await compose(['rm', '--stop', '--force', 'keymaker'])
     },
-    cgroupOf: async (service) =>
-      parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory.peak'])),
+    cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
-  try {
-    await compose(['up', '-d', 'postgres', 'k6'])
-    await until('Postgres', () => onAdmin(adminUrl, 'SELECT 1'))
-    return await work(lab)
-  } finally {
-    await compose(['down'])
-  }
+  return withCleanup(
+    async () => {
+      await compose(['up', '-d', 'postgres', 'k6'])
+      await waitFor('postgres', () =>
+        onAdmin(adminUrl, 'SELECT 1').then(
+          () => true,
+          () => false,
+        ),
+      )
+      return work(lab)
+    },
+    async () => {
+      await compose(['down'])
+    },
+  )
 }

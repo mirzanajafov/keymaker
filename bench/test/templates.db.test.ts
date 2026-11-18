@@ -4,9 +4,9 @@ import { aConfig, anApp, call, serviceToken } from '@keymaker/service/test-suppo
 import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { copyIntoTuples, loadThroughWrite } from '../src/load.ts'
-import { buildTemplate, cloneWorld, loadOrg, templates } from '../src/templates.ts'
-import { depthWorld, type OrgSizes, orgWorld, type SmallWorld } from '../src/worlds.ts'
+import { copyIntoTuples } from '../src/load.ts'
+import { buildTemplate, cloneWorld, loadOrg, loadThroughService, type ServiceForLoading, templates } from '../src/templates.ts'
+import { depthWorld, type OrgSizes, orgWorld } from '../src/worlds.ts'
 
 const tinyOrg: OrgSizes = { users: 50, groups: 10, folders: 20, documents: 100 }
 
@@ -22,13 +22,20 @@ function dropAfterwards(name: string): void {
   })
 }
 
-async function throughAService(url: string, { tuples }: SmallWorld): Promise<void> {
-  const app = await createApp(aConfig(url))
-  try {
-    await app.listen({ port: 0, host: '127.0.0.1' })
-    await loadThroughWrite(await app.getUrl(), serviceToken, tuples)
-  } finally {
-    await app.close()
+function anInProcessService(): ServiceForLoading & { startedOn: string[] } {
+  let app: Awaited<ReturnType<typeof createApp>> | undefined
+  const startedOn: string[] = []
+  return {
+    startedOn,
+    start: async ({ name, url }) => {
+      startedOn.push(name)
+      app = await createApp(aConfig(url))
+      await app.listen({ port: 0, host: '127.0.0.1' })
+      return app.getUrl()
+    },
+    stop: async () => {
+      await app?.close()
+    },
   }
 }
 
@@ -45,10 +52,12 @@ async function tuplesIn(url: string) {
 }
 
 describe('a world template', () => {
-  it('is built once through Write, frozen and analyzed, and cloned for every run', async () => {
+  it('is built once through a service on the database being built, frozen and analyzed, and cloned for every run', async () => {
     const template = aName('world')
     dropAfterwards(template)
-    await buildTemplate(adminUrl, template, (url) => throughAService(url, depthWorld(3)))
+    const service = anInProcessService()
+    await buildTemplate(adminUrl, template, loadThroughService(service, serviceToken, depthWorld(3)))
+    expect(service.startedOn).toEqual([`${template}_building`])
     expect((await templates(adminUrl)).find(({ name }) => name === template)?.bytes).toBeGreaterThan(0)
 
     for (const run of [aName('run'), aName('run')]) {
@@ -94,7 +103,7 @@ describe('a world template', () => {
   it('holds org copied in at one revision, which a service on a clone answers from', async () => {
     const template = aName('world')
     dropAfterwards(template)
-    await buildTemplate(adminUrl, template, (url) => loadOrg(url, 3, tinyOrg))
+    await buildTemplate(adminUrl, template, ({ url }) => loadOrg(url, 3, tinyOrg))
     const run = aName('run')
     dropAfterwards(run)
     const url = await cloneWorld(adminUrl, template, run)

@@ -14,6 +14,7 @@ function someStats(evaluationMs: number[], checkQueries: number, answerHits: num
     checks: { evaluation: aHistogram(...evaluationMs), cache: { answerHits } },
     database: { checkQueries, poolWait: aHistogram(0.02) },
     eventLoopDelay: aHistogram(0.5),
+    cpuMicros: checkQueries * 1000,
   }
 }
 
@@ -25,6 +26,7 @@ describe("a run's service stats", () => {
     expect(percentileMs(run.checks.evaluation, 0.01)).toBe(percentileMs(aHistogram(5), 0.5))
     expect(run.checks.cache).toEqual({ answerHits: 4 })
     expect(run.database.checkQueries).toBe(30)
+    expect(run.cpuMicros).toBe(30_000)
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
   })
 

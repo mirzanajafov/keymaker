@@ -1,7 +1,7 @@
 import { migrate } from '@keymaker/service/store/migrations'
 import pg from 'pg'
-import { copyIntoTuples } from './load.ts'
-import { type OrgSizes, orgWorld } from './worlds.ts'
+import { copyIntoTuples, loadThroughWrite } from './load.ts'
+import { type OrgSizes, orgWorld, type SmallWorld } from './worlds.ts'
 
 function databaseUrl(adminUrl: string, name: string): string {
   const url = new URL(adminUrl)
@@ -25,7 +25,27 @@ export function templateName(world: string): string {
   return `${templatePrefix}${world.replaceAll('-', '_')}`
 }
 
-export async function buildTemplate(adminUrl: string, name: string, load: (databaseUrl: string) => Promise<void>): Promise<void> {
+export interface BuildTarget {
+  name: string
+  url: string
+}
+
+export interface ServiceForLoading {
+  start(target: BuildTarget): Promise<string>
+  stop(): Promise<void>
+}
+
+export function loadThroughService(service: ServiceForLoading, serviceToken: string, { tuples }: SmallWorld): (target: BuildTarget) => Promise<void> {
+  return async (target) => {
+    try {
+      await loadThroughWrite(await service.start(target), serviceToken, tuples)
+    } finally {
+      await service.stop()
+    }
+  }
+}
+
+export async function buildTemplate(adminUrl: string, name: string, load: (target: BuildTarget) => Promise<void>): Promise<void> {
   const existing = await onAdmin(adminUrl, 'SELECT 1 FROM pg_database WHERE datname = $1', [name])
   if (existing.length > 0) throw new Error(`the template ${name} exists already, and a template is built only once`)
   const building = `${name}_building`
@@ -34,7 +54,7 @@ export async function buildTemplate(adminUrl: string, name: string, load: (datab
   try {
     const url = databaseUrl(adminUrl, building)
     await migrate(url)
-    await load(url)
+    await load({ name: building, url })
     await onAdmin(url, 'VACUUM (FREEZE, ANALYZE)')
     await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
     await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} RENAME TO ${pg.escapeIdentifier(name)}`)

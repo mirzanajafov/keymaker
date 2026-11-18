@@ -32,7 +32,7 @@ services:
     image: grafana/k6:1.8.2
     entrypoint: [sleep, infinity]
     cpuset: "12-15"
-    mem_limit: 1g
+    mem_limit: 1536m
     volumes:
       - ./k6:/scripts:ro
       - ./raw:/raw

@@ -18,10 +18,12 @@ export class StatsController {
 
   @Get('stats')
   stats(): ServiceStats {
+    const { user, system } = process.cpuUsage()
     return {
       checks: { evaluation: this.checker.evaluation.snapshot(), cache: { ...this.checker.stats } },
       database: { checkQueries: this.reads.queries, poolWait: this.database.poolWait.snapshot() },
       eventLoopDelay: this.eventLoop.delay.snapshot(),
+      cpuMicros: user + system,
     }
   }
 }
