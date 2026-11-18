@@ -7,10 +7,18 @@ const digest = (presented: string) => createHash('sha256').update(presented).dig
 const expected = digest(token)
 const app = Fastify()
 
-app.get('/empty', async (request, reply) => {
-  const { authorization = '' } = request.headers
+function authorized(authorization = ''): boolean {
   const presented = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : ''
-  await reply.code(timingSafeEqual(digest(presented), expected) ? 204 : 401).send()
+  return timingSafeEqual(digest(presented), expected)
+}
+
+app.get('/empty', async (request, reply) => {
+  await reply.code(authorized(request.headers.authorization) ? 204 : 401).send()
+})
+
+app.get('/cpu', async (request, reply) => {
+  const { user, system } = process.cpuUsage()
+  await (authorized(request.headers.authorization) ? reply.send({ cpuMicros: user + system }) : reply.code(401).send())
 })
 
 await app.listen({ port: Number(process.env.PORT ?? '3170'), host: '0.0.0.0' })

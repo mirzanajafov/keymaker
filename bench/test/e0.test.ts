@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { summarizePlan } from '../src/explain.ts'
-import { exactFloor, parseFloorTimes } from '../src/floors.ts'
+import { cpuMicrosIn, exactFloor, parseFloorTimes } from '../src/floors.ts'
 import { runName } from '../src/session-rules.ts'
 
 async function aFreePort(): Promise<number> {
@@ -39,6 +39,12 @@ describe('E0', () => {
     expect(() => parseFloorTimes('{"error":"no database"}')).toThrow('the SELECT 1 floor read back as')
   })
 
+  it("reads the serving process's CPU from the service's stats or the bare app's answer, and refuses anything else", () => {
+    expect(cpuMicrosIn('{"checks":{},"cpuMicros":1250000}')).toBe(1_250_000)
+    expect(cpuMicrosIn('{"cpuMicros":42}')).toBe(42)
+    expect(() => cpuMicrosIn('{"code":"unauthenticated"}')).toThrow("the serving process's CPU read back as")
+  })
+
   it('names the empty-endpoint runs by the stack they go through', () => {
     expect([runName({ empty: 'nest' }), runName({ empty: 'fastify' })]).toEqual(['empty-nest', 'empty-fastify'])
   })
@@ -69,7 +75,7 @@ describe('E0', () => {
     expect(() => summarizePlan([{ Plan: {} }])).toThrow('EXPLAIN returned no timings')
   })
 
-  it('answers the bare Fastify empty endpoint behind the same token check as the service', async () => {
+  it('answers the bare Fastify empty endpoint and its CPU behind the same token check as the service', async () => {
     const port = await aFreePort()
     const bare = spawn(process.execPath, ['bench/bare/src/main.ts'], {
       env: { ...process.env, PORT: String(port), SERVICE_TOKEN: 'bare-test-token' },
@@ -81,5 +87,8 @@ describe('E0', () => {
 
     expect((await answering(`http://127.0.0.1:${String(port)}/empty`)).status).toBe(401)
     expect((await fetch(`http://127.0.0.1:${String(port)}/empty`, { headers: { authorization: 'Bearer bare-test-token' } })).status).toBe(204)
+    expect((await fetch(`http://127.0.0.1:${String(port)}/cpu`)).status).toBe(401)
+    const cpu = await fetch(`http://127.0.0.1:${String(port)}/cpu`, { headers: { authorization: 'Bearer bare-test-token' } })
+    expect(cpuMicrosIn(await cpu.text())).toBeGreaterThan(0)
   })
 })

@@ -1,10 +1,10 @@
-import { setTimeout as sleep } from 'node:timers/promises'
-import { type Outcome, rerunInAttempts, runDatabase, settleMs } from './cell.ts'
+import { type Outcome, rerunInAttempts } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, type EmptyTarget, measuredWindow, runEmpty } from './k6.ts'
-import { adminUrl, type Lab, withCleanup } from './lab.ts'
-import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
-import { cloneWorld, onAdmin, templateName } from './templates.ts'
+import { fieldsOf } from './json.ts'
+import { type ClientResult, type EmptyTarget, runEmpty } from './k6.ts'
+import type { Lab } from './lab.ts'
+import type { QuietRun, Sampling } from './sampling.ts'
+import { measuredOn, type Server, validRun } from './stage.ts'
 
 export interface Floor {
   count: number
@@ -19,6 +19,8 @@ export interface EmptyResult {
   clock: ClockOffset
   valid: boolean
   client: ClientResult
+  cpuSeconds: number
+  cpuPerRequestMs: number
   quiet: QuietRun
 }
 
@@ -55,6 +57,13 @@ export async function selectOneFloor(lab: Lab): Promise<Floor> {
   return exactFloor(parseFloorTimes(await lab.nodeInService(selectOneScript, [String(selectOneCount)])))
 }
 
+export function cpuMicrosIn(payload: string): number {
+  const parsed: unknown = JSON.parse(payload)
+  const { cpuMicros } = fieldsOf(parsed)
+  if (typeof cpuMicros !== 'number') throw new Error(`the serving process's CPU read back as ${payload.slice(0, 200)}`)
+  return cpuMicros
+}
+
 async function runEmptyFloor(
   lab: Lab,
   sampling: Sampling,
@@ -63,33 +72,26 @@ async function runEmptyFloor(
   seconds: number,
   rawDir: string,
 ): Promise<{ result: EmptyResult }> {
+  const server: Server = target === 'nest' ? { service: { world: 'direct', switches: { checkCaches: false, groupIndex: false } } } : 'bare'
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await withCleanup(
-    async () => {
-      if (target === 'nest') {
-        await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
-        await cloneWorld(adminUrl, templateName('direct'), runDatabase)
-        await lab.serve(runDatabase, { checkCaches: true, groupIndex: true })
-      } else {
-        await lab.startBare()
-      }
-      await sleep(settleMs)
-      refuseLowMemory(sampling)
-      const offset = await lab.clockOffset(target === 'nest' ? 'keymaker' : 'bare')
-      const run = await runEmpty(lab, target, rate, seconds, rawDir)
-      return { measured: run, clock: offset, quiet: await quietOfRun(sampling, measuredWindow(run, offset)) }
-    },
-    async () => {
-      if (target === 'fastify') {
-        await lab.stopBare()
-        return
-      }
-      await lab.stopService()
-      await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
-    },
-  )
+  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => ({
+    measured: await runEmpty(lab, target, rate, seconds, rawDir),
+    clockReference: undefined,
+  }))
   const { client } = measured
-  return { result: { target, startedAt, clock, valid: client.dropped === 0 && client.failedRequests === 0, client, quiet } }
+  const cpuMicros = cpuMicrosIn(measured.after.payload) - cpuMicrosIn(measured.before.payload)
+  return {
+    result: {
+      target,
+      startedAt,
+      clock,
+      valid: validRun(client),
+      client,
+      cpuSeconds: cpuMicros / 1e6,
+      cpuPerRequestMs: cpuMicros / 1000 / client.requests,
+      quiet,
+    },
+  }
 }
 
 export function emptyUntilQuiet(

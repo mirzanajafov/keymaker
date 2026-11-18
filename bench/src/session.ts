@@ -6,9 +6,11 @@ import { anchor, type Experiment, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
 import type { ClientResult } from './k6.ts'
 import { fieldsOf } from './json.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
+import { settleMs } from './stage.ts'
 import { type AnchorOutcome, closingProblems, nextSessionNumber, openingProblems, runName, shuffled } from './session-rules.ts'
 
 export interface RunRecord {
@@ -145,7 +147,10 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
   record.commit = lab.commit
   record.start = await waitUntilQuiet(sampling)
   record.floors.selectOne = await selectOneFloor(lab)
-  if (chosen.idleWindow) record.floors.idle = await idleWindow(sampling)
+  if (chosen.idleWindow) {
+    await sleep(settleMs)
+    record.floors.idle = await idleWindow(sampling)
+  }
   const opening = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-opening`, undefined)
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }
@@ -154,15 +159,18 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     record.problems.push(...early)
     return
   }
+  const invalidFloors: string[] = []
   for (const run of shuffled(chosen.runs, record.session)) {
     const name = runName(run)
-    record.cells.push((await measured(lab, sampling, run, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])).record)
+    const { record: ran, counted } = await measured(lab, sampling, run, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])
+    record.cells.push(ran)
+    if ('empty' in run && counted !== undefined && !counted.valid) invalidFloors.push(name)
   }
   const closing = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-closing`, undefined)
   const closingOutcome = anchorOutcome(closing.counted)
   record.anchors.closing = { ...closing.record, outcome: closingOutcome }
   const contaminated = record.cells.filter(({ contaminated: noisy }) => noisy).map(({ name }) => name)
-  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated))
+  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated, invalidFloors))
   record.stood = record.problems.length === 0
 }
 

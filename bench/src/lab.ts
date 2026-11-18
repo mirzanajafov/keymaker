@@ -106,10 +106,34 @@ export function parseCgroup(text: string): CgroupReading {
   return { cpuUsec: Number(usage), memoryBytes: Number(memory) }
 }
 
-export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
+async function postgresUp(): Promise<void> {
+  await compose(['up', '-d', 'postgres'])
+  await waitFor('postgres', () =>
+    onAdmin(adminUrl, 'SELECT 1').then(
+      () => true,
+      () => false,
+    ),
+  )
+}
+
+async function labDown(): Promise<void> {
+  await compose(['--profile', 'e0', '--profile', 'sampler', 'down'])
+}
+
+export async function withPostgres<T>(work: (commit: string) => Promise<T>): Promise<T> {
+  const commit = await committedCode()
+  await refuseToShareTheLaptop()
+  return withCleanup(async () => {
+    await postgresUp()
+    return work(commit)
+  }, labDown)
+}
+
+export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false } = {}): Promise<T> {
   const commit = await committedCode()
   await refuseToShareTheLaptop()
   await buildImage(`keymaker-lab-service:${commit}`, 'apps/keymaker/Dockerfile', commit)
+  if (bare) await buildImage(`keymaker-lab-bare:${commit}`, 'bench/bare/Dockerfile', commit)
   const lab: Lab = {
     commit,
     serve: async (database, { checkCaches, groupIndex }) => {
@@ -131,7 +155,6 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
       await compose(['rm', '--stop', '--force', 'keymaker'])
     },
     startBare: async () => {
-      await buildImage(`keymaker-lab-bare:${commit}`, 'bench/bare/Dockerfile', commit)
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'bare'], { COMMIT: commit, SERVICE_TOKEN: serviceToken })
       await waitFor('bare', () =>
         fetch(`${bareUrl}/empty`).then(
@@ -157,19 +180,9 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>): Promise<T> {
       }),
     k6: (args) => compose(['exec', '-T', 'k6', 'k6', ...args]),
   }
-  return withCleanup(
-    async () => {
-      await compose(['up', '-d', 'postgres', 'k6'])
-      await waitFor('postgres', () =>
-        onAdmin(adminUrl, 'SELECT 1').then(
-          () => true,
-          () => false,
-        ),
-      )
-      return work(lab)
-    },
-    async () => {
-      await compose(['down'])
-    },
-  )
+  return withCleanup(async () => {
+    await postgresUp()
+    await compose(['up', '-d', 'k6'])
+    return work(lab)
+  }, labDown)
 }

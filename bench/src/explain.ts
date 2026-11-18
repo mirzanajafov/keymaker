@@ -13,8 +13,8 @@ export interface PlanSummary {
 
 export interface Explained {
   statement: string
-  cold: PlanSummary
-  warm: PlanSummary
+  firstTouch: PlanSummary
+  repeat: PlanSummary
   plan: unknown
 }
 
@@ -51,28 +51,47 @@ export function summarizePlan(explained: unknown): PlanSummary {
   }
 }
 
+async function column(client: pg.Client, sql: string, params: unknown[] = []): Promise<string[]> {
+  return (await client.query<Record<string, string>>(sql, params)).rows.map((row) => Object.values(row)[0] ?? '')
+}
+
 async function walkStatements(client: pg.Client): Promise<WalkStatement[]> {
-  const ids = (prefix: string) => Array.from({ length: sample }, (_, n) => `${prefix}_${String(n)}`)
-  const [head] = (await client.query<{ rev: string }>('SELECT rev FROM revision_head')).rows
-  if (head === undefined) throw new Error('the world has no head revision')
-  const widest = (
-    await client.query<{ object_id: string }>(
-      "SELECT object_id FROM tuples WHERE object_type = 'group' AND relation = 'member' AND subject_relation = 'member' GROUP BY object_id ORDER BY count(*) DESC, object_id LIMIT $1",
-      [sample],
-    )
-  ).rows.map(({ object_id }) => object_id)
-  const snapshot = head.rev
+  const [snapshot = ''] = await column(client, 'SELECT rev FROM revision_head')
+  const taken = (where: string) => column(client, `SELECT object_id FROM tuples WHERE ${where} GROUP BY object_id ORDER BY object_id LIMIT $1`, [sample])
+  const viewed = await taken("object_type = 'document' AND relation = 'viewer' AND subject_type = 'user'")
+  const [viewer = ''] = await column(
+    client,
+    "SELECT subject_id FROM tuples WHERE object_type = 'document' AND object_id = $1 AND relation = 'viewer' AND subject_type = 'user'",
+    [viewed[0]],
+  )
+  const sharedWithGroups = await taken("object_type = 'document' AND relation = 'viewer' AND subject_relation = 'member'")
+  const banned = await taken("object_type = 'document' AND relation = 'banned' AND subject_relation = ''")
+  const widest = await column(
+    client,
+    "SELECT object_id FROM tuples WHERE object_type = 'group' AND relation = 'member' AND subject_relation = 'member' GROUP BY object_id ORDER BY count(*) DESC, object_id LIMIT $1",
+    [sample],
+  )
+  const [member = ''] = await column(
+    client,
+    "SELECT subject_id FROM tuples WHERE object_type = 'group' AND object_id = ANY($1) AND relation = 'member' AND subject_type = 'user' ORDER BY subject_id LIMIT 1",
+    [widest],
+  )
+  const nested = await taken("object_type = 'folder' AND relation = 'parent'")
   return [
-    { statement: "holding: one user among 100 documents' viewers", sql: holdingSql, params: ['document', ids('d'), 'viewer', snapshot, 'user', 'u_0', ''] },
-    { statement: "subjects: the groups among 100 documents' viewers", sql: subjectsSql('usersets'), params: ['document', ids('d'), 'viewer', snapshot] },
-    { statement: "subjects: who 100 documents' bans name", sql: subjectsSql('objects'), params: ['document', ids('d'), 'banned', snapshot] },
+    { statement: "holding: one viewer among 100 documents' viewers", sql: holdingSql, params: ['document', viewed, 'viewer', snapshot, 'user', viewer, ''] },
+    {
+      statement: 'subjects: the groups 100 documents are shared with',
+      sql: subjectsSql('usersets'),
+      params: ['document', sharedWithGroups, 'viewer', snapshot],
+    },
+    { statement: 'subjects: the users 100 documents ban', sql: subjectsSql('objects'), params: ['document', banned, 'banned', snapshot] },
     { statement: 'subjects: the subgroups of the 100 widest groups', sql: subjectsSql('usersets'), params: ['group', widest, 'member', snapshot] },
     {
-      statement: 'holding: one user among the members of the 100 widest groups',
+      statement: 'holding: one member among the members of the 100 widest groups',
       sql: holdingSql,
-      params: ['group', widest, 'member', snapshot, 'user', 'u_0', ''],
+      params: ['group', widest, 'member', snapshot, 'user', member, ''],
     },
-    { statement: 'subjects: the parents of 100 folders', sql: subjectsSql('objects'), params: ['folder', ids('f'), 'parent', snapshot] },
+    { statement: 'subjects: the parents of 100 folders below the top layer', sql: subjectsSql('objects'), params: ['folder', nested, 'parent', snapshot] },
   ]
 }
 
@@ -87,9 +106,9 @@ export async function explainWalk(databaseUrl: string): Promise<Explained[]> {
         const [row] = (await client.query<{ 'QUERY PLAN': unknown }>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, params)).rows
         return row?.['QUERY PLAN']
       }
-      const coldPlan = await explain()
-      const warmPlan = await explain()
-      explained.push({ statement, cold: summarizePlan(coldPlan), warm: summarizePlan(warmPlan), plan: warmPlan })
+      const firstPlan = await explain()
+      const repeatPlan = await explain()
+      explained.push({ statement, firstTouch: summarizePlan(firstPlan), repeat: summarizePlan(repeatPlan), plan: repeatPlan })
     }
     return explained
   } finally {

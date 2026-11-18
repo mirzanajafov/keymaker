@@ -111,8 +111,11 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured> {
-  const url = target === 'nest' ? `${serviceUrlInLab}/internal/empty` : `${bareUrlInLab}/empty`
-  return runK6(lab, 'empty.ts', { URL: url }, rate, seconds, rawDir)
+  const urls =
+    target === 'nest'
+      ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
+      : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
+  return runK6(lab, 'empty.ts', urls, rate, seconds, rawDir)
 }
 
 export function measuredWindow(
