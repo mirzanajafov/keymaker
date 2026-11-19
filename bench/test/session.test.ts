@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkArchiveRoom, moveToArchive, sameContent } from '../src/archive.ts'
-import { anchor, experiment } from '../src/experiments.ts'
+import { anchor, experiment, floor } from '../src/experiments.ts'
 import type { SessionRoots } from '../src/paths.ts'
 import { keepingTheRecord, newSession, type SessionRecord, sessionHistory } from '../src/session.ts'
 import { cellName, closingProblems, nextSessionNumber, openingProblems, shuffled } from '../src/session-rules.ts'
@@ -45,6 +45,12 @@ describe('a session', () => {
       'depth-8-denied-no-caches-no-index',
     )
     expect(cellName({ ...anchor, switches: { checkCaches: false, groupMode: 'cte' } })).toBe('depth-1-allowed-no-caches-cte')
+  })
+
+  it('runs the anchor at 800 a second to keep the cores boosted, while the floors stay at their light 100 a second', () => {
+    expect(anchor).toMatchObject({ world: 'depth-1', subject: 'allowed', rate: 800, seconds: 70, switches: { checkCaches: true, groupMode: 'index' } })
+    expect(floor).toEqual({ rate: 100, seconds: 70 })
+    expect(experiment('e0').runs.flatMap((run) => ('check' in run ? [run.check.rate] : []))).toEqual([floor.rate])
   })
 
   it('takes the next number after every session it finds, stood or sent back', () => {
