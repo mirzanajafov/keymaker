@@ -54,6 +54,10 @@ export interface ChangesRead {
   through: Revision
 }
 
+export interface ChangesWithTime extends ChangesRead {
+  throughWrittenAtMs: number | undefined
+}
+
 async function changesIn(queryable: Queryable, after: Revision, through: Revision, maxChanges: number | undefined): Promise<Change[]> {
   const rows = await queryable.query<TupleRow & { op: Change['op']; revision: string }>(
     `SELECT * FROM (
@@ -210,8 +214,9 @@ export class TupleStore {
     return rows.map(toTuple)
   }
 
-  async readChanges(after: Revision, maxRevisions: number): Promise<ChangesRead> {
-    return this.changesAfter(after, maxRevisions, undefined, false)
+  async readChanges(after: Revision, maxRevisions: number): Promise<ChangesWithTime> {
+    const read = await this.changesAfter(after, maxRevisions, undefined, false)
+    return { ...read, throughWrittenAtMs: read.through === after ? undefined : await this.writtenAtMs(read.through) }
   }
 
   async readChangesUpTo(after: Revision, maxRevisions: number, maxChanges: number): Promise<ChangesRead> {
@@ -345,5 +350,12 @@ export class TupleStore {
   private async readHead(queryable: Queryable): Promise<Revision> {
     const sql = this.sequenceRevision ? 'SELECT coalesce(max(rev), 0) AS rev FROM revisions' : 'SELECT rev FROM revision_head'
     return revisionIn(await queryable.query(sql), 'reading head')
+  }
+
+  private async writtenAtMs(revision: Revision): Promise<number | undefined> {
+    const [row] = await this.database.query<{ ms: number }>('SELECT extract(epoch FROM written_at)::float8 * 1000 AS ms FROM revisions WHERE rev = $1', [
+      revision,
+    ])
+    return row?.ms
   }
 }

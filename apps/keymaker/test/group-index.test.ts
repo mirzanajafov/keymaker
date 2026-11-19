@@ -92,6 +92,33 @@ describe('the group index', () => {
     expect(groupsHolding(index, user('una'), 2n)).toEqual(['g0', 'g1', 'g2'])
   })
 
+  it('times each change it applies by its kind, and leaves out changes to relations it does not hold', () => {
+    const index = anIndex(['group:g0#member@group:g1#member'])
+    index.apply(
+      [
+        created(2, 'group:g1#member@user:una'),
+        deleted(3, 'group:g1#member@user:una'),
+        created(4, 'group:g1#member@group:g2#member'),
+        deleted(5, 'group:g0#member@group:g1#member'),
+        created(6, 'document:plan#viewer@user:una'),
+      ],
+      6n,
+    )
+
+    const { member, nest, unnest } = index.applyTimes
+    expect([member.snapshot().count, nest.snapshot().count, unnest.snapshot().count]).toEqual([2, 1, 1])
+  })
+
+  it('counts the memberships and descendant pairs it holds, and the older versions it keeps until they are pruned', () => {
+    const index = anIndex(['group:g0#member@group:g1#member', 'group:g1#member@group:g2#member', 'group:g2#member@user:una'])
+
+    expect(index.entries()).toEqual({ memberships: 1, descendantPairs: 3, history: 0 })
+    index.apply([deleted(2, 'group:g1#member@group:g2#member')], 2n)
+    expect(index.entries()).toEqual({ memberships: 1, descendantPairs: 1, history: 3 })
+    index.prune(3n)
+    expect(index.entries()).toEqual({ memberships: 1, descendantPairs: 1, history: 0 })
+  })
+
   it('covers only the snapshots it has applied and still has history for', () => {
     const index = anIndex([], 5n)
     index.apply([], 8n)

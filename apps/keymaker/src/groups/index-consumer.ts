@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { RelationRef } from '../schema/schema.ts'
+import { Histogram } from '../stats/histogram.ts'
+import type { GroupIndexStats } from '../stats/service-stats.ts'
 import type { Listener } from '../store/listener.ts'
 import type { TupleStore } from '../store/tuple-store.ts'
 import type { Revision, Tuple } from '../store/tuples.ts'
@@ -25,6 +27,7 @@ async function fullRead(store: TupleStore, groupLike: readonly RelationRef[], ti
 }
 
 export class IndexConsumer {
+  readonly lag = new Histogram()
   private readonly logger = new Logger(IndexConsumer.name)
   private stopped = false
   private notified = false
@@ -63,6 +66,16 @@ export class IndexConsumer {
   rebuild(): void {
     this.rebuildWanted = true
     this.wake()
+  }
+
+  stats(): GroupIndexStats {
+    const { member, nest, unnest } = this.index.applyTimes
+    return {
+      apply: { member: member.snapshot(), nest: nest.snapshot(), unnest: unnest.snapshot() },
+      lag: this.lag.snapshot(),
+      entries: this.index.entries(),
+      builtInMs: this.index.builtInMs,
+    }
   }
 
   async beforeApplicationShutdown(): Promise<void> {
@@ -115,10 +128,11 @@ export class IndexConsumer {
   private async catchUp(): Promise<void> {
     for (;;) {
       if (this.planted.pause) await this.planted.pause('before-change-read', String(this.index.applied))
-      const { changes, through } = await this.store.readChanges(this.index.applied, revisionsPerRead)
+      const { changes, through, throughWrittenAtMs } = await this.store.readChanges(this.index.applied, revisionsPerRead)
       if (through === this.index.applied) return
       if (this.planted.pause) await this.planted.pause('before-index-apply', String(through))
       this.index.apply(changes, through)
+      if (throughWrittenAtMs !== undefined) this.lag.record(Math.max(0, Date.now() - throughWrittenAtMs))
     }
   }
 

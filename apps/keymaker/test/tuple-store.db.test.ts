@@ -148,6 +148,21 @@ describe('the change log', () => {
     ])
   })
 
+  it('gives the time the last revision it read was stamped on Postgres, between the write starting and committing, and none when nothing is new', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    const postgresNowMs = async () => (await queryRows<{ ms: number }>(url, 'SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS ms'))[0]?.ms
+    const before = await postgresNowMs()
+    const written = await store.write([create('document:roadmap#viewer@user:bob')])
+    const after = await postgresNowMs()
+
+    const { throughWrittenAtMs } = await store.readChanges(0n, 10)
+
+    expect(throughWrittenAtMs).toBeGreaterThanOrEqual(before ?? Number.POSITIVE_INFINITY)
+    expect(throughWrittenAtMs).toBeLessThanOrEqual(after ?? Number.NEGATIVE_INFINITY)
+    expect((await store.readChanges(written, 10)).throughWrittenAtMs).toBeUndefined()
+  })
+
   it('refuses a revision above head, so a consumer never resumes from behind where it was', async () => {
     const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob')])

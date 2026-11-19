@@ -8,7 +8,13 @@ import { changesThatBlockTheLab, generatorCpus, parseCgroup } from '../src/lab.t
 
 function someStats(checkQueries: number): ServiceStats {
   const empty = new Histogram().snapshot()
-  return { checks: { evaluation: empty, cache: { answerHits: 0 } }, database: { checkQueries, poolWait: empty }, eventLoopDelay: empty, cpuMicros: 0 }
+  return {
+    checks: { evaluation: empty, cache: { answerHits: 0 } },
+    database: { checkQueries, poolWait: empty },
+    groupIndex: { apply: { member: empty, nest: empty, unnest: empty }, lag: empty, entries: { memberships: 0, descendantPairs: 0, history: 0 }, builtInMs: 0 },
+    eventLoopDelay: empty,
+    cpuMicros: 0,
+  }
 }
 
 const logged = (edge: string, at: number, stats: ServiceStats) => `keymaker-edge ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`

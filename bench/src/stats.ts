@@ -1,5 +1,5 @@
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import type { GroupIndexStats, ServiceStats } from '@keymaker/service/stats/service-stats'
 import { fieldsOf } from './json.ts'
 
 export interface Latency {
@@ -15,13 +15,21 @@ function isHistogram(value: unknown): value is HistogramSnapshot {
   return [boundsMs, counts].every((list) => Array.isArray(list) && list.every(isNumber)) && isNumber(count) && isNumber(sumMs)
 }
 
+function isGroupIndexStats(value: unknown): value is GroupIndexStats {
+  const { apply, lag, entries, builtInMs } = fieldsOf(value)
+  const { member, nest, unnest } = fieldsOf(apply)
+  const { memberships, descendantPairs, history } = fieldsOf(entries)
+  return [member, nest, unnest, lag].every(isHistogram) && [memberships, descendantPairs, history, builtInMs].every(isNumber)
+}
+
 function isServiceStats(value: unknown): value is ServiceStats {
-  const { checks, database, eventLoopDelay, cpuMicros } = fieldsOf(value)
+  const { checks, database, groupIndex, eventLoopDelay, cpuMicros } = fieldsOf(value)
   const { evaluation, cache } = fieldsOf(checks)
   const { checkQueries, poolWait } = fieldsOf(database)
   return (
     isHistogram(evaluation) &&
     isHistogram(poolWait) &&
+    isGroupIndexStats(groupIndex) &&
     isHistogram(eventLoopDelay) &&
     isNumber(checkQueries) &&
     isNumber(cpuMicros) &&
@@ -53,6 +61,16 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
     database: {
       checkQueries: after.database.checkQueries - before.database.checkQueries,
       poolWait: histogramSince(before.database.poolWait, after.database.poolWait),
+    },
+    groupIndex: {
+      apply: {
+        member: histogramSince(before.groupIndex.apply.member, after.groupIndex.apply.member),
+        nest: histogramSince(before.groupIndex.apply.nest, after.groupIndex.apply.nest),
+        unnest: histogramSince(before.groupIndex.apply.unnest, after.groupIndex.apply.unnest),
+      },
+      lag: histogramSince(before.groupIndex.lag, after.groupIndex.lag),
+      entries: after.groupIndex.entries,
+      builtInMs: after.groupIndex.builtInMs,
     },
     eventLoopDelay: histogramSince(before.eventLoopDelay, after.eventLoopDelay),
     cpuMicros: after.cpuMicros - before.cpuMicros,

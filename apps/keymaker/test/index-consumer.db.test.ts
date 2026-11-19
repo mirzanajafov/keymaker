@@ -9,8 +9,8 @@ import { compileSchema } from '../src/schema/compile.ts'
 import type { RelationRef } from '../src/schema/schema.ts'
 import { Database } from '../src/store/database.ts'
 import type { Listener } from '../src/store/listener.ts'
-import { TupleStore } from '../src/store/tuple-store.ts'
-import type { Change, Revision, Tuple, Update } from '../src/store/tuples.ts'
+import { type ChangesWithTime, TupleStore } from '../src/store/tuple-store.ts'
+import type { Revision, Tuple, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
 import { aHold } from './support/holds.ts'
@@ -36,7 +36,7 @@ class StoreThatWritesDuringARead extends TupleStore {
     })
   }
 
-  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+  override async readChanges(after: Revision, maxRevisions: number): Promise<ChangesWithTime> {
     const read = await super.readChanges(after, maxRevisions)
     const updates = this.duringTheNextRead
     if (updates) {
@@ -81,7 +81,7 @@ class StoreThatCountsFullReads extends TupleStore {
     return read
   }
 
-  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
+  override async readChanges(after: Revision, maxRevisions: number): Promise<ChangesWithTime> {
     if (!this.dropTheNextChangeRead) return super.readChanges(after, maxRevisions)
     this.dropTheNextChangeRead = false
     this.droppedChangeReads += 1
@@ -144,6 +144,21 @@ describe('the index consumer', () => {
 
     expect([...groupMembers(index).containing(['eng', 'backend'], una, joined)]).toEqual(['eng', 'backend'])
     expect([...groupMembers(index).containing(['eng', 'backend'], una, left)]).toEqual(['backend'])
+  })
+
+  it('records how long each write took from its stamp to the index, and reports what the index holds', async () => {
+    const store = aStore(await aMigratedDatabase())
+    await store.write([create('group:eng#member@group:backend#member')])
+    const consumer = await aConsumer(store, 60_000)
+
+    const joined = await store.write([create('group:backend#member@user:una')])
+    await until(() => Promise.resolve(consumer.index.applied >= joined), 'the index to apply the write')
+
+    const { lag, apply, entries } = consumer.stats()
+    expect(lag.count).toBe(1)
+    expect(lag.sumMs).toBeLessThan(5000)
+    expect([apply.member.count, apply.nest.count, apply.unnest.count]).toEqual([1, 0, 0])
+    expect(entries).toEqual({ memberships: 1, descendantPairs: 1, history: 0 })
   })
 
   it('reads again at once when a write commits while it is reading, instead of waiting for the poll', async () => {
