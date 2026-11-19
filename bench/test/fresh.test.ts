@@ -98,7 +98,7 @@ describe("an org cell's validity", () => {
   }
   const client: OrgClient = {
     reads: { ...latencies, requests: 6300, failedRequests: 0, wrongAnswers: 0, dropped: 0 },
-    writes: { ...latencies, requests: 70, failedRequests: 0, dropped: 0, succeededWholeRun: 72 },
+    writes: { ...latencies, requests: 70, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 72 },
     fresh,
   }
   const withFresh = (checkRequests: number | undefined, writes: typeof fresh.writes): OrgClient => ({
@@ -124,7 +124,7 @@ describe("an org cell's validity", () => {
 describe("an org run's k6 summary", () => {
   const latencyMs = { med: 6, 'p(99)': 18, 'p(99.9)': 30, max: 40 }
   const checks = { latencyMs, requests: 6300, failedRequests: 0, wrongAnswers: 0, dropped: 0 }
-  const writes = { latencyMs, requests: 70, failedRequests: 0, dropped: 0, succeededWholeRun: 72 }
+  const writes = { latencyMs, requests: 70, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 72 }
   const summary = (fresh: unknown) => JSON.stringify({ writes, reads: checks, fresh })
 
   it('reads the fresh checks and their writes with the dropped iterations, no checks when every write failed, and nothing without fresh writes', () => {

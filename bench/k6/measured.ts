@@ -237,6 +237,7 @@ function writeThresholds(askedIn: readonly string[]): Record<string, string[]> {
     ),
     'http_reqs{kind:write}': ['count>=0'],
     'http_req_failed{kind:write}': ['rate>=0'],
+    'timed_out_writes{scenario:measured}': ['count>=0'],
   }
 }
 
@@ -277,8 +278,11 @@ const wrongAnswersIn = (values: Values, scenario: string) =>
   (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0)
 
 function writesIn(values: Values): Record<string, unknown> {
+  const timedOut = values('timed_out_writes{scenario:measured}').count ?? 0
   return {
     ...requestsIn(values, 'scenario:measured'),
+    failedRequests: (values('http_req_failed{scenario:measured}').passes ?? 0) - timedOut,
+    timedOut,
     dropped: droppedOf(values, 'measured'),
     succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
   }
