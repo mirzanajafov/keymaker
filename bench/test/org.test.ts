@@ -174,7 +174,7 @@ describe("an org cell's cache growth", () => {
     expect(cacheGrowthOf(statsSince(before, after))).toEqual({
       occupancy: { after: occupancy(41_000, 20_500), change: occupancy(40_000, 20_000) },
       heapUsedBytes: { after: 6e7, change: 1e7 },
-      atCapacity: { answers: false, sharedReads: false },
+      evicted: { answers: false, sharedReads: false },
     })
   })
 
@@ -185,6 +185,6 @@ describe("an org cell's cache growth", () => {
       heapUsedBytes: 9e7,
     })
 
-    expect(cacheGrowthOf(statsSince(before, answersEvicted)).atCapacity).toEqual({ answers: true, sharedReads: false })
+    expect(cacheGrowthOf(statsSince(before, answersEvicted)).evicted).toEqual({ answers: true, sharedReads: false })
   })
 })

@@ -27,7 +27,7 @@ export interface OrgNeeds {
 export interface CacheGrowth {
   occupancy: Level<CacheOccupancy>
   heapUsedBytes: Level<number>
-  atCapacity: { answers: boolean; sharedReads: boolean }
+  evicted: { answers: boolean; sharedReads: boolean }
 }
 
 export interface OrgResult extends ServedRun {
@@ -131,7 +131,7 @@ export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Pr
 
 export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth {
   const { change } = checks.occupancy
-  return { occupancy: checks.occupancy, heapUsedBytes, atCapacity: { answers: change.answerEvictions > 0, sharedReads: change.sharedReadEvictions > 0 } }
+  return { occupancy: checks.occupancy, heapUsedBytes, evicted: { answers: change.answerEvictions > 0, sharedReads: change.sharedReadEvictions > 0 } }
 }
 
 export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
