@@ -466,7 +466,7 @@ export class Checker {
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
     if (this.cteRelations.has(`${type}#${relation}`)) {
-      const containing = await this.closure(walk, type, relation)
+      const containing = await this.waitFor(walk, here.signal, this.closure(walk, type, relation))
       this.stats.cteAnswers += ids.length
       if (node) node.cte = true
       const allowed = new Set(ids.filter((id) => containing.has(id)))
@@ -663,6 +663,7 @@ export class Checker {
     const known = walk.closures.get(key)
     if (known) return known
     const read = this.read(walk, walk.deadline, () => this.reads.containing(type, relation, walk.subject, walk.snapshot)).then((ids) => new Set(ids))
+    read.catch(() => undefined)
     walk.closures.set(key, read)
     return read
   }
