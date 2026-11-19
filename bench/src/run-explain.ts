@@ -15,7 +15,7 @@ const dir = `e0/${localDate()}/explain-${new Date().toISOString().replaceAll(':'
 await checkArchiveRoom(roots.archive)
 const explained = await withPostgres((commit) =>
   withSampling(async (sampling) => {
-    const start = await waitUntilQuiet(sampling)
+    const start = await waitUntilQuiet(sampling, `${rawPath(dir)}start.json`)
     await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
     const url = await cloneWorld(adminUrl, templateName('org-1'), database)
     return withCleanup(
