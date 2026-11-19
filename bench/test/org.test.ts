@@ -4,7 +4,7 @@ import { hotDocumentBursts, hotFolderScenarios } from '../k6/schedules.ts'
 import { hotNotValidBecause, hotServer } from '../src/hot.ts'
 import { experiment } from '../src/experiments.ts'
 import { type HotClient, type K6Script, parseHotSummary } from '../src/k6.ts'
-import { cacheGrowthOf } from '../src/org.ts'
+import { cacheGrowthOf, oracleQuestionsOf, readsFilesOf } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
 import { hotScript } from '../src/scripts.ts'
 import { runName } from '../src/session-rules.ts'
@@ -82,16 +82,16 @@ describe("E4's cells", () => {
       ]),
     ).toEqual([
       ['warmUp', 'warmUpHotDocument', 1000, 0, 2000, 0, {}],
-      ['burst0', 'askHotDocument', 10_000, 3000, 12_800, 0, { HOT_BURST: '0' }],
-      ['burst1', 'askHotDocument', 10_000, 15_800, 12_800, 0, { HOT_BURST: '1' }],
-      ['burst2', 'askHotDocument', 10_000, 28_600, 12_800, 0, { HOT_BURST: '2' }],
-      ['burst3', 'askHotDocument', 10_000, 41_400, 12_800, 0, { HOT_BURST: '3' }],
-      ['burst4', 'askHotDocument', 10_000, 54_200, 12_800, 0, { HOT_BURST: '4' }],
+      ['burst0', 'askHotDocument', 2000, 3000, 12_800, 0, { HOT_BURST: '0' }],
+      ['burst1', 'askHotDocument', 2000, 15_800, 12_800, 0, { HOT_BURST: '1' }],
+      ['burst2', 'askHotDocument', 2000, 28_600, 12_800, 0, { HOT_BURST: '2' }],
+      ['burst3', 'askHotDocument', 2000, 41_400, 12_800, 0, { HOT_BURST: '3' }],
+      ['burst4', 'askHotDocument', 2000, 54_200, 12_800, 0, { HOT_BURST: '4' }],
     ])
     expect(Object.values(bursts).map(({ tags }) => tags.phase)).toEqual(['warmUp', ...hotDocuments.map(() => 'measured')])
   })
 
-  it('give the hot folder its own 10 s for the two warm-up batches to drain, then send two batches a second for the measured 70 s', () => {
+  it('give the hot folder its own 10 s for the two warm-up batches to drain, then send one batch a second for the measured 70 s', () => {
     const folder = hotScript({ target: 'folder', dedup: true }, '/reads')
 
     expect(hotFolderScenarios(scheduleOf(folder), Number(folder.settings.RATE))).toEqual({
@@ -106,8 +106,23 @@ describe("E4's cells", () => {
         env: {},
         tags: { phase: 'warmUp' },
       },
-      measured: { executor: 'arrivals', exec: 'askHotFolder', rate: 2, vus: 10, startMs: 10_000, durationMs: 70_000, tags: { phase: 'measured' } },
+      measured: { executor: 'arrivals', exec: 'askHotFolder', rate: 1, vus: 10, startMs: 10_000, durationMs: 70_000, tags: { phase: 'measured' } },
     })
+  })
+
+  it("ask the oracle every 50th user of each hot document's burst, and the folder's view for each measured batch's user", () => {
+    const plan = { pairs: [], writerFolders: [], hot: true }
+    const asked = oracleQuestionsOf(plan)
+    const files = readsFilesOf(
+      plan,
+      asked.map(() => true),
+    )
+
+    expect(files).toMatchObject({
+      'hot-document': hotDocuments.map(() => Array.from({ length: 40 }, () => true)),
+      'hot-folder': Array.from({ length: 70 }, () => true),
+    })
+    expect(asked.at(-1)).toEqual({ resource: `folder:${hotFolder}`, permission: 'view', subject: 'user:u_69' })
   })
 
   it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {
@@ -143,7 +158,7 @@ describe('a hot cell', () => {
     wrongAnswers: 0,
     dropped: 0,
     warmUp: { requests: 1000, drainMs: 400 },
-    bursts: Array.from({ length: 5 }, () => ({ requests: 10_000, drainMs: 1800 })),
+    bursts: Array.from({ length: 5 }, () => ({ requests: 2000, drainMs: 1800 })),
     ...overrides,
   })
 
@@ -154,8 +169,8 @@ describe('a hot cell', () => {
 
   it('names each reason it is not', () => {
     const unfinished = [
-      { requests: 10_000, drainMs: 1800 },
-      { requests: 9_000, drainMs: 12_800 },
+      { requests: 2000, drainMs: 1800 },
+      { requests: 1800, drainMs: 12_800 },
     ]
 
     expect(hotNotValidBecause(aClient({ warmUp: { requests: 999, drainMs: 2000 } }), 'document', false)).toBe('the warm-up drained 999 of its 1000 checks')
@@ -177,7 +192,7 @@ describe('a hot cell', () => {
       wrongAnswers: 0,
       dropped: 0,
       warmUp: { requests: 1000, drainMs: 400 },
-      bursts: [{ requests: 10_000, drainMs: 1800 }],
+      bursts: [{ requests: 2000, drainMs: 1800 }],
     }
 
     expect(parseHotSummary(JSON.stringify(summary))).toEqual({
@@ -190,7 +205,7 @@ describe('a hot cell', () => {
       wrongAnswers: 0,
       dropped: 0,
       warmUp: { requests: 1000, drainMs: 400 },
-      bursts: [{ requests: 10_000, drainMs: 1800 }],
+      bursts: [{ requests: 2000, drainMs: 1800 }],
     })
   })
 })

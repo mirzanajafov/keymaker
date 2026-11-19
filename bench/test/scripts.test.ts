@@ -49,7 +49,7 @@ describe("a run's k6 settings", () => {
       seconds: shortestRunSeconds,
       warmUpSeconds: 2,
     })
-    expect(hotScript({ target: 'folder', dedup: false }, readsDir)).toMatchObject({ settings: { HOT: 'folder', RATE: '2' }, seconds: 70, warmUpSeconds: 10 })
+    expect(hotScript({ target: 'folder', dedup: false }, readsDir)).toMatchObject({ settings: { HOT: 'folder', RATE: '1' }, seconds: 70, warmUpSeconds: 10 })
   })
 
   it("turn each ladder step into the run the ladder climbs, at the step's rate", () => {

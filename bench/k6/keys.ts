@@ -43,7 +43,7 @@ export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']
 
 export const hotWarmUpDocument = 'd_5'
 
-export const hotSubjects = 10_000
+export const hotSubjects = 2000
 
 export const hotWarmUpChecks = 1000
 
@@ -57,7 +57,7 @@ export const hotFolder = 'f_49999'
 
 export const hotFolderDocuments = Array.from({ length: 200 }, (_, n) => `hot_${String(n)}`)
 
-export const hotFolderRate = 2
+export const hotFolderRate = 1
 
 export const hotFolderSeconds = 70
 
