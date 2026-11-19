@@ -63,6 +63,7 @@ describe('reading the lab', () => {
       after: { at: afterAt, stats: someStats(0) },
       startedAt: 10_000,
       endedAt: 90_000,
+      warmUpMs: 2000,
       stats: undefined,
       serverCpuMicros: undefined,
     })

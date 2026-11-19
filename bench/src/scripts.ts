@@ -10,6 +10,7 @@ import {
   type OrgCell,
   orgChecksPerWrite,
   questionSettings,
+  warmUpSeconds,
   type WriteLoad,
 } from './k6.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab } from './lab.ts'
@@ -20,6 +21,8 @@ export interface Scripted<R extends MeasuredRun> {
   run: R
   k6: K6Script
 }
+
+const hotFolderWarmUpSeconds = 10
 
 type Asking = Pick<SmallWorld, 'asked' | 'churnGroup'>
 
@@ -35,7 +38,12 @@ function askingIn(world: string): Asking {
 
 export function checksScript(cell: Cell): K6Script {
   const question = { ...askingIn(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
-  return { script: 'check.ts', settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) }, seconds: cell.seconds }
+  return {
+    script: 'check.ts',
+    settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) },
+    seconds: cell.seconds,
+    warmUpSeconds,
+  }
 }
 
 export function writesScript(load: WriteLoad): K6Script {
@@ -46,7 +54,7 @@ export function writesScript(load: WriteLoad): K6Script {
     TUPLES: String(load.tuplesPerWrite),
     READS_RATE: String(load.readsRate ?? 0),
   }
-  return { script: 'write.ts', settings, seconds: load.seconds }
+  return { script: 'write.ts', settings, seconds: load.seconds, warmUpSeconds }
 }
 
 export function churnScript(load: ChurnLoad): K6Script {
@@ -61,7 +69,7 @@ export function churnScript(load: ChurnLoad): K6Script {
     WRITES_RATE: String(load.writesRate),
     QUESTION_RATE: String(load.questionRate),
   }
-  return { script: 'churn.ts', settings, seconds: load.seconds }
+  return { script: 'churn.ts', settings, seconds: load.seconds, warmUpSeconds }
 }
 
 export function orgScript({ rate, seconds, freshness }: OrgCell, readsDir: string): K6Script {
@@ -77,15 +85,15 @@ export function orgScript({ rate, seconds, freshness }: OrgCell, readsDir: strin
     WRITES_RATE: String(rate / orgChecksPerWrite),
     CONSISTENCY: freshness === 'fully_consistent' ? 'fully_consistent' : 'minimize_latency',
   }
-  return { script: 'org.ts', settings, seconds }
+  return { script: 'org.ts', settings, seconds, warmUpSeconds }
 }
 
 export function hotScript({ target }: HotCell, readsDir: string): K6Script {
   const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, HOT: target }
   const k6 =
     target === 'document'
-      ? { script: 'hot.ts', settings, seconds: shortestRunSeconds }
-      : { script: 'hot.ts', settings: { ...settings, RATE: String(hotFolderRate) }, seconds: hotFolderSeconds }
+      ? { script: 'hot.ts', settings, seconds: shortestRunSeconds, warmUpSeconds }
+      : { script: 'hot.ts', settings: { ...settings, RATE: String(hotFolderRate) }, seconds: hotFolderSeconds, warmUpSeconds: hotFolderWarmUpSeconds }
   if (k6.seconds < shortestRunSeconds) {
     throw new Error(`the hot ${target}'s measured part is ${String(k6.seconds)} s, under the ${String(shortestRunSeconds)} s the quiet check needs`)
   }
@@ -97,7 +105,7 @@ export function emptyScript(target: EmptyTarget): K6Script {
     target === 'nest'
       ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
       : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
-  return { script: 'empty.ts', settings: { ...urls, RATE: String(floor.rate) }, seconds: floor.seconds }
+  return { script: 'empty.ts', settings: { ...urls, RATE: String(floor.rate) }, seconds: floor.seconds, warmUpSeconds }
 }
 
 export function scriptOf(run: MeasuredRun, readsDir: string): K6Script {

@@ -14,6 +14,7 @@ describe("a run's k6 settings", () => {
       script: 'check.ts',
       settings: { SERVICE_URL: 'http://keymaker:3160', RESOURCE: 'document:doc', PERMISSION: 'view', SUBJECT: 'user:alice', ALLOWED: 'true', RATE: '800' },
       seconds: 70,
+      warmUpSeconds: 2,
     })
     expect(new Set(Object.keys(k6Environment(k6)))).toEqual(new Set([...Object.keys(k6.settings), 'SERVICE_TOKEN', 'WARM_UP_SECONDS', 'SECONDS']))
     expect(k6Environment(k6)).toMatchObject({ WARM_UP_SECONDS: '2', SECONDS: '70' })
@@ -32,11 +33,12 @@ describe("a run's k6 settings", () => {
       script: 'empty.ts',
       settings: { URL: 'http://bare:3170/empty', CPU_URL: 'http://bare:3170/cpu', RATE: String(floor.rate) },
       seconds: floor.seconds,
+      warmUpSeconds: 2,
     })
     expect(() => orgScript({ rate: 150, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true }, readsDir)).toThrow('a multiple of 100')
   })
 
-  it("send an org cell's freshness as its checks' consistency, and give the hot folder its batch rate while the hot document drains bursts", () => {
+  it("send an org cell's freshness as its checks' consistency, and give the hot folder its batch rate and a 10 s warm-up while the hot document drains bursts", () => {
     const freshnessOf = (freshness: 'fully_consistent' | { quantumMs: number }) =>
       orgScript({ rate: 400, seconds: 70, freshness, dedup: true }, readsDir).settings.CONSISTENCY
 
@@ -45,8 +47,9 @@ describe("a run's k6 settings", () => {
       script: 'hot.ts',
       settings: { SERVICE_URL: 'http://keymaker:3160', READS_DIR: readsDir, HOT: 'document' },
       seconds: shortestRunSeconds,
+      warmUpSeconds: 2,
     })
-    expect(hotScript({ target: 'folder', dedup: false }, readsDir)).toMatchObject({ settings: { HOT: 'folder', RATE: '2' }, seconds: 70 })
+    expect(hotScript({ target: 'folder', dedup: false }, readsDir)).toMatchObject({ settings: { HOT: 'folder', RATE: '2' }, seconds: 70, warmUpSeconds: 10 })
   })
 
   it("turn each ladder step into the run the ladder climbs, at the step's rate", () => {

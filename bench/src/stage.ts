@@ -13,6 +13,7 @@ export interface Measurement {
   after: { at: number }
   startedAt: number
   endedAt: number
+  warmUpMs: number
 }
 
 export interface Accounting {

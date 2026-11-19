@@ -38,6 +38,7 @@ export interface ServiceRun<C> {
   after: StatsRead
   startedAt: number
   endedAt: number
+  warmUpMs: number
   stats: RunStats | undefined
   serverCpuMicros: number | undefined
 }
@@ -64,7 +65,7 @@ export interface CpuRead {
 
 export type WriteEdges = { scheme: 'a'; before: StatsRead; after: StatsRead } | { scheme: 'b'; before: CpuRead; after: CpuRead }
 
-export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number }
+export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number; warmUpMs: number }
 
 export interface ChurnLoad {
   world: string
@@ -186,6 +187,7 @@ export interface Measured<C> {
   after: EdgeRead
   startedAt: number
   endedAt: number
+  warmUpMs: number
 }
 
 export type EmptyTarget = 'nest' | 'fastify'
@@ -202,10 +204,11 @@ export interface K6Script {
   script: string
   settings: Record<string, string>
   seconds: number
+  warmUpSeconds: number
 }
 
-export function k6Environment({ settings, seconds }: K6Script): Record<string, string> {
-  return { ...settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
+export function k6Environment(k6: K6Script): Record<string, string> {
+  return { ...k6.settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(k6.warmUpSeconds), SECONDS: String(k6.seconds) }
 }
 
 async function runK6<C>(lab: Lab, k6: K6Script, rawDir: string, requests: RequestLog, parse: (summary: string) => C): Promise<Measured<C>> {
@@ -220,7 +223,14 @@ async function runK6<C>(lab: Lab, k6: K6Script, rawDir: string, requests: Reques
     `/scripts/${k6.script}`,
   ])
   const consoleText = await readFile(`${rawPath(rawDir)}k6-console.log`, 'utf8')
-  return { client: parse(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
+  return {
+    client: parse(output),
+    before: edgeLogged(consoleText, 'before'),
+    after: edgeLogged(consoleText, 'after'),
+    startedAt,
+    endedAt: Date.now(),
+    warmUpMs: k6.warmUpSeconds * 1000,
+  }
 }
 
 export function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
@@ -278,12 +288,11 @@ export function runEmpty(lab: Lab, k6: K6Script, rawDir: string): Promise<Measur
 }
 
 export function measuredWindow(
-  run: { before: { at: number }; after: { at: number }; startedAt: number; endedAt: number },
+  run: { before: { at: number }; after: { at: number }; startedAt: number; endedAt: number; warmUpMs: number },
   { offsetMs, uncertaintyMs }: ClockOffset,
 ): Window {
   const window = { startedAt: run.before.at - offsetMs, endedAt: run.after.at - offsetMs }
-  const warmUpMs = warmUpSeconds * 1000
-  if (window.startedAt < run.startedAt + warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
+  if (window.startedAt < run.startedAt + run.warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
     throw new Error(
       `with the VM's clock ${String(Math.round(offsetMs))} ms off Windows', k6's reads at the measured part's edges land at ${String(window.startedAt)} and ${String(window.endedAt)}, outside its run from ${String(run.startedAt)} to ${String(run.endedAt)} and past its warm-up`,
     )
