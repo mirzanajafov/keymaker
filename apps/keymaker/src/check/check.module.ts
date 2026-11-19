@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { type DynamicModule, Module } from '@nestjs/common'
 import type { Config } from '../config.ts'
+import { indexedRelations } from '../groups/group-index.ts'
 import { IndexConsumer } from '../groups/index-consumer.ts'
 import { PLANTED, type Planted } from '../planted/planted.ts'
 import { compileSchema } from '../schema/compile.ts'
@@ -38,8 +39,8 @@ export class CheckModule {
     quantumMs,
     indexFullReadTimeoutMs,
     checkCaches,
-    groups,
-  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'groups'>): DynamicModule {
+    groupMode,
+  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'groupMode'>): DynamicModule {
     return {
       module: CheckModule,
       global: true,
@@ -49,13 +50,13 @@ export class CheckModule {
         {
           provide: IndexConsumer,
           useFactory: (store: TupleStore, schema: Schema, planted: Planted) =>
-            IndexConsumer.start(store, groups === 'index' ? schema.groupLike : [], planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
+            IndexConsumer.start(store, indexedRelations(schema, groupMode), planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
           inject: [TupleStore, SCHEMA, PLANTED],
         },
         {
           provide: Checker,
           useFactory: (schema: Schema, reads: CheckReads, planted: Planted, consumer: IndexConsumer) =>
-            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches, groups }),
+            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches, groupMode }),
           inject: [SCHEMA, CheckReads, PLANTED, IndexConsumer],
         },
       ],

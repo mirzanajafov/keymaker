@@ -29,7 +29,7 @@ export interface HarnessRun {
   bugs?: readonly PlantedBug[]
   stopWhen?: (history: History) => boolean
   deadlineMs?: number
-  groups?: GroupMode
+  groupMode?: GroupMode
 }
 
 const clients = 8
@@ -152,7 +152,7 @@ export async function runHarness({
   bugs = [],
   stopWhen,
   deadlineMs = checkDeadlineMs,
-  groups = 'index',
+  groupMode = 'index',
 }: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
   let nextStall = Number.POSITIVE_INFINITY
@@ -160,7 +160,7 @@ export async function runHarness({
     bugs,
     quantumMs,
     deadlineMs,
-    groups,
+    groupMode,
     sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {

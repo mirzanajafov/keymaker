@@ -67,6 +67,7 @@ interface Walk {
   snapshot: Revision
   gate: Gate
   deadline: AbortSignal
+  closures: Map<string, Promise<ReadonlySet<string>>>
 }
 
 interface Frame {
@@ -105,7 +106,7 @@ interface Shared {
 interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
-  groups?: GroupMode
+  groupMode?: GroupMode
 }
 
 export const checkDeadlineMs = 5000
@@ -198,18 +199,20 @@ export class Checker {
   private readonly deadlineMs: number
   private readonly caches: boolean
   private readonly cteRelations: ReadonlySet<string>
+  private readonly index: GroupIndex | undefined
   private checks = 0
 
   constructor(
     private readonly schema: Schema,
     private readonly reads: CheckReads,
     private readonly planted: Planted,
-    private readonly groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, groups: groupMode = 'index' }: CheckerOptions = {},
+    groups: GroupIndex,
+    { deadlineMs = checkDeadlineMs, caches = true, groupMode = 'index' }: CheckerOptions = {},
   ) {
     this.deadlineMs = deadlineMs
     this.caches = caches
     this.cteRelations = new Set(groupMode === 'cte' ? schema.groupLike.map(({ type, relation }) => `${type}#${relation}`) : [])
+    this.index = groupMode === 'index' ? groups : undefined
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
     this.readKeysWithoutRevision = planted.bugs.has('read-cache-no-revision')
     this.cachesInexactAnswers = planted.bugs.has('cut-cached')
@@ -263,6 +266,7 @@ export class Checker {
       snapshot,
       gate: new Gate(queriesPerCheck),
       deadline,
+      closures: new Map(),
     }
   }
 
@@ -462,14 +466,15 @@ export class Checker {
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
     if (this.cteRelations.has(`${type}#${relation}`)) {
+      const containing = await this.closure(walk, type, relation)
       this.stats.cteAnswers += ids.length
-      const allowed = new Set(await this.read(walk, here.signal, () => this.reads.containing(type, ids, relation, walk.subject, walk.snapshot)))
       if (node) node.cte = true
+      const allowed = new Set(ids.filter((id) => containing.has(id)))
       return { allowed, denied: new Map(ids.filter((id) => !allowed.has(id)).map((id) => [id, Infinity])) }
     }
-    const indexed = this.groups.relation(type, relation)
-    if (indexed) {
-      const coverage = this.groups.coverage(walk.snapshot)
+    const indexed = this.index?.relation(type, relation)
+    if (this.index && indexed) {
+      const coverage = this.index.coverage(walk.snapshot)
       if (node) node.index = coverage
       if (coverage === 'covered' || (coverage === 'behind' && this.servesStaleIndex)) {
         this.stats.indexAnswers += ids.length
@@ -651,6 +656,15 @@ export class Checker {
         return rows
       },
     )
+  }
+
+  private closure(walk: Walk, type: string, relation: string): Promise<ReadonlySet<string>> {
+    const key = `${type}#${relation}`
+    const known = walk.closures.get(key)
+    if (known) return known
+    const read = this.read(walk, walk.deadline, () => this.reads.containing(type, relation, walk.subject, walk.snapshot)).then((ids) => new Set(ids))
+    walk.closures.set(key, read)
+    return read
   }
 
   private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {

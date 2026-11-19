@@ -8,7 +8,7 @@ import { type Measurer, measureCells, newSession } from '../src/session.ts'
 import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
 
-const walkOnly = { checkCaches: false, groups: 'walk' } as const
+const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
 const aCell = (world: string, subject: 'allowed' | 'denied', rate = 50): Cell => ({ world, subject, rate, seconds: 70, switches: walkOnly })
 const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
 
@@ -246,7 +246,7 @@ describe('E1 and E2', () => {
       const ladders = runs.flatMap((run) => ('ladder' in run ? [run.ladder] : []))
 
       expect(cells).toHaveLength(latencyWorlds * 2)
-      expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches && switches.groups === 'walk')).toBe(true)
+      expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches && switches.groupMode === 'walk')).toBe(true)
       expect([...new Set(ladders.map(({ cell }) => cell.world))]).toEqual(ladderWorlds)
       expect(ladders.every(({ rates }) => rates.join(' ') === '100 200 400 800 1600 3200')).toBe(true)
       expect([...cells.map(({ world }) => world), ...ladders.map(({ cell }) => cell.world)].every((world) => smallWorldNames.includes(world))).toBe(true)

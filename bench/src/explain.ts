@@ -93,9 +93,9 @@ async function walkStatements(client: pg.Client): Promise<WalkStatement[]> {
     },
     { statement: 'subjects: the parents of 100 folders below the top layer', sql: subjectsSql('objects'), params: ['folder', nested, 'parent', snapshot] },
     {
-      statement: 'containing: which of the 100 widest groups hold one of their members, climbing the nesting',
+      statement: 'containing: every group that holds one member of the widest groups, climbing the nesting',
       sql: containingSql,
-      params: ['group', 'member', snapshot, 'user', member, '', widest],
+      params: ['group', 'member', snapshot, 'user', member, ''],
     },
   ]
 }

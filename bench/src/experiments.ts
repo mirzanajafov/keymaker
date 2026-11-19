@@ -18,9 +18,9 @@ export interface Experiment {
   relativeTo?: string
 }
 
-export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, seconds: 70, switches: { checkCaches: true, groups: 'index' } }
+export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, seconds: 70, switches: { checkCaches: true, groupMode: 'index' } }
 
-const walkOnly = { checkCaches: false, groups: 'walk' } as const
+const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
 const subjects = ['allowed', 'denied'] as const
 const latencyRate = 50
 const ladderRates = [100, 200, 400, 800, 1600, 3200]
@@ -31,7 +31,7 @@ const latencyCells = (worlds: readonly string[]): Run[] =>
 const threeWays = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) =>
     subjects.flatMap((subject) =>
-      groupModes.map((groups) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: { checkCaches: false, groups } } })),
+      groupModes.map((groupMode) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: { checkCaches: false, groupMode } } })),
     ),
   )
 

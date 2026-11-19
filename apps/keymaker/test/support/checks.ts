@@ -25,7 +25,7 @@ export function aCheckerWith(
   const database = new Database(url, statementTimeoutMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groups: groupMode }), reads }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode }), reads }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {

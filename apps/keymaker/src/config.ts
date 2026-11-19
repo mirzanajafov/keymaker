@@ -14,7 +14,7 @@ export interface Config {
   gcWindowMs: number
   gcSweepMs: number
   checkCaches: boolean
-  groups: GroupMode
+  groupMode: GroupMode
 }
 
 const shortestServiceToken = 32
@@ -34,7 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
     checkCaches: readSwitch(env, 'CHECK_CACHES'),
-    groups: readGroupMode(env),
+    groupMode: readGroupMode(env),
   }
 }
 
@@ -54,10 +54,11 @@ function readSwitch(env: NodeJS.ProcessEnv, name: string): boolean {
 }
 
 function readGroupMode(env: NodeJS.ProcessEnv): GroupMode {
-  const raw = env.GROUPS
+  if (env.GROUP_INDEX !== undefined && env.GROUP_INDEX !== '') throw new Error(`GROUP_INDEX is gone: set GROUP_MODE to ${groupModes.join(', ')} instead`)
+  const raw = env.GROUP_MODE
   if (raw === undefined || raw === '') return 'index'
   const mode = groupModes.find((candidate) => candidate === raw)
-  if (mode === undefined) throw new Error(`GROUPS must be one of ${groupModes.join(', ')}, got "${raw}"`)
+  if (mode === undefined) throw new Error(`GROUP_MODE must be one of ${groupModes.join(', ')}, got "${raw}"`)
   return mode
 }
 

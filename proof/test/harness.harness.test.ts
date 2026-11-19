@@ -34,9 +34,9 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'watch-head-read-late', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
 
-const cleanRuns: { groups: GroupMode; seconds: number; notApplying: string[] }[] = [
-  { groups: 'index', seconds: cleanRunSeconds, notApplying: ['cteAnswers'] },
-  { groups: 'cte', seconds: 15, notApplying: ['indexAnswers', 'walksPastIndex', 'walksBelowIndex'] },
+const cleanRuns: { groupMode: GroupMode; seconds: number; notApplying: string[] }[] = [
+  { groupMode: 'index', seconds: cleanRunSeconds, notApplying: ['cteAnswers'] },
+  { groupMode: 'cte', seconds: 15, notApplying: ['indexAnswers', 'walksPastIndex', 'walksBelowIndex'] },
 ]
 
 function aSeed(): number {
@@ -45,18 +45,18 @@ function aSeed(): number {
 
 describe('the random harness', () => {
   it.each(cleanRuns)(
-    'finds no violation in $seconds s with groups answered by $groups, with every coverage counter that applies above zero',
-    async ({ groups, seconds, notApplying }) => {
+    'finds no violation in $seconds s with groups answered by $groupMode, with every coverage counter that applies above zero',
+    async ({ groupMode, seconds, notApplying }) => {
       const seed = aSeed()
-      const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, groups })
+      const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, groupMode })
 
       const { violations, coverage } = verify(schema, history)
 
       console.info(
-        `clean run of ${String(seconds)} s with ${groups} (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
+        `clean run of ${String(seconds)} s with ${groupMode} (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
       )
       if (violations.length > 0) {
-        const record = join(process.env.HARNESS_RECORDS ?? tmpdir(), `keymaker-harness-${String(seed)}.json`)
+        const record = join(process.env.HARNESS_RECORDS ?? tmpdir(), `keymaker-harness-${groupMode}-${String(seed)}.json`)
         await writeFile(record, serialize(history))
         console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
       }

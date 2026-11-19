@@ -9,7 +9,7 @@ const { values } = parseArgs({ options: { org: { type: 'boolean', default: false
 await withLab(async (lab) => {
   const labService: ServiceForLoading = {
     start: async ({ name }) => {
-      await lab.serve(name, { checkCaches: true, groups: 'index' })
+      await lab.serve(name, { checkCaches: true, groupMode: 'index' })
       return serviceUrl
     },
     stop: () => lab.stopService(),
