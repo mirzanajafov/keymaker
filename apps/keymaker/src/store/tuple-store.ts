@@ -54,8 +54,13 @@ export interface ChangesRead {
   through: Revision
 }
 
-export interface ChangesWithTime extends ChangesRead {
-  throughWrittenAtMs: number | undefined
+export interface RevisionStamp {
+  revision: Revision
+  writtenAtMs: number
+}
+
+export interface StampedChangesRead extends ChangesRead {
+  stamps: RevisionStamp[]
 }
 
 async function changesIn(queryable: Queryable, after: Revision, through: Revision, maxChanges: number | undefined): Promise<Change[]> {
@@ -71,6 +76,14 @@ async function changesIn(queryable: Queryable, after: Revision, through: Revisio
     [after, through, maxChanges === undefined ? null : maxChanges + 1],
   )
   return rows.map((row) => ({ revision: BigInt(row.revision), op: row.op, tuple: toTuple(row) }))
+}
+
+async function stampsIn(queryable: Queryable, after: Revision, through: Revision): Promise<RevisionStamp[]> {
+  const rows = await queryable.query<{ rev: string; ms: number }>(
+    'SELECT rev, extract(epoch FROM written_at)::float8 * 1000 AS ms FROM revisions WHERE rev > $1 AND rev <= $2 ORDER BY rev',
+    [after, through],
+  )
+  return rows.map(({ rev, ms }) => ({ revision: BigInt(rev), writtenAtMs: ms }))
 }
 
 async function wholeRevisions(queryable: Queryable, after: Revision, through: Revision, maxChanges: number | undefined): Promise<ChangesRead> {
@@ -214,24 +227,32 @@ export class TupleStore {
     return rows.map(toTuple)
   }
 
-  async readChanges(after: Revision, maxRevisions: number): Promise<ChangesWithTime> {
-    const read = await this.changesAfter(after, maxRevisions, undefined, false)
-    return { ...read, throughWrittenAtMs: read.through === after ? undefined : await this.writtenAtMs(read.through) }
+  async readChanges(after: Revision, maxRevisions: number, stamped: boolean): Promise<StampedChangesRead> {
+    return this.changesAfter(after, maxRevisions, undefined, false, async (queryable, read) => ({
+      ...read,
+      stamps: stamped && read.through > after ? await stampsIn(queryable, after, read.through) : [],
+    }))
   }
 
   async readChangesUpTo(after: Revision, maxRevisions: number, maxChanges: number): Promise<ChangesRead> {
-    return this.changesAfter(after, maxRevisions, maxChanges, true)
+    return this.changesAfter(after, maxRevisions, maxChanges, true, (_queryable, read) => Promise.resolve(read))
   }
 
-  private async changesAfter(after: Revision, maxRevisions: number, maxChanges: number | undefined, held: boolean): Promise<ChangesRead> {
-    if (this.readsHeadLate) return this.readChangesThenHead(after, maxRevisions, maxChanges, held)
+  private async changesAfter<T>(
+    after: Revision,
+    maxRevisions: number,
+    maxChanges: number | undefined,
+    held: boolean,
+    inTheSameRead: (queryable: Queryable, read: ChangesRead) => Promise<T>,
+  ): Promise<T> {
+    if (this.readsHeadLate) return inTheSameRead(this.database, await this.readChangesThenHead(after, maxRevisions, maxChanges, held))
     return this.database.transaction('repeatable read, read only', async (transaction) => {
       const head = await this.readHead(transaction)
       await this.refuseOutsideTheLog(transaction, after, head)
       if (held && this.planted.pause) await this.planted.pause('during-change-read', String(after))
-      if (after === head) return { changes: [], through: head }
+      if (after === head) return inTheSameRead(transaction, { changes: [], through: head })
       const furthest = after + BigInt(maxRevisions)
-      return wholeRevisions(transaction, after, head < furthest ? head : furthest, maxChanges)
+      return inTheSameRead(transaction, await wholeRevisions(transaction, after, head < furthest ? head : furthest, maxChanges))
     })
   }
 
@@ -350,12 +371,5 @@ export class TupleStore {
   private async readHead(queryable: Queryable): Promise<Revision> {
     const sql = this.sequenceRevision ? 'SELECT coalesce(max(rev), 0) AS rev FROM revisions' : 'SELECT rev FROM revision_head'
     return revisionIn(await queryable.query(sql), 'reading head')
-  }
-
-  private async writtenAtMs(revision: Revision): Promise<number | undefined> {
-    const [row] = await this.database.query<{ ms: number }>('SELECT extract(epoch FROM written_at)::float8 * 1000 AS ms FROM revisions WHERE rev = $1', [
-      revision,
-    ])
-    return row?.ms
   }
 }

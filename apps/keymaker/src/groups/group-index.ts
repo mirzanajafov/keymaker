@@ -2,10 +2,15 @@ import type { GroupMode } from '../config.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { RelationRef, Schema } from '../schema/schema.ts'
 import { Histogram } from '../stats/histogram.ts'
-import type { IndexEntries } from '../stats/service-stats.ts'
 import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
 
 export type IndexCoverage = 'covered' | 'behind' | 'pruned'
+
+export interface IndexEntries {
+  memberships: number
+  descendantPairs: number
+  history: number
+}
 
 export function indexedRelations({ groupLike }: Pick<Schema, 'groupLike'>, groupMode: GroupMode): readonly RelationRef[] {
   return groupMode === 'index' ? groupLike : []
@@ -54,16 +59,18 @@ class VersionedSets {
 
   prune(below: Revision): void {
     for (const [key, versions] of this.history) {
-      const kept = versions.filter(({ to }) => to > below)
-      this.historyEntries -= sizeOf(versions) - sizeOf(kept)
+      let dropped = 0
+      const kept = versions.filter(({ to, members }) => {
+        if (to > below) return true
+        dropped += members.size
+        return false
+      })
+      if (kept.length === versions.length) continue
+      this.historyEntries -= dropped
       if (kept.length === 0) this.history.delete(key)
       else this.history.set(key, kept)
     }
   }
-}
-
-function sizeOf(versions: readonly Version[]): number {
-  return versions.reduce((total, { members }) => total + members.size, 0)
 }
 
 export interface IndexedRelation {
@@ -201,7 +208,6 @@ export class GroupIndex {
   private readonly relations = new Map<string, NestedGroups>()
   private oldest = 0n
   private appliedThrough = 0n
-  private lastBuildMs = 0
   private readonly deleteShortcut: boolean
 
   constructor(
@@ -215,21 +221,15 @@ export class GroupIndex {
   }
 
   rebuild(tuples: readonly Tuple[], at: Revision): void {
-    const started = performance.now()
     this.relations.clear()
     for (const { type, relation } of this.groupLike) this.relations.set(relationKey(type, relation), new NestedGroups(type, relation, this.deleteShortcut))
     for (const [key, held] of Map.groupBy(tuples, ({ objectType, relation }) => relationKey(objectType, relation))) this.relations.get(key)?.build(held, at)
     this.oldest = at
     this.appliedThrough = at
-    this.lastBuildMs = performance.now() - started
   }
 
   get applied(): Revision {
     return this.appliedThrough
-  }
-
-  get builtInMs(): number {
-    return this.lastBuildMs
   }
 
   entries(): IndexEntries {

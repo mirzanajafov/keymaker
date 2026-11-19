@@ -27,10 +27,18 @@ export class StatsController {
   @Get('stats')
   stats(): ServiceStats {
     const { user, system } = process.cpuUsage()
+    const { index, lag, lagsBelowZero, builtInMs } = this.consumer
+    const { member, nest, unnest } = index.applyTimes
     return {
       checks: { evaluation: this.checker.evaluation.snapshot(), cache: { ...this.checker.stats } },
       database: { checkQueries: this.reads.queries, poolWait: this.database.poolWait.snapshot() },
-      groupIndex: this.consumer.stats(),
+      groupIndex: {
+        apply: { member: member.snapshot(), nest: nest.snapshot(), unnest: unnest.snapshot() },
+        lag: lag.snapshot(),
+        lagsBelowZero,
+        entries: index.entries(),
+        builtInMs,
+      },
       eventLoopDelay: this.eventLoop.delay.snapshot(),
       cpuMicros: user + system,
     }

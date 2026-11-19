@@ -20,28 +20,44 @@ function groupsHolding(index: GroupIndex, subject: SubjectRef, snapshot: Revisio
   return [...groupMembers(index).containing(['g0', 'g1', 'g2', 'g3', 'g4'], subject, snapshot)]
 }
 
-function walked(texts: ReadonlySet<string>, subject: SubjectRef): string[] {
+function nestingIn(texts: ReadonlySet<string>): Map<string, string[]> {
   const edges = new Map<string, string[]>()
+  for (const text of texts) {
+    const { objectId, subjectId, subjectRelation } = tuple(text)
+    if (subjectRelation !== '') edges.set(objectId, [...(edges.get(objectId) ?? []), subjectId])
+  }
+  return edges
+}
+
+function inside(edges: ReadonlyMap<string, readonly string[]>, start: string): Set<string> {
+  const seen = new Set<string>()
+  const queue = [...(edges.get(start) ?? [])]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    if (seen.has(next)) continue
+    seen.add(next)
+    queue.push(...(edges.get(next) ?? []))
+  }
+  return seen
+}
+
+function walked(texts: ReadonlySet<string>, subject: SubjectRef): string[] {
+  const edges = nestingIn(texts)
   const direct = new Set<string>()
   for (const text of texts) {
     const { objectId, subjectType, subjectId, subjectRelation } = tuple(text)
-    if (subjectRelation === '') {
-      if (subjectType === subject.type && subjectId === subject.id && subject.relation === '') direct.add(objectId)
-    } else {
-      edges.set(objectId, [...(edges.get(objectId) ?? []), subjectId])
-    }
+    if (subjectRelation === '' && subjectType === subject.type && subjectId === subject.id && subject.relation === '') direct.add(objectId)
   }
   const holds = (start: string) => {
-    const seen = new Set<string>()
-    const queue = [...(edges.get(start) ?? [])]
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-      if (seen.has(next)) continue
-      seen.add(next)
-      queue.push(...(edges.get(next) ?? []))
-    }
-    return subject.relation === '' ? direct.has(start) || [...seen].some((inside) => direct.has(inside)) : seen.has(subject.id)
+    const groups = inside(edges, start)
+    return subject.relation === '' ? direct.has(start) || [...groups].some((group) => direct.has(group)) : groups.has(subject.id)
   }
   return ['g0', 'g1', 'g2', 'g3', 'g4'].filter(holds)
+}
+
+function recounted(texts: ReadonlySet<string>): { memberships: number; descendantPairs: number } {
+  const edges = nestingIn(texts)
+  const memberships = [...texts].filter((text) => tuple(text).subjectRelation === '').length
+  return { memberships, descendantPairs: [...edges.keys()].reduce((total, group) => total + inside(edges, group).size, 0) }
 }
 
 describe('the group index', () => {
@@ -128,7 +144,7 @@ describe('the group index', () => {
   })
 
   it.each([1, 2, 3, 4, 5])(
-    'agrees with a walk over the tuples at every revision of random history %i, built at the start, at that revision, or partway and then followed',
+    'agrees with a walk over the tuples at every revision of random history %i, built at the start, at that revision, or partway and then followed, and holds exactly what those tuples make',
     (seed) => {
       const random = new Random(seed)
       const live = new Set<string>()
@@ -143,6 +159,8 @@ describe('the group index', () => {
         else live.delete(text)
         index.apply([change], BigInt(revision))
         history.push({ revision: BigInt(revision), change, live: new Set(live) })
+        const { memberships, descendantPairs } = index.entries()
+        expect({ memberships, descendantPairs }, `what the index holds at ${String(revision)}`).toEqual(recounted(live))
       }
       const start = random.pick(history)
       const followed = anIndex([...start.live], start.revision)
@@ -158,6 +176,9 @@ describe('the group index', () => {
           if (snapshot >= start.revision) expect(groupsHolding(followed, subject, snapshot), `built at ${String(start.revision)}, ${asked}`).toEqual(expected)
         }
       }
+      const held = index.entries()
+      index.prune(61n)
+      expect(index.entries(), 'what the index holds once every older version is pruned').toEqual({ ...held, history: 0 })
     },
   )
 })

@@ -37,7 +37,7 @@ describe('writing tuples', () => {
 
     await store.write([touch('document:roadmap#viewer@user:bob'), remove('document:roadmap#viewer@user:carol')])
 
-    expect((await store.readChanges(1n, 10)).changes).toEqual([])
+    expect((await store.readChanges(1n, 10, false)).changes).toEqual([])
     expect(shown(await store.read(roadmap, 2n, { limit: 10 }))).toEqual(['document:roadmap#viewer@user:bob'])
   })
 
@@ -137,7 +137,7 @@ describe('the change log', () => {
     await store.write([create('document:plans#viewer@user:bob'), remove('document:roadmap#viewer@user:bob')])
     await store.write([touch('document:roadmap#viewer@user:alice')])
 
-    const { changes, through } = await store.readChanges(0n, 10)
+    const { changes, through } = await store.readChanges(0n, 10, false)
 
     expect(through).toBe(3n)
     expect(changes.map(({ revision, op, tuple }) => `${String(revision)} ${op} ${shown([tuple]).join('')}`)).toEqual([
@@ -148,34 +148,38 @@ describe('the change log', () => {
     ])
   })
 
-  it('gives the time the last revision it read was stamped on Postgres, between the write starting and committing, and none when nothing is new', async () => {
+  it('gives each revision it read through the time it was stamped on Postgres, in order, between the write starting and committing, when asked', async () => {
     const url = await aMigratedDatabase()
     const store = aStore(url)
-    const postgresNowMs = async () => (await queryRows<{ ms: number }>(url, 'SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS ms'))[0]?.ms
+    const postgresNowMs = async () =>
+      (await queryRows<{ ms: number }>(url, 'SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS ms'))[0]?.ms ?? Number.NaN
     const before = await postgresNowMs()
-    const written = await store.write([create('document:roadmap#viewer@user:bob')])
+    await store.write([create('document:roadmap#viewer@user:bob')])
+    const written = await store.write([create('document:roadmap#viewer@user:alice')])
     const after = await postgresNowMs()
 
-    const { throughWrittenAtMs } = await store.readChanges(0n, 10)
+    const { stamps } = await store.readChanges(0n, 10, true)
 
-    expect(throughWrittenAtMs).toBeGreaterThanOrEqual(before ?? Number.POSITIVE_INFINITY)
-    expect(throughWrittenAtMs).toBeLessThanOrEqual(after ?? Number.NEGATIVE_INFINITY)
-    expect((await store.readChanges(written, 10)).throughWrittenAtMs).toBeUndefined()
+    expect(stamps.map(({ revision }) => revision)).toEqual([1n, 2n])
+    expect(stamps.every(({ writtenAtMs }) => writtenAtMs >= before && writtenAtMs <= after)).toBe(true)
+    expect(stamps[0]?.writtenAtMs).toBeLessThanOrEqual(stamps[1]?.writtenAtMs ?? Number.NaN)
+    expect((await store.readChanges(0n, 10, false)).stamps).toEqual([])
+    expect((await store.readChanges(written, 10, true)).stamps).toEqual([])
   })
 
   it('refuses a revision above head, so a consumer never resumes from behind where it was', async () => {
     const store = aStore(await aMigratedDatabase())
     await store.write([create('document:roadmap#viewer@user:bob')])
 
-    await expect(store.readChanges(2n, 10)).rejects.toMatchObject({ code: 'revision_from_future', message: 'revision 2 is above head 1' })
-    expect(await store.readChanges(1n, 10)).toEqual({ changes: [], through: 1n })
+    await expect(store.readChanges(2n, 10, false)).rejects.toMatchObject({ code: 'revision_from_future', message: 'revision 2 is above head 1' })
+    expect(await store.readChanges(1n, 10, false)).toEqual({ changes: [], through: 1n, stamps: [] })
   })
 
   it('stops after whole revisions when asked for fewer revisions than head is ahead', async () => {
     const store = aStore(await aMigratedDatabase())
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
 
-    const { changes, through } = await store.readChanges(1n, 1)
+    const { changes, through } = await store.readChanges(1n, 1, false)
 
     expect(through).toBe(2n)
     expect(changes.map(({ tuple }) => tuple.subjectId)).toEqual(['bob'])
@@ -211,11 +215,11 @@ describe('the change log', () => {
     for (const user of ['ann', 'bob', 'cat']) await store.write([create(`document:roadmap#viewer@user:${user}`)])
     await store.raiseHorizon(2n)
 
-    await expect(store.readChanges(1n, 10)).rejects.toMatchObject({
+    await expect(store.readChanges(1n, 10, false)).rejects.toMatchObject({
       code: 'revision_expired',
       message: 'changes after revision 1 may be gone, since the GC horizon is 2',
     })
-    expect((await store.readChanges(2n, 10)).through).toBe(3n)
+    expect((await store.readChanges(2n, 10, false)).through).toBe(3n)
   })
 })
 

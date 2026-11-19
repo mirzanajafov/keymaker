@@ -11,7 +11,13 @@ function someStats(checkQueries: number): ServiceStats {
   return {
     checks: { evaluation: empty, cache: { answerHits: 0 } },
     database: { checkQueries, poolWait: empty },
-    groupIndex: { apply: { member: empty, nest: empty, unnest: empty }, lag: empty, entries: { memberships: 0, descendantPairs: 0, history: 0 }, builtInMs: 0 },
+    groupIndex: {
+      apply: { member: empty, nest: empty, unnest: empty },
+      lag: empty,
+      lagsBelowZero: 0,
+      entries: { memberships: 0, descendantPairs: 0, history: 0 },
+      builtInMs: 0,
+    },
     eventLoopDelay: empty,
     cpuMicros: 0,
   }
