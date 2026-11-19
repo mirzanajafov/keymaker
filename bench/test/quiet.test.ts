@@ -200,9 +200,8 @@ describe('the check before a session', () => {
 
 describe('the load outside the lab, on recorded VM samples', () => {
   const recorded = (name: string) => {
-    const lines = readFileSync(new URL(`./recordings/${name}.txt`, import.meta.url), 'utf8')
-      .trim()
-      .split('\n')
+    const lines: unknown = JSON.parse(readFileSync(new URL(`./recordings/${name}.json`, import.meta.url), 'utf8'))
+    if (!Array.isArray(lines) || !lines.every((line) => typeof line === 'string')) throw new Error(`${name}.json isn't a list of the sampler's lines`)
     const vm = vmSamples(lines.flatMap((line, index) => parseVmReading(line, index * intervalMs) ?? []))
     return quietDuring(
       vm.map(({ at }) => aWindowsSample(at)),
