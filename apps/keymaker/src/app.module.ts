@@ -12,7 +12,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        StoreModule.register(config.databaseUrl, checkDeadlineMs),
+        StoreModule.register(config.databaseUrl, checkDeadlineMs, config.databasePoolSize),
         CheckModule.register(config),
         GcModule.register(config),
         ApiModule.register(config.serviceToken),

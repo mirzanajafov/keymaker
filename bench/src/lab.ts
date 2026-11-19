@@ -18,11 +18,11 @@ export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype'
 
 export interface Lab {
   commit: string
-  serve(database: string, switches: Switches): Promise<void>
+  serve(database: string, switches: Switches, poolSize?: number): Promise<void>
   stopService(): Promise<void>
   startBare(): Promise<void>
   stopBare(): Promise<void>
-  startBPrototype(database: string): Promise<void>
+  startBPrototype(database: string, poolSize?: number): Promise<void>
   stopBPrototype(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
   clockOffset(service: 'keymaker' | 'bare' | 'bprototype'): Promise<ClockOffset>
@@ -33,7 +33,7 @@ export interface Lab {
 export const adminUrl = 'postgresql://keymaker:keymaker@127.0.0.1:5461/postgres'
 export const serviceUrl = 'http://127.0.0.1:3161'
 const bareUrl = 'http://127.0.0.1:3171'
-const bPrototypeUrl = 'http://127.0.0.1:3174'
+export const bPrototypeUrl = 'http://127.0.0.1:3174'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const bareUrlInLab = 'http://bare:3170'
 export const bPrototypeUrlInLab = 'http://bprototype:3172'
@@ -43,6 +43,7 @@ const readyWithinMs = 300_000
 const laidOutForCpus = 16
 export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
+const poolSetting = (poolSize: number | undefined) => (poolSize === undefined ? '' : String(poolSize))
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -142,13 +143,14 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
   if (bPrototype) await buildImage(`keymaker-lab-b-prototype:${commit}`, 'bench/b-prototype/Dockerfile', commit)
   const lab: Lab = {
     commit,
-    serve: async (database, { checkCaches, groupMode }) => {
+    serve: async (database, { checkCaches, groupMode }, poolSize) => {
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'keymaker'], {
         COMMIT: commit,
         DATABASE: database,
         SERVICE_TOKEN: serviceToken,
         CHECK_CACHES: onOff(checkCaches),
         GROUP_MODE: groupMode,
+        DATABASE_POOL_SIZE: poolSetting(poolSize),
       })
       await waitFor('keymaker', () =>
         fetch(`${serviceUrl}/health`).then(
@@ -172,8 +174,13 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     stopBare: async () => {
       await compose(['rm', '--stop', '--force', 'bare'])
     },
-    startBPrototype: async (database) => {
-      await compose(['up', '-d', '--force-recreate', '--no-deps', 'bprototype'], { COMMIT: commit, DATABASE: database, SERVICE_TOKEN: serviceToken })
+    startBPrototype: async (database, poolSize) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'bprototype'], {
+        COMMIT: commit,
+        DATABASE: database,
+        SERVICE_TOKEN: serviceToken,
+        DATABASE_POOL_SIZE: poolSetting(poolSize),
+      })
       await waitFor('bprototype', () =>
         fetch(`${bPrototypeUrl}/health`).then(
           ({ ok }) => ok,

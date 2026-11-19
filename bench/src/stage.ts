@@ -3,9 +3,9 @@ import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
-import { cloneWorld, onAdmin, templateName } from './templates.ts'
+import { bPrototypeTemplateName, cloneWorld, onAdmin, templateName } from './templates.ts'
 
-export type Server = { service: { world: string; switches: Switches } } | 'bare' | 'b-prototype'
+export type Server = { service: { world: string; switches: Switches; poolSize?: number } } | 'bare' | { bprototype: { world: string; poolSize: number } }
 
 export interface Measurement {
   before: { at: number }
@@ -29,20 +29,25 @@ export function notValidBecause({ dropped, failedRequests }: ClientResult, stats
 
 export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined
 
+function servedBy(server: Server): 'keymaker' | 'bare' | 'bprototype' {
+  if (server === 'bare') return 'bare'
+  return 'bprototype' in server ? 'bprototype' : 'keymaker'
+}
+
 async function start(lab: Lab, server: Server): Promise<void> {
   if (server === 'bare') {
     await lab.startBare()
     return
   }
-  if (server === 'b-prototype') {
+  if ('bprototype' in server) {
     await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${bPrototypeDatabase} WITH (FORCE)`)
-    await onAdmin(adminUrl, `CREATE DATABASE ${bPrototypeDatabase}`)
-    await lab.startBPrototype(bPrototypeDatabase)
+    await cloneWorld(adminUrl, bPrototypeTemplateName(server.bprototype.world), bPrototypeDatabase)
+    await lab.startBPrototype(bPrototypeDatabase, server.bprototype.poolSize)
     return
   }
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
   await cloneWorld(adminUrl, templateName(server.service.world), runDatabase)
-  await lab.serve(runDatabase, server.service.switches)
+  await lab.serve(runDatabase, server.service.switches, server.service.poolSize)
 }
 
 async function stop(lab: Lab, server: Server): Promise<void> {
@@ -50,7 +55,7 @@ async function stop(lab: Lab, server: Server): Promise<void> {
     await lab.stopBare()
     return
   }
-  if (server === 'b-prototype') {
+  if ('bprototype' in server) {
     await lab.stopBPrototype()
     await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${bPrototypeDatabase} WITH (FORCE)`)
     return
@@ -70,7 +75,7 @@ export async function measuredOn<M extends Measurement>(
       await start(lab, server)
       await sleep(settleMs)
       refuseLowMemory(sampling)
-      const clock = await lab.clockOffset(server === 'bare' ? 'bare' : server === 'b-prototype' ? 'bprototype' : 'keymaker')
+      const clock = await lab.clockOffset(servedBy(server))
       const { measured, clockReference } = await measure()
       return { measured, clock, quiet: await quietOfRun(sampling, measuredWindow(measured, clock), clockReference) }
     },

@@ -31,7 +31,8 @@ export interface WriteResult {
   postgres: { cpuSecondsWholeRun: number }
 }
 
-const writeWorld = 'depth-8'
+export const writeWorld = 'depth-8'
+export const writePoolSize = 64
 const auxiliaryReportMs = 1500
 const backendsGoneMs = 5000
 
@@ -62,7 +63,9 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
   const { measured, clock, quiet } = await measuredOn(
     lab,
     sampling,
-    cell.scheme === 'a' ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' } } } : 'b-prototype',
+    cell.scheme === 'a'
+      ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' }, poolSize: writePoolSize } }
+      : { bprototype: { world: writeWorld, poolSize: writePoolSize } },
     async () => {
       const [postgresBefore, generatorBefore, walBefore] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6'), walCounters(adminUrl)])
       const run = await runWrites(lab, cell, question, rawDir)

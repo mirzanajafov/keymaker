@@ -10,6 +10,7 @@ export function aConfig(url: string, overrides: Partial<Config> = {}): Config {
   return {
     port: 0,
     databaseUrl: url,
+    databasePoolSize: 10,
     serviceToken,
     schemaFile: documentsSchemaFile,
     quantumMs: 3_600_000,

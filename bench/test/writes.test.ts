@@ -4,6 +4,7 @@ import { experiment } from '../src/experiments.ts'
 import { parseWriteSummary } from '../src/k6.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
+import { writePoolSize } from '../src/writes.ts'
 import { aCellResult, aMeasurer, aWriteResult } from './builders.ts'
 
 const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
@@ -50,7 +51,7 @@ describe('the write load', () => {
 })
 
 describe('E6', () => {
-  it('climbs both schemes from 1 to 64 writers at 1, 10 and 100 tuples a write, and scheme A again at 10 with checks at 100 a second beside it', () => {
+  it('climbs both schemes from 1 writer to as many as their pools hold at 1, 10 and 100 tuples a write, and scheme A again at 10 with checks at 100 a second beside it', () => {
     const loads = experiment('e6').runs.flatMap((run) => ('write' in run ? [run.write] : []))
     const ladder = [1, 10, 100].flatMap((tuples) => [1, 2, 4, 16, 64].map((writers) => `${String(writers)}x${String(tuples)}`))
     const shape = ({ writers, tuplesPerWrite }: { writers: number; tuplesPerWrite: number }) => `${String(writers)}x${String(tuplesPerWrite)}`
@@ -63,6 +64,7 @@ describe('E6', () => {
       [1, 2, 4, 16, 64].map((writers) => `${String(writers)}x10`),
     )
     expect(loads.every(({ seconds }) => seconds === 70)).toBe(true)
+    expect(Math.max(...loads.map(({ writers }) => writers))).toBe(writePoolSize)
   })
 
   it('names the write runs that were not valid and sends the session back, without stopping it', async () => {

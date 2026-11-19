@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import Fastify from 'fastify'
-import pg from 'pg'
-import { BStore, parseTupleB, type UpdateB } from './store.ts'
+import { BStore, type UpdateB } from './store.ts'
+import { InvalidInput, parseNameB, parseObjectB, parseTupleB } from './tuples.ts'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -9,9 +9,16 @@ function required(name: string): string {
   return value
 }
 
+function poolSize(): number | undefined {
+  const raw = process.env.DATABASE_POOL_SIZE
+  if (raw === undefined || raw === '') return undefined
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`DATABASE_POOL_SIZE must be a positive integer, got "${raw}"`)
+  return Number(raw)
+}
+
 const digest = (presented: string) => createHash('sha256').update(presented).digest()
 const expected = digest(required('SERVICE_TOKEN'))
-const store = new BStore(new pg.Pool({ connectionString: required('DATABASE_URL') }))
+const store = new BStore(required('DATABASE_URL'), poolSize())
 await store.migrate()
 const app = Fastify()
 
@@ -22,14 +29,19 @@ function authorized(authorization = ''): boolean {
 
 function parseUpdates(body: unknown): UpdateB[] {
   const updates: unknown = typeof body === 'object' && body !== null && 'updates' in body ? body.updates : undefined
-  if (!Array.isArray(updates) || updates.length === 0) throw new Error('updates must be a non-empty list')
+  if (!Array.isArray(updates) || updates.length === 0) throw new InvalidInput('updates must be a non-empty list')
   return updates.map((update: unknown): UpdateB => {
-    if (typeof update !== 'object' || update === null || !('op' in update) || !('tuple' in update)) throw new Error('an update needs op and tuple')
+    if (typeof update !== 'object' || update === null || !('op' in update) || !('tuple' in update)) throw new InvalidInput('an update needs op and tuple')
     const { op, tuple } = update
-    if ((op !== 'touch' && op !== 'delete') || typeof tuple !== 'string') throw new Error('an update is a touch or a delete of a tuple string')
+    if ((op !== 'touch' && op !== 'delete') || typeof tuple !== 'string') throw new InvalidInput('an update is a touch or a delete of a tuple string')
     return { op, tuple: parseTupleB(tuple) }
   })
 }
+
+app.setErrorHandler(async (error, _request, reply) => {
+  if (error instanceof InvalidInput) return reply.code(400).send({ error: error.message })
+  throw error
+})
 
 app.addHook('onRequest', async (request, reply) => {
   if (request.url !== '/health' && !authorized(request.headers.authorization)) await reply.code(401).send()
@@ -37,21 +49,15 @@ app.addHook('onRequest', async (request, reply) => {
 
 app.get('/health', () => ({ status: 'ok' }))
 
-app.post('/v1/write', async (request, reply) => {
-  let updates: UpdateB[]
-  try {
-    updates = parseUpdates(request.body)
-  } catch (error) {
-    return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) })
-  }
-  return reply.send({ writtenAt: await store.write(updates) })
-})
+app.post('/v1/write', async (request) => ({ writtenAt: await store.write(parseUpdates(request.body)) }))
 
-app.get<{ Querystring: { object?: string; relation?: string; snapshot?: string } }>('/v1/read', async (request, reply) => {
-  const { object = '', relation = '', snapshot = '' } = request.query
-  const [type = '', id = ''] = object.split(':')
-  if (type === '' || id === '' || relation === '' || snapshot === '') return reply.code(400).send({ error: 'object, relation and snapshot are required' })
-  return reply.send({ subjects: await store.read(type, id, relation, snapshot) })
+app.get<{ Querystring: Record<string, unknown> }>('/v1/read', async (request) => {
+  const { object, relation, snapshot } = request.query
+  if (typeof object !== 'string' || typeof relation !== 'string' || typeof snapshot !== 'string') {
+    throw new InvalidInput('object, relation and snapshot are each required once')
+  }
+  const { type, id } = parseObjectB(object)
+  return { subjects: await store.read(type, id, parseNameB(relation, 'relation'), snapshot) }
 })
 
 app.get('/internal/stats', () => {

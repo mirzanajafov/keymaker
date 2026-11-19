@@ -7,7 +7,7 @@ import type { WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
-import { type WriteResult, writesUntilQuiet } from './writes.ts'
+import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
@@ -47,6 +47,7 @@ function aCell(): Cell {
 
 function aWriteLoad(writers: string): WriteLoad {
   const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples, '--tuples'), seconds }
+  if (load.writers > writePoolSize) throw new Error(`--writers can be at most ${String(writePoolSize)}, the pool both servers get in a write run\n${usage}`)
   if (values.scheme === 'b') {
     if (values.reads !== undefined) throw new Error(`--reads needs scheme a, since the B prototype answers no checks\n${usage}`)
     return { ...load, scheme: 'b' }

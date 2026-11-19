@@ -1,13 +1,5 @@
-import type pg from 'pg'
-
-export interface TupleB {
-  objectType: string
-  objectId: string
-  relation: string
-  subjectType: string
-  subjectId: string
-  subjectRelation: string
-}
+import pg from 'pg'
+import { InvalidInput, type TupleB } from './tuples.ts'
 
 export interface UpdateB {
   op: 'touch' | 'delete'
@@ -22,10 +14,20 @@ export const schemaSql = `CREATE TABLE IF NOT EXISTS tuples_b (
   subject_id text NOT NULL,
   subject_relation text NOT NULL DEFAULT '',
   created_xid xid8 NOT NULL DEFAULT pg_current_xact_id(),
-  deleted_xid xid8
+  deleted_xid xid8,
+  PRIMARY KEY (object_type, object_id, relation, subject_type, subject_id, subject_relation, created_xid)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS tuples_b_live ON tuples_b (object_type, object_id, relation, subject_type, subject_id, subject_relation) WHERE deleted_xid IS NULL;
-CREATE INDEX IF NOT EXISTS tuples_b_by_object ON tuples_b (object_type, object_id, relation)`
+CREATE UNIQUE INDEX IF NOT EXISTS tuples_b_live
+  ON tuples_b (object_type, object_id, relation, subject_type, subject_id, subject_relation)
+  WHERE deleted_xid IS NULL;
+CREATE INDEX IF NOT EXISTS tuples_b_by_subject
+  ON tuples_b (subject_type, subject_id, subject_relation, object_type, relation);
+CREATE INDEX IF NOT EXISTS tuples_b_usersets
+  ON tuples_b (object_type, object_id, relation)
+  INCLUDE (subject_type, subject_id, subject_relation, created_xid, deleted_xid)
+  WHERE subject_relation <> '';
+CREATE INDEX IF NOT EXISTS tuples_b_created ON tuples_b (created_xid);
+CREATE INDEX IF NOT EXISTS tuples_b_deleted ON tuples_b (deleted_xid) WHERE deleted_xid IS NOT NULL`
 
 const key = 'object_type, object_id, relation, subject_type, subject_id, subject_relation'
 const given = `unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS given(${key})`
@@ -44,15 +46,9 @@ export const readSql = `SELECT subject_type, subject_id, subject_relation FROM t
     AND (deleted_xid IS NULL OR NOT pg_visible_in_snapshot(deleted_xid, $4::pg_snapshot))
   ORDER BY subject_type, subject_id, subject_relation`
 
-const tuplePattern = /^([^:#@]+):([^#@]+)#([^@]+)@([^:#@]+):([^#@]+)(?:#(.+))?$/
-
-export function parseTupleB(text: string): TupleB {
-  const [, objectType, objectId, relation, subjectType, subjectId, subjectRelation = ''] = tuplePattern.exec(text) ?? []
-  if (objectType === undefined || objectId === undefined || relation === undefined || subjectType === undefined || subjectId === undefined) {
-    throw new Error(`"${text}" isn't a tuple of the form type:id#relation@type:id`)
-  }
-  return { objectType, objectId, relation, subjectType, subjectId, subjectRelation }
-}
+const snapshotSql = 'SELECT pg_current_snapshot()::text AS snapshot'
+const aheadSql = 'SELECT pg_snapshot_xmax($1::pg_snapshot) > pg_snapshot_xmax(pg_current_snapshot()) AS ahead'
+const invalidTextRepresentation = '22P02'
 
 function columns(tuples: readonly TupleB[]): string[][] {
   return [
@@ -72,18 +68,29 @@ export async function applyUpdates(client: pg.ClientBase, updates: readonly Upda
   if (touched.length > 0) await client.query(touchSql, columns(touched))
 }
 
-export async function snapshotNow(client: pg.ClientBase): Promise<string> {
-  const { rows } = await client.query<{ snapshot: string }>('SELECT pg_current_snapshot()::text AS snapshot')
-  const [row] = rows
-  if (row === undefined) throw new Error('Postgres returned no snapshot')
-  return row.snapshot
-}
-
 export class BStore {
-  constructor(private readonly pool: pg.Pool) {}
+  private readonly pool: pg.Pool
+
+  constructor(url: string, poolSize?: number) {
+    this.pool = new pg.Pool({ connectionString: url, max: poolSize })
+    this.pool.on('error', (error) => {
+      console.error(`idle database connection failed: ${error.message}`)
+    })
+    const failedInUse = (error: Error) => {
+      console.error(`database connection in use failed: ${error.message}`)
+    }
+    this.pool.on('acquire', (client) => client.on('error', failedInUse))
+    this.pool.on('release', (_error, client) => client.removeListener('error', failedInUse))
+  }
 
   async migrate(): Promise<void> {
     await this.pool.query(schemaSql)
+  }
+
+  async snapshot(): Promise<string> {
+    const [row] = (await this.pool.query<{ snapshot: string }>(snapshotSql)).rows
+    if (row === undefined) throw new Error('Postgres returned no snapshot')
+    return row.snapshot
   }
 
   async write(updates: readonly UpdateB[]): Promise<string> {
@@ -93,7 +100,6 @@ export class BStore {
       await client.query('BEGIN')
       await applyUpdates(client, updates)
       await client.query('COMMIT')
-      return await snapshotNow(client)
     } catch (error) {
       broken = await client.query('ROLLBACK').then(
         () => false,
@@ -103,9 +109,11 @@ export class BStore {
     } finally {
       client.release(broken)
     }
+    return this.snapshot()
   }
 
   async read(objectType: string, objectId: string, relation: string, snapshot: string): Promise<string[]> {
+    if (await this.isAhead(snapshot)) throw new InvalidInput(`snapshot '${snapshot}' is ahead of every snapshot Postgres has taken`)
     const { rows } = await this.pool.query<{ subject_type: string; subject_id: string; subject_relation: string }>(readSql, [
       objectType,
       objectId,
@@ -113,5 +121,19 @@ export class BStore {
       snapshot,
     ])
     return rows.map(({ subject_type, subject_id, subject_relation }) => `${subject_type}:${subject_id}${subject_relation === '' ? '' : `#${subject_relation}`}`)
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end()
+  }
+
+  private async isAhead(snapshot: string): Promise<boolean> {
+    try {
+      const [row] = (await this.pool.query<{ ahead: boolean }>(aheadSql, [snapshot])).rows
+      return row?.ahead === true
+    } catch (error) {
+      if (error instanceof pg.DatabaseError && error.code === invalidTextRepresentation) throw new InvalidInput(`'${snapshot}' isn't a snapshot`)
+      throw error
+    }
   }
 }

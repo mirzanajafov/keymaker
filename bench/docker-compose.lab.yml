@@ -27,6 +27,7 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       CHECK_CACHES: ${CHECK_CACHES:-on}
       GROUP_MODE: ${GROUP_MODE:-index}
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-}
     ports:
       - "127.0.0.1:3161:3160"
 
@@ -52,6 +53,7 @@ services:
     environment:
       DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker_b}
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-}
     ports:
       - "127.0.0.1:3174:3172"
 

@@ -7,6 +7,7 @@ export type GroupMode = (typeof groupModes)[number]
 export interface Config {
   port: number
   databaseUrl: string
+  databasePoolSize: number
   serviceToken: string
   schemaFile: string
   quantumMs: number
@@ -27,6 +28,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   return {
     port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
+    databasePoolSize: readInteger(env, 'DATABASE_POOL_SIZE', 10, 1, 1000),
     serviceToken,
     schemaFile: env.SCHEMA_FILE === undefined || env.SCHEMA_FILE === '' ? documentsSchemaFile : env.SCHEMA_FILE,
     quantumMs,
