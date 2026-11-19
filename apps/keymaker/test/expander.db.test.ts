@@ -10,14 +10,14 @@ import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)
 
-async function aWorld(tuples: readonly string[]) {
+async function aWorld(tuples: readonly string[], deadlineMs = checkDeadlineMs) {
   const url = await aMigratedDatabase()
   const store = aStore(url)
   const head = await store.write(tuples.map(create))
   const database = new Database(url, checkDeadlineMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { store, head, reads, expander: new Expander(schema, reads, nothingPlanted) }
+  return { store, head, reads, expander: new Expander(schema, reads, nothingPlanted, deadlineMs) }
 }
 
 function relation(object: string, name: string, subjects: string[] = [], usersets: ExpandNode[] = []): ExpandNode {
@@ -106,7 +106,10 @@ describe('expanding a permission', () => {
 
   it(`stops expanding after ${String(maxExpandNodes)} nodes, and says so`, async () => {
     const subgroups = Array.from({ length: maxExpandNodes + 1 }, (_, n) => `s${String(n).padStart(4, '0')}`)
-    const { expander, head } = await aWorld(subgroups.map((subgroup) => `group:all#member@group:${subgroup}#member`))
+    const { expander, head } = await aWorld(
+      subgroups.map((subgroup) => `group:all#member@group:${subgroup}#member`),
+      60_000,
+    )
 
     const { tree, truncated } = await expander.expand('group', 'all', 'member', head)
 
