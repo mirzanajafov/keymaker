@@ -1,5 +1,5 @@
 import { getHeapStatistics } from 'node:v8'
-import { cachedAnswers } from '@keymaker/service/check/checker'
+import { cachedAnswers, nodeKey, questionKey, readKey, revisionPrefix } from '@keymaker/service/check/checker'
 import { Lru } from '@keymaker/service/check/lru'
 import type { HeldSubject } from '@keymaker/service/store/check-reads'
 import { Random } from '@keymaker/service/test-support/random'
@@ -11,6 +11,13 @@ const collect = gc
 
 type Kind = 'document' | 'folder' | 'group'
 
+interface Read {
+  type: Kind
+  relation: string
+  kind: 'usersets' | 'objects'
+  held: { type: Kind; relation: string }
+}
+
 const random = new Random(5)
 const pickers: Record<Kind | 'user', () => number> = {
   document: zipf(orgSizes.documents, random),
@@ -20,24 +27,20 @@ const pickers: Record<Kind | 'user', () => number> = {
 }
 const prefixes: Record<Kind, string> = { document: 'd', folder: 'f', group: 'g' }
 const answered: readonly (readonly [Kind, string])[] = [
-  ['document', 'view'],
-  ['document', 'edit'],
-  ['folder', 'view'],
-  ['folder', 'edit'],
+  ...['view', 'edit', 'owner', 'editor', 'viewer', 'banned'].map((relation) => ['document', relation] as const),
+  ...['view', 'edit', 'owner', 'editor', 'viewer'].map((relation) => ['folder', relation] as const),
   ['group', 'member'],
 ]
-const stored: readonly (readonly [Kind, string])[] = [
-  ['document', 'viewer'],
-  ['document', 'editor'],
-  ['document', 'folder'],
-  ['document', 'banned'],
-  ['folder', 'parent'],
-  ['folder', 'viewer'],
-  ['group', 'member'],
+const sharedBy = { type: 'group', relation: 'member' } as const
+const pointingAt = { type: 'folder', relation: '' } as const
+const reads: readonly Read[] = [
+  ...['owner', 'editor', 'viewer', 'banned'].map((relation): Read => ({ type: 'document', relation, kind: 'usersets', held: sharedBy })),
+  ...['owner', 'editor', 'viewer'].map((relation): Read => ({ type: 'folder', relation, kind: 'usersets', held: sharedBy })),
+  { type: 'document', relation: 'folder', kind: 'objects', held: pointingAt },
+  { type: 'folder', relation: 'parent', kind: 'objects', held: pointingAt },
 ]
 const emptyEntries = 100_000
-const listEntries = 10_000
-const subjectsPerList = 10
+const heldEntries = 100_000
 
 const fresh = (text: string) => Buffer.from(text).toString()
 
@@ -47,17 +50,13 @@ function heapAfterCollecting(): number {
   return getHeapStatistics().used_heap_size
 }
 
-function objectOf(entry: number, relations: readonly (readonly [Kind, string])[]): { key: string; id: string } {
-  const [type, relation] = relations[entry % relations.length] ?? ['group', 'member']
-  const id = `${prefixes[type]}_${String(pickers[type]())}`
-  return { key: `${String(1200 + (entry % 7))}|${type}:${id}#${relation}`, id }
-}
+const idOf = (type: Kind) => `${prefixes[type]}_${String(pickers[type]())}`
+const prefixOf = (entry: number) => revisionPrefix(BigInt(1200 + (entry % 7)))
 
-function heldBy(id: string): HeldSubject[] {
-  return Array.from({ length: subjectsPerList }, () => ({
-    objectId: fresh(id),
-    subject: { type: fresh('user'), id: fresh(`u_${String(pickers.user())}`), relation: fresh('') },
-  }))
+function readOf(entry: number): { key: string; id: string; read: Read } {
+  const read = random.pick(reads)
+  const id = idOf(read.type)
+  return { key: readKey(prefixOf(entry), read.type, id, read.relation, read.kind), id, read }
 }
 
 function grown(fill: () => { count: number }): { bytes: number; entries: number } {
@@ -68,19 +67,23 @@ function grown(fill: () => { count: number }): { bytes: number; entries: number 
 
 const answers = grown(() => {
   const lru = new Lru<boolean>(cachedAnswers)
-  for (let entry = 0; entry < cachedAnswers; entry += 1) lru.set(`${objectOf(entry, answered).key}@user:u_${String(pickers.user())}`, entry % 2 === 0)
+  for (let entry = 0; entry < cachedAnswers; entry += 1) {
+    const [type, relation] = random.pick(answered)
+    lru.set(questionKey(prefixOf(entry), nodeKey(type, idOf(type), relation), `user:u_${String(pickers.user())}`), entry % 2 === 0)
+  }
   return lru
 })
 const emptyReads = grown(() => {
   const lru = new Lru<HeldSubject[]>(emptyEntries)
-  for (let entry = 0; entry < emptyEntries; entry += 1) lru.set(`${objectOf(entry, stored).key}|usersets`, [])
+  for (let entry = 0; entry < emptyEntries; entry += 1) lru.set(readOf(entry).key, [])
   return lru
 })
-const listReads = grown(() => {
-  const lru = new Lru<HeldSubject[]>(listEntries)
-  for (let entry = 0; entry < listEntries; entry += 1) {
-    const { key, id } = objectOf(entry, stored)
-    lru.set(`${key}|objects`, heldBy(id))
+const heldReads = grown(() => {
+  const lru = new Lru<HeldSubject[]>(heldEntries)
+  for (let entry = 0; entry < heldEntries; entry += 1) {
+    const { key, id, read } = readOf(entry)
+    const subject = { type: fresh(read.held.type), id: fresh(idOf(read.held.type)), relation: fresh(read.held.relation) }
+    lru.set(key, [{ objectId: fresh(id), subject }])
   }
   return lru
 })
@@ -92,8 +95,8 @@ console.info(
       node: process.version,
       answerEntryBytes: Math.round(answers.bytes / answers.entries),
       emptySharedReadEntryBytes: Math.round(perEmptyEntry),
-      sharedReadSubjectBytes: Math.round((listReads.bytes - listReads.entries * perEmptyEntry) / (listReads.entries * subjectsPerList)),
-      filled: { answers: answers.entries, emptySharedReads: emptyReads.entries, sharedReadLists: listReads.entries, subjectsPerList },
+      sharedReadSubjectBytes: Math.round((heldReads.bytes - heldReads.entries * perEmptyEntry) / heldReads.entries),
+      filled: { answers: answers.entries, emptySharedReads: emptyReads.entries, sharedReadsOfOneSubject: heldReads.entries },
     },
     null,
     2,

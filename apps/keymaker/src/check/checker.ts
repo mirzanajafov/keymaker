@@ -126,9 +126,16 @@ export const cachedAnswers = 100_000
 const cachedSubjects = 200_000
 const longestCachedList = 1000
 
-function nodeKey(type: string, id: string, relation: string): string {
+export function nodeKey(type: string, id: string, relation: string): string {
   return `${type}:${id}#${relation}`
 }
+
+export const revisionPrefix = (snapshot: Revision) => `${String(snapshot)}|`
+
+export const questionKey = (prefix: string, asked: string, subject: string) => `${prefix}${asked}@${subject}`
+
+export const readKey = (prefix: string, type: string, id: string, relation: string, kind: 'usersets' | 'objects') =>
+  `${prefix}${nodeKey(type, id, relation)}|${kind}`
 
 function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal): Frame {
   return {
@@ -281,7 +288,7 @@ export class Checker {
   ): Walk {
     refuseUnknownMember(this.schema, objectType, permission)
     this.checks += 1
-    const revision = `${String(snapshot)}|`
+    const revision = revisionPrefix(snapshot)
     return {
       check: this.checks,
       subject,
@@ -331,13 +338,13 @@ export class Checker {
     for (const id of ids) {
       const asked = nodeKey(type, id, relation)
       const onPath = frame.ancestors.get(asked)
-      const answerKey = `${walk.answerPrefix}${asked}@${walk.subjectKey}`
+      const answerKey = questionKey(walk.answerPrefix, asked, walk.subjectKey)
       const cached = onPath === undefined && walk.reusesAnswers ? this.answers.get(answerKey) : undefined
       if (onPath !== undefined) {
         outcome.denied.set(id, onPath)
         node?.cut.push(id)
       } else if (cached === undefined) {
-        open.push({ id, answerKey, flightKey: `${walk.flightPrefix}${asked}@${walk.subjectKey}` })
+        open.push({ id, answerKey, flightKey: questionKey(walk.flightPrefix, asked, walk.subjectKey) })
       } else {
         this.stats.answerHits += 1
         node?.cached.push(id)
@@ -637,7 +644,7 @@ export class Checker {
     const joining: [Unread, Flight<HeldSubject[]>][] = []
     const missing: Unread[] = []
     for (const id of ids) {
-      const key = `${walk.readPrefix}${nodeKey(type, id, relation)}|${kind}`
+      const key = readKey(walk.readPrefix, type, id, relation, kind)
       const cached = this.sharedReads.get(key)
       const flight = cached === undefined && this.dedup ? this.readsInFlight.get(key) : undefined
       if (cached !== undefined) {
