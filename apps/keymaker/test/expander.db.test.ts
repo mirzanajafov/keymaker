@@ -119,6 +119,29 @@ describe('expanding a permission', () => {
     expect(tree.kind === 'relation' && [tree.usersets.length, tree.usersets.at(-1)]).toEqual([maxExpandNodes - 1, relation('group:s0998', 'member')])
   })
 
+  it('comes back truncated when the cap runs out on the members of a folder whose parent it has not read yet', async () => {
+    const owners = Array.from({ length: maxExpandNodes - 5 }, (_, n) => `document:plan#owner@user:o${String(n).padStart(3, '0')}`)
+    const { expander, head } = await aWorld([...owners, 'document:plan#folder@folder:inner', 'folder:inner#parent@folder:outer'])
+
+    const { tree, truncated } = await expander.expand('document', 'plan', 'view', head)
+    const innerEdit = {
+      kind: 'permission',
+      object: 'folder:inner',
+      permission: 'edit',
+      rewrite: {
+        kind: 'union',
+        children: [
+          { kind: 'truncated', object: 'folder:inner', relation: 'owner' },
+          { kind: 'truncated', object: 'folder:inner', relation: 'editor' },
+          { kind: 'arrow', tupleset: 'parent', target: 'edit', through: [], truncated: true },
+        ],
+      },
+    }
+
+    expect(truncated).toBe(true)
+    expect(tree).toMatchObject({ rewrite: { base: { children: [{ rewrite: { base: { children: [{}, {}, { through: [innerEdit] }] } } }, {}, {}] } } })
+  })
+
   it('counts subjects toward the cap too, and reads no more of them than it can show', async () => {
     const members = Array.from({ length: 1500 }, (_, n) => `group:all#member@user:u${String(n).padStart(4, '0')}`)
     const { expander, head } = await aWorld(members)
