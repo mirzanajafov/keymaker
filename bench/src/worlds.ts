@@ -59,7 +59,7 @@ export function depthWorld(depth: number): SmallWorld {
     name: `depth-${String(depth)}`,
     tuples: [sharedWithGroup('document', 'doc', 'viewer', 'level_0'), ...nesting, tuple('group', `level_${String(depth - 1)}`, 'member', 'user', 'alice')],
     asked: viewDocument('user:alice'),
-    churnGroup: `level_${String(Math.floor(depth / 2))}`,
+    churnGroup: `level_${String(depth - 1)}`,
   }
 }
 
@@ -87,7 +87,7 @@ export function fanInWorld(groups: number): SmallWorld {
       ...Array.from({ length: groups }, (_, n) => tuple('group', `fan_${String(n)}`, 'member', 'user', 'fan')),
     ],
     asked: { allowed: viewing('doc', 'user:fan'), denied: viewing('locked', 'user:fan') },
-    churnGroup: 'fan_0',
+    churnGroup: `fan_${String(groups - 1)}`,
   }
 }
 

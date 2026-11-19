@@ -7,6 +7,12 @@ export const churnModes = ['members', 'nesting'] as const
 
 export type ChurnMode = (typeof churnModes)[number]
 
+export function churnMode(asked: string): ChurnMode {
+  const mode = churnModes.find((candidate) => candidate === asked)
+  if (mode === undefined) throw new Error(`the churn mode must be one of ${churnModes.join(', ')}, got "${asked}"`)
+  return mode
+}
+
 export function writeUpdates(vu: number, tuples: number, present: boolean): WriteUpdate[] {
   return Array.from({ length: tuples }, (_, n) => ({
     op: present ? 'delete' : 'touch',

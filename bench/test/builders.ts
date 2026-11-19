@@ -68,7 +68,7 @@ export function aWriteResult(cell: WriteLoad): WriteResult {
 
 export function aChurnResult(load: ChurnLoad, overrides: Partial<ChurnResult> = {}): ChurnResult {
   const { commit, startedAt, clock, quiet, client, service } = aCellResult(aCell(load.world, 'allowed'))
-  const latency = { p50Ms: 0.05, p99Ms: 0.4, meanMs: 0.08 }
+  const latency = { p50Ms: 0.05, p99Ms: 0.4, meanMs: 0.08, count: 350 }
   return {
     load,
     commit,
@@ -79,7 +79,7 @@ export function aChurnResult(load: ChurnLoad, overrides: Partial<ChurnResult> = 
     clockReference: undefined,
     valid: true,
     writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 10, requests: 700, failedRequests: 0, dropped: 0 },
-    checks: client,
+    checks: { allowed: client, denied: client },
     service,
     index: {
       apply: { member: latency, nest: latency, unnest: latency },

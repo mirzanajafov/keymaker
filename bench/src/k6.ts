@@ -7,7 +7,7 @@ import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInL
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
 import { parseStats } from './stats.ts'
-import type { Question } from './worlds.ts'
+import type { Asked, Question } from './worlds.ts'
 
 export interface ExpectedAnswer extends Question {
   allowed: boolean
@@ -72,7 +72,13 @@ export interface ChurnLoad {
   seconds: number
 }
 
-export type ChurnRun = ServiceRun<WriteClient>
+export interface ChurnClient {
+  writes: WriteClient['writes']
+  allowed: ClientResult
+  denied: ClientResult
+}
+
+export type ChurnRun = ServiceRun<ChurnClient>
 
 const warmUpSeconds = 2
 
@@ -102,21 +108,27 @@ export function parseK6Summary(text: string): ClientResult {
   return clientIn(fieldsOf(parsed))
 }
 
+function writesIn(fields: Record<string, unknown>): WriteClient['writes'] {
+  return {
+    ...latenciesIn(fields),
+    requests: number(fields, 'requests'),
+    failedRequests: number(fields, 'failedRequests'),
+    dropped: number(fields, 'dropped'),
+    succeededWholeRun: number(fields, 'succeededWholeRun'),
+  }
+}
+
 export function parseWriteSummary(text: string): WriteClient {
   const parsed: unknown = JSON.parse(text)
   const { writes, reads } = fieldsOf(parsed)
-  const written = fieldsOf(writes)
   const asked = fieldsOf(reads)
-  return {
-    writes: {
-      ...latenciesIn(written),
-      requests: number(written, 'requests'),
-      failedRequests: number(written, 'failedRequests'),
-      dropped: number(written, 'dropped'),
-      succeededWholeRun: number(written, 'succeededWholeRun'),
-    },
-    reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked),
-  }
+  return { writes: writesIn(fieldsOf(writes)), reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked) }
+}
+
+export function parseChurnSummary(text: string): ChurnClient {
+  const parsed: unknown = JSON.parse(text)
+  const { writes, allowed, denied } = fieldsOf(parsed)
+  return { writes: writesIn(fieldsOf(writes)), allowed: clientIn(fieldsOf(allowed)), denied: clientIn(fieldsOf(denied)) }
 }
 
 export interface EdgeRead {
@@ -211,15 +223,18 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
   return { ...run, ...writeEdges(load.scheme, before, after) }
 }
 
-export async function runChurn(lab: Lab, load: ChurnLoad, question: ExpectedAnswer, churnGroup: string, rawDir: string): Promise<ChurnRun> {
+export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGroup: string, rawDir: string): Promise<ChurnRun> {
   const settings = {
-    ...questionSettings(question),
+    ...questionSettings({ ...asked.allowed, allowed: true }),
+    DENIED_RESOURCE: asked.denied.resource,
+    DENIED_PERMISSION: asked.denied.permission,
+    DENIED_SUBJECT: asked.denied.subject,
     CHURN: load.mode,
     CHURN_GROUP: churnGroup,
     WRITES_RATE: String(load.writesRate),
     READS_RATE: String(load.readsRate),
   }
-  return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary))
+  return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

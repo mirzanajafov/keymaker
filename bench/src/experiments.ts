@@ -54,7 +54,8 @@ const churnRate = 10
 
 export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world, mode, writesRate: churnRate, readsRate: latencyRate, seconds: 70 })
 
-const churnRuns = (worlds: readonly string[]): Run[] => worlds.flatMap((world) => churnModes.map((mode) => ({ churn: churnLoad(world, mode) })))
+const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[]): Run[] =>
+  worlds.flatMap(([world, modes]) => modes.map((mode) => ({ churn: churnLoad(world, mode) })))
 
 const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
@@ -84,7 +85,17 @@ const experiments: Experiment[] = [
     idleWindow: false,
     relativeTo: 'depth-1',
   },
-  { name: 'e3w', runs: churnRuns(['depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000']), idleWindow: false },
+  {
+    name: 'e3w',
+    runs: churnRuns([
+      ['depth-8', churnModes],
+      ['depth-32', churnModes],
+      ['width-1000', churnModes],
+      ['fan-in-1000', ['members']],
+      ['members-100000', ['members']],
+    ]),
+    idleWindow: false,
+  },
   { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]
 

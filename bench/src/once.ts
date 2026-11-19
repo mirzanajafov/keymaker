@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import { churnModes } from '../k6/keys.ts'
+import { churnMode } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
@@ -78,8 +78,7 @@ function aChurnLoad(churn: string): ChurnLoad {
     ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads'],
     'not for a churn run, which takes only --world and --seconds',
   )
-  const mode = churnModes.find((candidate) => candidate === churn)
-  if (mode === undefined) throw new Error(`--churn must be one of ${churnModes.join(', ')}\n${usage}`)
+  const mode = churnMode(churn)
   if (values.world === undefined) throw new Error(usage)
   if (smallWorld(values.world).churnGroup === undefined) throw new Error(`${values.world} has no group to churn\n${usage}`)
   return { ...churnLoad(values.world, mode), seconds }

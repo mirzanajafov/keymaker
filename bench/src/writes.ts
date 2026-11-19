@@ -3,10 +3,9 @@ import type { ClockOffset } from './clock.ts'
 import { type Outcome, rerunInAttempts } from './cell.ts'
 import { type ClientResult, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
 import { adminUrl, type Lab } from './lab.ts'
-import { clockReference, labBusyCores } from './quiet.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { databaseOf, measuredOn, notValidBecause, type Server } from './stage.ts'
-import { type Latency, latencyOf, statsSince } from './stats.ts'
+import { accounted, databaseOf, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { type Latency, latencyOf, statsDuring } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -65,10 +64,8 @@ export function serviceDuring(edges: WriteEdges): WriteService | undefined {
     const { before, after } = edges
     return before.cpuMicros === undefined || after.cpuMicros === undefined ? undefined : { scheme: 'b', cpuSeconds: (after.cpuMicros - before.cpuMicros) / 1e6 }
   }
-  const { before, after } = edges
-  if (before.stats === undefined || after.stats === undefined) return undefined
-  const during = statsSince(before.stats, after.stats)
-  return { scheme: 'a', cpuSeconds: during.cpuMicros / 1e6, poolWait: latencyOf(during.database.poolWait) }
+  const during = statsDuring(edges)
+  return during === undefined ? undefined : { scheme: 'a', cpuSeconds: during.cpuMicros / 1e6, poolWait: latencyOf(during.database.poolWait) }
 }
 
 export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<{ result: WriteResult }> {
@@ -79,18 +76,20 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       : { bprototype: { world: writeWorld, poolSize: writePoolSize } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
-    const [postgresBefore, generatorBefore, walBefore] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6'), walCounters(adminUrl)])
-    const run = await runWrites(lab, cell, question, rawDir)
-    const [postgresAfter, generatorAfter] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6')])
+    const walBefore = await walCounters(adminUrl)
+    const counted = await accounted(
+      lab,
+      server,
+      async () => {
+        const run = await runWrites(lab, cell, question, rawDir)
+        return { ...run, service: serviceDuring(run) }
+      },
+      ({ service }) => (service === undefined ? undefined : service.cpuSeconds * 1e6),
+      cellClock,
+    )
     const walAfter = await walAfterTheServer(databaseOf(server))
-    const runMs = run.endedAt - run.startedAt
-    const service = serviceDuring(run)
-    const postgresCpuUsec = postgresAfter.cpuUsec - postgresBefore.cpuUsec
-    const busyCores = service === undefined ? undefined : labBusyCores(service.cpuSeconds * 1e6, run.after.at - run.before.at, postgresCpuUsec, runMs)
-    const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
     const wal = { bytes: walAfter.bytes - walBefore.bytes, flushes: walAfter.flushes - walBefore.flushes }
-    const generatorCores = (generatorAfter.cpuUsec - generatorBefore.cpuUsec) / 1000 / runMs
-    return { measured: { ...run, service, postgresCpuUsec, busyCores, reference, wal, generatorCores }, clockReference: reference }
+    return { measured: { ...counted.measured, wal }, clockReference: counted.clockReference }
   })
   const { writes, reads } = measured.client
   if (reads !== undefined && reads.wrongAnswers > 0)

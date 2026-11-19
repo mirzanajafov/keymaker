@@ -1,40 +1,73 @@
+import { readFileSync } from 'node:fs'
+import { evaluate } from '@keymaker/proof/reference'
+import { parseTuple } from '@keymaker/service/api/requests'
+import { compileSchema } from '@keymaker/service/schema/compile'
+import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
-import { churnModes, churnUpdates } from '../k6/keys.ts'
+import { churnMode, churnModes, churnUpdates } from '../k6/keys.ts'
 import { indexSummaryOf } from '../src/churn.ts'
 import { experiment } from '../src/experiments.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
-import { smallWorld } from '../src/worlds.ts'
+import { type Question, smallWorld } from '../src/worlds.ts'
 import { aCellResult, aChurnResult, aMeasurer } from './builders.ts'
 
+const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const loads = experiment('e3w').runs.flatMap((run) => ('churn' in run ? [run.churn] : []))
 
+function answer(tuples: Iterable<Tuple>, { resource, permission, subject }: Question): boolean {
+  const [objectType = '', objectId = ''] = resource.split(':')
+  const [type = '', id = ''] = subject.split(':')
+  return evaluate(schema, [...tuples]).allows(objectType, objectId, permission, { type, id, relation: '' })
+}
+
+function histogramOf(ms: readonly number[]) {
+  const histogram = new Histogram()
+  for (const value of ms) histogram.record(value)
+  return histogram.snapshot()
+}
+
 describe('the churn load', () => {
-  it('churns five worlds both ways, at 10 writes and 50 checks a second for 70 s, each run named by its mode and world', () => {
-    expect(loads.map(runName)).toEqual(
-      ['depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000'].flatMap((world) => churnModes.map((mode) => `churn-${mode}-${world}`)),
-    )
+  it('churns the depth and width worlds both ways and the fan-in and members worlds by membership only, at 10 writes and 50 checks a second', () => {
+    expect(loads.map(runName)).toEqual([
+      ...['depth-8', 'depth-32', 'width-1000'].flatMap((world) => churnModes.map((mode) => `churn-${mode}-${world}`)),
+      'churn-members-fan-in-1000',
+      'churn-members-members-100000',
+    ])
     expect(loads.every(({ writesRate, readsRate, seconds }) => writesRate === 10 && readsRate === 50 && seconds === 70)).toBe(true)
   })
 
-  it("changes a group in the middle of each world and never a user the checks ask about, so the checks' answers hold through the churn", () => {
+  it('churns a group on the path that grants the asked question in every world it runs on, the deepest one in a chain', () => {
+    for (const world of new Set(loads.map((load) => load.world))) {
+      const { tuples, asked, churnGroup } = smallWorld(world)
+      const withoutIt = tuples.filter(({ objectType, objectId }) => objectType !== 'group' || objectId !== churnGroup)
+
+      expect(answer(tuples, asked.allowed), world).toBe(true)
+      expect(answer(withoutIt, asked.allowed), `${world} without ${String(churnGroup)}`).toBe(false)
+    }
+    expect([smallWorld('depth-32').churnGroup, smallWorld('fan-in-1000').churnGroup]).toEqual(['level_31', 'fan_999'])
+  })
+
+  it('leaves both asked answers as they were through every write of every writer, by the reference evaluator', () => {
     for (const { world, mode } of loads) {
       const { tuples, asked, churnGroup } = smallWorld(world)
-      const askedUsers = [asked.allowed.subject, asked.denied.subject]
-      const updates = [false, true].flatMap((present) => [1, 2].flatMap((vu) => churnUpdates(mode, vu, churnGroup ?? '', present)))
+      const live = new Map(tuples.map((tuple) => [formatTuple(tuple), tuple]))
+      const answers = () => [answer(live.values(), asked.allowed), answer(live.values(), asked.denied)]
 
-      expect(
-        tuples.some(({ objectType, objectId }) => objectType === 'group' && objectId === churnGroup),
-        `${world}'s churn group`,
-      ).toBe(true)
-      expect(
-        updates.filter(({ tuple }) => askedUsers.some((user) => tuple.endsWith(`@${user}`))),
-        `${mode} on ${world}`,
-      ).toEqual([])
+      expect(answers(), world).toEqual([true, false])
+      for (const present of [false, true]) {
+        for (const vu of [1, 2, 5]) {
+          for (const { op, tuple } of churnUpdates(mode, vu, churnGroup ?? '', present)) {
+            if (op === 'delete') live.delete(tuple)
+            else live.set(tuple, parseTuple(tuple))
+          }
+          expect(answers(), `${mode} on ${world} after writer ${String(vu)} ${present ? 'removed' : 'added'}`).toEqual([true, false])
+        }
+      }
     }
-    expect(smallWorld('depth-32').churnGroup).toBe('level_16')
   })
 
   it('nests a side group with its two users, then removes only the nesting, and gives every writer a member of its own', () => {
@@ -45,14 +78,10 @@ describe('the churn load', () => {
     ])
     expect(churnUpdates('nesting', 3, 'top', true)).toEqual([{ op: 'delete', tuple: 'group:top#member@group:side_3#member' }])
     expect(churnUpdates('members', 3, 'top', true)).toEqual([{ op: 'delete', tuple: 'group:top#member@user:churner_3' }])
+    expect(() => churnMode('nest')).toThrow('the churn mode must be one of members, nesting, got "nest"')
   })
 
-  it("reports each apply kind's mean beside its p50 and p99, since a membership change applies under the histogram's floor", () => {
-    const histogramOf = (ms: number[]) => {
-      const histogram = new Histogram()
-      for (const value of ms) histogram.record(value)
-      return histogram.snapshot()
-    }
+  it("reports each apply kind's mean beside its p50 and p99 with its count, and leaves out a kind that never applied", () => {
     const empty = histogramOf([])
     const stats: ServiceStats = {
       checks: { evaluation: empty, cache: {} },
@@ -68,10 +97,11 @@ describe('the churn load', () => {
       cpuMicros: 0,
     }
 
-    const { apply, lagsBelowZero, entries, builtInMs } = indexSummaryOf(stats)
-    expect([apply.member.p50Ms, apply.member.p99Ms]).toEqual([0.01, 0.01])
-    expect(apply.member.meanMs).toBeCloseTo(0.003)
-    expect([lagsBelowZero, entries, builtInMs]).toEqual([1, { memberships: 2, descendantPairs: 28, history: 7 }, 15])
+    const { apply, lag, lagsBelowZero } = indexSummaryOf(stats)
+    expect([apply.member?.p50Ms, apply.member?.p99Ms, apply.member?.count]).toEqual([0.01, 0.01, 3])
+    expect(apply.member?.meanMs).toBeCloseTo(0.003)
+    expect(apply.nest).toBeUndefined()
+    expect([apply.unnest?.count, lag?.count, lagsBelowZero]).toEqual([1, 2, 1])
   })
 
   it('names the churn runs that were not valid and sends the session back, without stopping it', async () => {
