@@ -82,6 +82,17 @@ export interface ChurnClient {
 
 export type ChurnRun = ServiceRun<ChurnClient>
 
+export interface OrgCell {
+  rate: number
+  seconds: number
+  quantumMs: number
+  dedup: boolean
+}
+
+export type OrgRun = ServiceRun<WriteClient>
+
+export const orgChecksPerWrite = 100
+
 const warmUpSeconds = 2
 
 function number(fields: Record<string, unknown>, name: string): number {
@@ -233,6 +244,11 @@ export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGro
     QUESTION_RATE: String(load.questionRate),
   }
   return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
+}
+
+export async function runOrg(lab: Lab, { rate, seconds }: OrgCell, readsDir: string, rawDir: string): Promise<OrgRun> {
+  const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: `/raw/${readsDir}`, RATE: String(rate), WRITES_RATE: String(rate / orgChecksPerWrite) }
+  return withStats(await runK6(lab, 'org.ts', settings, seconds, rawDir, 'dropped', parseWriteSummary))
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

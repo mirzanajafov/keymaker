@@ -4,7 +4,24 @@ import { shapeProblem } from '@keymaker/service/schema/conformance'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
-import { depthWorld, directWorld, fanInWorld, membersWorld, type OrgSizes, orgWorld, smallWorld, smallWorldNames, widthWorld } from '../src/worlds.ts'
+import { evaluate } from '@keymaker/proof/reference'
+import { parseTuple } from '@keymaker/service/api/requests'
+import { Random } from '@keymaker/service/test-support/random'
+import { orgCheck, orgGrant } from '../k6/keys.ts'
+import {
+  depthWorld,
+  directWorld,
+  fanInWorld,
+  membersWorld,
+  orgReads,
+  orgSeed,
+  type OrgSizes,
+  orgWorld,
+  smallWorld,
+  smallWorldNames,
+  widthWorld,
+  zipf,
+} from '../src/worlds.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const smallOrg: OrgSizes = { users: 200, groups: 50, folders: 100, documents: 1000 }
@@ -96,5 +113,51 @@ describe('the worlds', () => {
     const worlds = [depthWorld(4), widthWorld(5), fanInWorld(10), membersWorld(100)].flatMap(({ tuples }) => tuples)
 
     expect([...worlds, ...orgWorld(7, smallOrg)].flatMap((tuple) => shapeProblem(schema, tuple) ?? [])).toEqual([])
+  })
+})
+
+describe("org's reads", () => {
+  function allowedIn(tuples: readonly Tuple[], questions: ReturnType<typeof orgReads>['questions']): boolean[] {
+    const model = evaluate(schema, tuples)
+    return questions.map((question) => {
+      const { resource, subject } = orgCheck(question)
+      return model.allows('document', resource.slice('document:'.length), 'view', { type: 'user', id: subject.slice('user:'.length), relation: '' })
+    })
+  }
+
+  it('draws ranks by Zipf, the first about once in H(n) draws and the second about half as often', () => {
+    const rank = zipf(1000, new Random(3))
+    const counts = new Map<number, number>()
+    for (let draw = 0; draw < 100_000; draw += 1) {
+      const drawn = rank()
+      counts.set(drawn, (counts.get(drawn) ?? 0) + 1)
+    }
+    const harmonic = Array.from({ length: 1000 }, (_, n) => 1 / (n + 1)).reduce((sum, term) => sum + term)
+    const [first = 0, second = 0] = [counts.get(0), counts.get(1)]
+
+    expect(first / 100_000).toBeCloseTo(1 / harmonic, 2)
+    expect(second / first).toBeCloseTo(0.5, 1)
+    expect(Math.max(...counts.keys())).toBeLessThan(1000)
+  })
+
+  it('draws the same questions every time, about documents and users of the world, and as many allowed as half tied to their document would give', () => {
+    const tuples = [...orgWorld(orgSeed, smallOrg)]
+    const { questions, writerFolders } = orgReads(2000, smallOrg)
+    const allowed = allowedIn(tuples, questions).filter(Boolean).length / questions.length
+
+    expect(orgReads(2000, smallOrg)).toEqual({ questions, writerFolders })
+    expect(questions).toHaveLength(2000)
+    expect(questions.every(([document, user]) => Number(document.slice(2)) < smallOrg.documents && Number(user.slice(2)) < smallOrg.users)).toBe(true)
+    expect(writerFolders.every((folder) => Number(folder.slice(2)) < smallOrg.folders)).toBe(true)
+    expect(allowed).toBeGreaterThan(0.5)
+    expect(allowed).toBeLessThan(0.75)
+  })
+
+  it('leaves every asked answer as it was when writers grant themselves Zipf-picked folders', () => {
+    const tuples = [...orgWorld(orgSeed, smallOrg)]
+    const { questions, writerFolders } = orgReads(2000, smallOrg)
+    const granted = writerFolders.slice(0, 40).flatMap((folder, n) => orgGrant(1 + (n % 10), folder, false).map(({ tuple }) => parseTuple(tuple)))
+
+    expect(allowedIn([...tuples, ...granted], questions)).toEqual(allowedIn(tuples, questions))
   })
 })

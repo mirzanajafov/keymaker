@@ -1,10 +1,9 @@
 import { parseArgs } from 'node:util'
 import { adminUrl, bPrototypeUrl, serviceToken, serviceUrl, withLab } from './lab.ts'
 import { bPrototypeTemplateName, buildTemplate, loadOrg, loadThroughService, type ServiceForLoading, templateName, templates } from './templates.ts'
-import { smallWorld, smallWorldNames } from './worlds.ts'
+import { orgSeed, orgWorldName, smallWorld, smallWorldNames } from './worlds.ts'
 import { writeWorld } from './writes.ts'
 
-const orgSeed = 1
 const { values } = parseArgs({ options: { org: { type: 'boolean', default: false } } })
 
 await withLab(
@@ -30,7 +29,7 @@ await withLab(
     }
     const bTemplate = bPrototypeTemplateName(writeWorld)
     if (!built.has(bTemplate)) await buildTemplate(adminUrl, bTemplate, loadThroughService(bPrototype, serviceToken, smallWorld(writeWorld)))
-    const org = templateName(`org-${String(orgSeed)}`)
+    const org = templateName(orgWorldName)
     if (values.org && !built.has(org)) await buildTemplate(adminUrl, org, ({ url }) => loadOrg(url, orgSeed))
     for (const { name, bytes } of await templates(adminUrl)) console.info(`${name}\t${(bytes / 2 ** 20).toFixed(1)} MiB`)
   },

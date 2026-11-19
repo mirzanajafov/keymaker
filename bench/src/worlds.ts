@@ -1,5 +1,6 @@
 import { Random } from '@keymaker/service/test-support/random'
 import type { Tuple } from '@keymaker/service/store/tuples'
+import type { OrgPair } from '../k6/keys.ts'
 
 export interface Question {
   resource: string
@@ -27,6 +28,10 @@ export interface OrgSizes {
 }
 
 export const orgSizes: OrgSizes = { users: 100_000, groups: 10_000, folders: 50_000, documents: 1_000_000 }
+
+export const orgSeed = 1
+
+export const orgWorldName = `org-${String(orgSeed)}`
 
 const groupLayers = [0.3, 0.4, 0.25, 0.02, 0.012, 0.008, 0.006, 0.004]
 const folderLayers = [0.1, 0.2, 0.25, 0.2, 0.15, 0.1]
@@ -163,5 +168,97 @@ export function* orgWorld(seed: number, { users, groups, folders, documents }: O
     yield tuple('document', document, 'owner', 'user', random.pick(userIds))
     yield shareWith('document', document, random.chance(0.7) ? 'viewer' : 'editor')
     if (random.chance(0.01)) yield shareWith('document', document, 'banned')
+  }
+}
+
+export function zipf(count: number, random: Random): () => number {
+  const cumulative = new Float64Array(count)
+  let total = 0
+  for (let rank = 0; rank < count; rank += 1) {
+    total += 1 / (rank + 1)
+    cumulative[rank] = total
+  }
+  return () => {
+    const target = random.next() * total
+    let low = 0
+    let high = count - 1
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((cumulative[middle] ?? total) < target) low = middle + 1
+      else high = middle
+    }
+    return low
+  }
+}
+
+export interface OrgReads {
+  questions: OrgPair[]
+  writerFolders: string[]
+}
+
+interface Holders {
+  owner?: string
+  sharedWith?: { type: string; id: string }
+  folder?: string
+}
+
+const orgReadsSeed = 2
+const tiedShare = 0.5
+const ties = ['owner', 'share', 'folderOwner', 'folderShare'] as const
+const writerFolders = 10_000
+
+export function orgReads(count: number, sizes: OrgSizes = orgSizes): OrgReads {
+  const random = new Random(orgReadsSeed)
+  const documentRank = zipf(sizes.documents, random)
+  const userRank = zipf(sizes.users, random)
+  const folderRank = zipf(sizes.folders, random)
+  const zipfUser = () => `u_${String(userRank())}`
+  const drawn = Array.from({ length: count }, () => {
+    const document = `d_${String(documentRank())}`
+    return random.chance(tiedShare) ? { document, tie: random.pick(ties) } : { document, user: zipfUser() }
+  })
+  const asked = new Set(drawn.map(({ document }) => document))
+  const holders = new Map<string, Holders>()
+  const memberships: Tuple[] = []
+  for (const tuple of orgWorld(orgSeed, sizes)) {
+    const { objectType, objectId, relation, subjectType, subjectId } = tuple
+    if (objectType === 'group') {
+      if (subjectType === 'user') memberships.push(tuple)
+      continue
+    }
+    if (objectType === 'document' && !asked.has(objectId)) continue
+    const key = `${objectType}:${objectId}`
+    const held: Holders = holders.get(key) ?? {}
+    if (relation === 'owner') held.owner = subjectId
+    if (relation === 'folder') held.folder = subjectId
+    if (relation === 'viewer' || relation === 'editor') held.sharedWith = { type: subjectType, id: subjectId }
+    holders.set(key, held)
+  }
+  const members = Map.groupBy(memberships, ({ objectId }) => objectId)
+  const userIn = (sharedWith: Holders['sharedWith']) => {
+    if (sharedWith?.type === 'user') return sharedWith.id
+    const group = members.get(sharedWith?.id ?? '')
+    return group === undefined ? undefined : random.pick(group).subjectId
+  }
+  const tiedUser = (document: string, tie: (typeof ties)[number]): string | undefined => {
+    const own = holders.get(`document:${document}`)
+    const folder = holders.get(`folder:${own?.folder ?? ''}`)
+    switch (tie) {
+      case 'owner':
+        return own?.owner
+      case 'share':
+        return userIn(own?.sharedWith)
+      case 'folderOwner':
+        return folder?.owner
+      case 'folderShare':
+        return userIn(folder?.sharedWith)
+    }
+  }
+  return {
+    questions: drawn.map((question): OrgPair => [
+      question.document,
+      ('user' in question ? question.user : tiedUser(question.document, question.tie)) ?? zipfUser(),
+    ]),
+    writerFolders: Array.from({ length: writerFolders }, () => `f_${String(folderRank())}`),
   }
 }

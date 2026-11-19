@@ -106,14 +106,20 @@ export async function measuredOn<M extends Measurement>(
   server: Server,
   measure: () => Promise<{ measured: M; clockReference: number | undefined }>,
 ): Promise<{ measured: M; clock: ClockOffset; quiet: QuietRun }> {
+  return onServer(lab, server, async () => {
+    await sleep(settleMs)
+    refuseLowMemory(sampling)
+    const clock = await lab.clockOffset(servedBy(server))
+    const { measured, clockReference } = await measure()
+    return { measured, clock, quiet: await quietOfRun(sampling, measuredWindow(measured, clock), clockReference) }
+  })
+}
+
+export function onServer<T>(lab: Lab, server: Server, work: () => Promise<T>): Promise<T> {
   return withCleanup(
     async () => {
       await start(lab, server)
-      await sleep(settleMs)
-      refuseLowMemory(sampling)
-      const clock = await lab.clockOffset(servedBy(server))
-      const { measured, clockReference } = await measure()
-      return { measured, clock, quiet: await quietOfRun(sampling, measuredWindow(measured, clock), clockReference) }
+      return work()
     },
     () => stop(lab, server),
   )
