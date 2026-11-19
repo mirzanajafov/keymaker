@@ -204,6 +204,7 @@ function stopped(record: SessionRecord, what: string): false {
 export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
   const counted: CountedCell[] = []
   const invalidFloors: string[] = []
+  const invalidWrites: string[] = []
   for (const run of runs) {
     const name = runName(run)
     const dir = `${record.dir}/${name}`
@@ -217,6 +218,7 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
       const written = await measure.write(run.write, name, dir, record.firstStood?.clocks[name])
       record.cells.push(written.record)
       if (written.counted === undefined) return stopped(record, name)
+      if (!written.counted.valid) invalidWrites.push(name)
       continue
     }
     if ('empty' in run) {
@@ -232,6 +234,7 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
     if (cell.counted.valid) counted.push({ name, cell: run.check, p50Ms: cell.counted.client.p50Ms, p99Ms: cell.counted.client.p99Ms })
   }
   if (invalidFloors.length > 0) record.problems.push(`these floors weren't valid: ${invalidFloors.join(', ')}`)
+  if (invalidWrites.length > 0) record.problems.push(`these write runs weren't valid: ${invalidWrites.join(', ')}`)
   if (reference !== undefined) record.relative = relativeTo(reference, counted)
   return true
 }

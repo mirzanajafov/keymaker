@@ -15,7 +15,7 @@ export interface Measurement {
 }
 
 export const settleMs = 10_000
-const runDatabase = 'keymaker_run'
+export const runDatabase = 'keymaker_run'
 
 export function notValidBecause({ dropped, failedRequests }: ClientResult, statsReadFailed: boolean): string | undefined {
   const reasons = [

@@ -12,11 +12,14 @@ export interface ExpectedAnswer extends Question {
   allowed: boolean
 }
 
-export interface ClientResult {
+export interface Latencies {
   p50Ms: number
   p99Ms: number
   p999Ms: number
   maxMs: number
+}
+
+export interface ClientResult extends Latencies {
   requests: number
   failedRequests: number
   wrongAnswers: number
@@ -38,15 +41,8 @@ export interface ServiceRun<C> {
 
 export type ChecksRun = ServiceRun<ClientResult>
 
-export interface Latencies {
-  p50Ms: number
-  p99Ms: number
-  p999Ms: number
-  maxMs: number
-}
-
 export interface WriteClient {
-  writes: Latencies & { requests: number; failedRequests: number; wholeRun: number }
+  writes: Latencies & { requests: number; failedRequests: number; succeededWholeRun: number }
   reads: ClientResult | undefined
 }
 
@@ -95,7 +91,7 @@ export function parseWriteSummary(text: string): WriteClient {
       ...latenciesIn(written),
       requests: number(written, 'requests'),
       failedRequests: number(written, 'failedRequests'),
-      wholeRun: number(written, 'wholeRun'),
+      succeededWholeRun: number(written, 'succeededWholeRun'),
     },
     reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked),
   }

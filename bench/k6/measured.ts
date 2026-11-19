@@ -67,14 +67,15 @@ export function measuredOptions(exec: string): Options {
 
 export function writeOptions(): Options {
   const writers = Number(setting('WRITERS'))
-  const readsRate = Number(__ENV.READS_RATE ?? '0')
+  const readsRate = Number(setting('READS_RATE'))
   const times = schedule()
-  const writing = (startMs: number, durationMs: number): ConstantVUsScenario => ({
+  const writing = (startMs: number, durationMs: number, gracefulStop: string): ConstantVUsScenario => ({
     executor: 'constant-vus',
     exec: 'write',
     vus: writers,
     startTime: at(startMs),
     duration: at(durationMs),
+    gracefulStop,
   })
   const reading =
     readsRate > 0
@@ -84,8 +85,13 @@ export function writeOptions(): Options {
         }
       : {}
   return {
-    scenarios: { warmUp: writing(0, times.warmUpMs), measured: writing(times.warmUpMs, times.measuredMs), ...edges(times), ...reading },
-    thresholds: { ...counted('measured'), ...(readsRate > 0 ? counted('reads') : {}), 'http_reqs{kind:write}': ['count>=0'] },
+    scenarios: { warmUp: writing(0, times.warmUpMs, '0s'), measured: writing(times.warmUpMs, times.measuredMs, '30s'), ...edges(times), ...reading },
+    thresholds: {
+      ...counted('measured'),
+      ...(readsRate > 0 ? counted('reads') : {}),
+      'http_reqs{kind:write}': ['count>=0'],
+      'http_req_failed{kind:write}': ['rate>=0'],
+    },
     summaryTrendStats,
   }
 }
@@ -119,7 +125,7 @@ export function summarizeWrites(summary: Summary): Record<string, string> {
         latencyMs: values('http_req_duration{scenario:measured}'),
         requests: values('http_reqs{scenario:measured}').count ?? 0,
         failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
-        wholeRun: values('http_reqs{kind:write}').count ?? 0,
+        succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
       },
       reads: {
         latencyMs: values('http_req_duration{scenario:reads}'),

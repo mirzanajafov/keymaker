@@ -10,11 +10,11 @@ const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
 
 describe('the write load', () => {
   it("reads a write run's summary, with the checks only when some ran beside the writes", () => {
-    const writes = { latencyMs, requests: 28_000, failedRequests: 0, wholeRun: 28_900 }
+    const writes = { latencyMs, requests: 28_000, failedRequests: 0, succeededWholeRun: 28_900 }
     const noReads = { latencyMs: {}, requests: 0, failedRequests: 0, wrongAnswers: 0, dropped: 0 }
 
     expect(parseWriteSummary(JSON.stringify({ writes, reads: noReads }))).toEqual({
-      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, wholeRun: 28_900 },
+      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, succeededWholeRun: 28_900 },
       reads: undefined,
     })
     expect(parseWriteSummary(JSON.stringify({ writes, reads: { ...noReads, latencyMs, requests: 7000 } })).reads).toEqual({
@@ -27,8 +27,8 @@ describe('the write load', () => {
       wrongAnswers: 0,
       dropped: 0,
     })
-    expect(() => parseWriteSummary(JSON.stringify({ writes: { ...writes, wholeRun: undefined }, reads: noReads }))).toThrow(
-      "k6's summary has no number wholeRun",
+    expect(() => parseWriteSummary(JSON.stringify({ writes: { ...writes, succeededWholeRun: undefined }, reads: noReads }))).toThrow(
+      "k6's summary has no number succeededWholeRun",
     )
   })
 
@@ -61,6 +61,19 @@ describe('E6', () => {
       [1, 2, 4, 16, 64].map((writers) => [writers, 10]),
     )
     expect(loads.every(({ seconds }) => seconds === 70)).toBe(true)
+  })
+
+  it('names the write runs that were not valid and sends the session back, without stopping it', async () => {
+    const record = newSession(experiment('e6'), { next: 2, firstStood: undefined })
+    const { measurer, asked } = aMeasurer(
+      (cell) => aCellResult(cell),
+      (load) => ({ ...aWriteResult(load), valid: load.writers !== 4 }),
+    )
+    const runs = [4, 16].map((writers) => ({ write: { writers, tuplesPerWrite: 10, seconds: 70 } }))
+
+    expect(await measureCells(measurer, record, runs, undefined)).toBe(true)
+    expect(asked).toHaveLength(2)
+    expect(record.problems).toEqual(["these write runs weren't valid: write-4x10"])
   })
 
   it('holds each write run to its own first clock, and stops the session at a contaminated one', async () => {

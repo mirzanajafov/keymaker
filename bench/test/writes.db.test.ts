@@ -1,17 +1,18 @@
-import { adminUrl } from '@keymaker/service/test-support/databases'
-import { aMigratedDatabase, aStore, create } from '@keymaker/service/test-support/stores'
+import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
+import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
+import { until } from '@keymaker/service/test-support/until'
 import { describe, expect, it } from 'vitest'
 import { walCounters } from '../src/writes.ts'
 
 describe("Postgres's WAL counters", () => {
-  it('read the bytes written and the WAL flushes from Postgres 18, and both grow with a committed write', async () => {
-    const store = aStore(await aMigratedDatabase())
+  it('count the WAL bytes and a flush for every committed write once each writing backend has ended and published its stats', async () => {
+    const url = await aMigratedDatabase()
+    await queryRows(url, 'CREATE TABLE wal_probe (n int)')
     const before = await walCounters(adminUrl)
 
-    for (let write = 0; write < 5; write += 1) await store.write([create(`document:wal-${String(write)}#viewer@user:writer`)])
-    const after = await walCounters(adminUrl)
+    for (let write = 0; write < 5; write += 1) await queryRows(url, 'INSERT INTO wal_probe VALUES (1)')
 
-    expect(after.bytes).toBeGreaterThan(before.bytes)
-    expect(after.flushes).toBeGreaterThanOrEqual(before.flushes + 5)
+    await until(async () => (await walCounters(adminUrl)).flushes >= before.flushes + 5, 'five WAL flushes to be published', 3000)
+    expect((await walCounters(adminUrl)).bytes).toBeGreaterThan(before.bytes)
   })
 })
