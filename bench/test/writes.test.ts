@@ -3,10 +3,11 @@ import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { writeUpdates } from '../k6/keys.ts'
 import { experiment } from '../src/experiments.ts'
-import { parseWriteSummary, serverRead } from '../src/k6.ts'
+import { parseWriteSummary, writeEdges } from '../src/k6.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
-import { writePoolSize } from '../src/writes.ts'
+import { latencyOf } from '../src/stats.ts'
+import { serviceDuring, writePoolSize } from '../src/writes.ts'
 import { aCellResult, aMeasurer, aWriteResult } from './builders.ts'
 
 const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
@@ -35,20 +36,36 @@ describe('the write load', () => {
     )
   })
 
-  it("reads the service's CPU and pool waits at a scheme A run's edges, the B prototype's CPU alone, and nothing from an edge that wasn't read", () => {
-    const empty = new Histogram().snapshot()
-    const waits = new Histogram()
-    for (const ms of [0.02, 0.03, 4]) waits.record(ms)
-    const stats: ServiceStats = {
-      checks: { evaluation: empty, cache: {} },
-      database: { checkQueries: 0, poolWait: waits.snapshot() },
-      eventLoopDelay: empty,
-      cpuMicros: 9000,
+  it("takes scheme A's CPU and pool waits from what changed between its two edges, in order, and the B prototype's CPU alone", () => {
+    const histogramOf = (waitsMs: number[]) => {
+      const histogram = new Histogram()
+      for (const ms of waitsMs) histogram.record(ms)
+      return histogram.snapshot()
     }
+    const edge = (at: number, cpuMicros: number, waitsMs: number[]) => {
+      const empty = histogramOf([])
+      const stats: ServiceStats = {
+        checks: { evaluation: empty, cache: {} },
+        database: { checkQueries: 0, poolWait: histogramOf(waitsMs) },
+        eventLoopDelay: empty,
+        cpuMicros,
+      }
+      return { at, payload: JSON.stringify(stats) }
+    }
+    const before = edge(1, 1000, [0.02, 0.02, 0.02])
+    const after = edge(2, 9000, [0.02, 0.02, 0.02, 4, 4, 4, 4])
 
-    expect(serverRead('a', { at: 5, payload: JSON.stringify(stats) })).toEqual({ at: 5, cpuMicros: 9000, poolWait: waits.snapshot() })
-    expect(serverRead('b', { at: 5, payload: JSON.stringify({ cpuMicros: 700 }) })).toEqual({ at: 5, cpuMicros: 700, poolWait: undefined })
-    expect(serverRead('a', { at: 5, payload: '' })).toEqual({ at: 5, cpuMicros: undefined, poolWait: undefined })
+    const service = serviceDuring(writeEdges('a', before, after))
+    const poolWait = service?.scheme === 'a' ? service.poolWait : undefined
+    expect(service?.cpuSeconds).toBe(0.008)
+    expect([poolWait?.p50Ms, poolWait?.p99Ms]).toEqual([latencyOf(histogramOf([4])).p50Ms, latencyOf(histogramOf([4])).p99Ms])
+    expect(poolWait?.meanMs).toBeCloseTo(4)
+    expect(serviceDuring(writeEdges('a', before, { at: 2, payload: '' }))).toBeUndefined()
+    expect(serviceDuring(writeEdges('b', { at: 1, payload: '{"cpuMicros":100}' }, { at: 2, payload: '{"cpuMicros":800}' }))).toEqual({
+      scheme: 'b',
+      cpuSeconds: 0.0007,
+    })
+    expect(() => writeEdges('a', { at: 1, payload: '{"cpuMicros":700}' }, after)).toThrow("the service's stats read back as")
   })
 
   it('gives every writer keys of its own and alternates touching and deleting them, so no two writes ever conflict', () => {

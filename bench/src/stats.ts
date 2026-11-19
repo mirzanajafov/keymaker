@@ -35,7 +35,7 @@ export function parseStats(text: string): ServiceStats {
   return stats
 }
 
-export function histogramSince(before: HistogramSnapshot, after: HistogramSnapshot): HistogramSnapshot {
+function histogramSince(before: HistogramSnapshot, after: HistogramSnapshot): HistogramSnapshot {
   return {
     boundsMs: after.boundsMs,
     counts: after.counts.map((count, bucket) => count - (before.counts[bucket] ?? 0)),

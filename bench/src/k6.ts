@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises'
-import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
@@ -55,19 +54,14 @@ interface WriteShape {
 
 export type WriteLoad = (WriteShape & { scheme: 'a'; readsRate?: number }) | (WriteShape & { scheme: 'b'; readsRate?: never })
 
-export interface ServerRead {
+export interface CpuRead {
   at: number
   cpuMicros: number | undefined
-  poolWait: HistogramSnapshot | undefined
 }
 
-export interface WriteRun {
-  client: WriteClient
-  before: ServerRead
-  after: ServerRead
-  startedAt: number
-  endedAt: number
-}
+export type WriteEdges = { scheme: 'a'; before: StatsRead; after: StatsRead } | { scheme: 'b'; before: CpuRead; after: CpuRead }
+
+export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number }
 
 const warmUpSeconds = 2
 
@@ -170,9 +164,10 @@ function questionSettings(question: ExpectedAnswer): Record<string, string> {
   }
 }
 
+const statsRead = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
+
 function withStats<C>({ before, after, ...run }: Measured<C>): ServiceRun<C> {
-  const read = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
-  return { ...run, before: read(before), after: read(after) }
+  return { ...run, before: statsRead(before), after: statsRead(after) }
 }
 
 export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
@@ -186,11 +181,10 @@ export function cpuMicrosIn(payload: string): number {
   return cpuMicros
 }
 
-export function serverRead(scheme: WriteLoad['scheme'], { at, payload }: EdgeRead): ServerRead {
-  if (payload === '') return { at, cpuMicros: undefined, poolWait: undefined }
-  if (scheme === 'b') return { at, cpuMicros: cpuMicrosIn(payload), poolWait: undefined }
-  const { cpuMicros, database } = parseStats(payload)
-  return { at, cpuMicros, poolWait: database.poolWait }
+const cpuRead = ({ at, payload }: EdgeRead): CpuRead => ({ at, cpuMicros: payload === '' ? undefined : cpuMicrosIn(payload) })
+
+export function writeEdges(scheme: WriteLoad['scheme'], before: EdgeRead, after: EdgeRead): WriteEdges {
+  return scheme === 'a' ? { scheme, before: statsRead(before), after: statsRead(after) } : { scheme, before: cpuRead(before), after: cpuRead(after) }
 }
 
 export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAnswer, rawDir: string): Promise<WriteRun> {
@@ -202,7 +196,7 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
     READS_RATE: String(load.readsRate ?? 0),
   }
   const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
-  return { ...run, before: serverRead(load.scheme, before), after: serverRead(load.scheme, after) }
+  return { ...run, ...writeEdges(load.scheme, before, after) }
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

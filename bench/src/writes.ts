@@ -1,12 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type Outcome, rerunInAttempts } from './cell.ts'
-import { type ClientResult, type Latencies, runWrites, type WriteLoad } from './k6.ts'
+import { type ClientResult, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
 import { adminUrl, type Lab } from './lab.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { databaseOf, measuredOn, notValidBecause, type Server } from './stage.ts'
-import { histogramSince, type Latency, latencyOf } from './stats.ts'
+import { type Latency, latencyOf, statsSince } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -14,6 +14,8 @@ export interface WalCounters {
   bytes: number
   flushes: number
 }
+
+export type WriteService = { scheme: 'a'; cpuSeconds: number; poolWait: Latency } | { scheme: 'b'; cpuSeconds: number }
 
 export interface WriteResult {
   cell: WriteLoad
@@ -27,7 +29,7 @@ export interface WriteResult {
   writes: Latencies & { perSecond: number; requests: number; failedRequests: number }
   reads: ClientResult | undefined
   wal: WalCounters & { flushesPerWrite: number | undefined }
-  service: { cpuSeconds: number; poolWait: Latency | undefined } | undefined
+  service: WriteService | undefined
   quiet: QuietRun
   postgres: { cpuSecondsWholeRun: number }
 }
@@ -58,6 +60,17 @@ async function walAfterTheServer(database: string): Promise<WalCounters> {
   return walCounters(adminUrl)
 }
 
+export function serviceDuring(edges: WriteEdges): WriteService | undefined {
+  if (edges.scheme === 'b') {
+    const { before, after } = edges
+    return before.cpuMicros === undefined || after.cpuMicros === undefined ? undefined : { scheme: 'b', cpuSeconds: (after.cpuMicros - before.cpuMicros) / 1e6 }
+  }
+  const { before, after } = edges
+  if (before.stats === undefined || after.stats === undefined) return undefined
+  const during = statsSince(before.stats, after.stats)
+  return { scheme: 'a', cpuSeconds: during.cpuMicros / 1e6, poolWait: latencyOf(during.database.poolWait) }
+}
+
 export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<{ result: WriteResult }> {
   const question = { ...smallWorld(writeWorld).asked.allowed, allowed: true }
   const server: Exclude<Server, 'bare'> =
@@ -70,21 +83,19 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
     const run = await runWrites(lab, cell, question, rawDir)
     const [postgresAfter, generatorAfter] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6')])
     const walAfter = await walAfterTheServer(databaseOf(server))
-    const { before, after } = run
     const runMs = run.endedAt - run.startedAt
-    const serverCpuMicros = before.cpuMicros === undefined || after.cpuMicros === undefined ? undefined : after.cpuMicros - before.cpuMicros
+    const service = serviceDuring(run)
     const postgresCpuUsec = postgresAfter.cpuUsec - postgresBefore.cpuUsec
-    const busyCores = serverCpuMicros === undefined ? undefined : labBusyCores(serverCpuMicros, after.at - before.at, postgresCpuUsec, runMs)
+    const busyCores = service === undefined ? undefined : labBusyCores(service.cpuSeconds * 1e6, run.after.at - run.before.at, postgresCpuUsec, runMs)
     const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
     const wal = { bytes: walAfter.bytes - walBefore.bytes, flushes: walAfter.flushes - walBefore.flushes }
     const generatorCores = (generatorAfter.cpuUsec - generatorBefore.cpuUsec) / 1000 / runMs
-    const poolWait = before.poolWait === undefined || after.poolWait === undefined ? undefined : latencyOf(histogramSince(before.poolWait, after.poolWait))
-    return { measured: { ...run, serverCpuMicros, postgresCpuUsec, busyCores, reference, wal, generatorCores, poolWait }, clockReference: reference }
+    return { measured: { ...run, service, postgresCpuUsec, busyCores, reference, wal, generatorCores }, clockReference: reference }
   })
   const { writes, reads } = measured.client
   if (reads !== undefined && reads.wrongAnswers > 0)
     throw new Error(`the service answered ${String(reads.wrongAnswers)} checks of ${writeWorld} wrong while writes ran`)
-  const { serverCpuMicros } = measured
+  const { service } = measured
   return {
     result: {
       cell,
@@ -97,11 +108,11 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       valid:
         writes.failedRequests === 0 &&
         (cell.readsRate === undefined || (reads !== undefined && notValidBecause(reads, false) === undefined)) &&
-        serverCpuMicros !== undefined,
+        service !== undefined,
       writes: { ...writes, perSecond: writes.requests / cell.seconds },
       reads,
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },
-      service: serverCpuMicros === undefined ? undefined : { cpuSeconds: serverCpuMicros / 1e6, poolWait: measured.poolWait },
+      service,
       quiet,
       postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6 },
     },

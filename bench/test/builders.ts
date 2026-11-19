@@ -59,7 +59,7 @@ export function aWriteResult(cell: WriteLoad): WriteResult {
     writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, perSecond: 400, requests: 28_000, failedRequests: 0 },
     reads: undefined,
     wal: { bytes: 4e7, flushes: 20_000, flushesPerWrite: 0.7 },
-    service: { cpuSeconds: 30, poolWait: undefined },
+    service: cell.scheme === 'a' ? { scheme: 'a', cpuSeconds: 30, poolWait: { p50Ms: 0.03, p99Ms: 0.2, meanMs: 0.05 } } : { scheme: 'b', cpuSeconds: 30 },
     quiet,
     postgres: { cpuSecondsWholeRun: 40 },
   }
