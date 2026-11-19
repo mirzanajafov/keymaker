@@ -8,7 +8,6 @@ import { cloneWorld, onAdmin, templateName } from './templates.ts'
 export type Server = { service: { world: string; switches: Switches } } | 'bare'
 
 export interface Measurement {
-  client: ClientResult
   before: { at: number }
   after: { at: number }
   startedAt: number
@@ -16,7 +15,7 @@ export interface Measurement {
 }
 
 export const settleMs = 10_000
-const runDatabase = 'keymaker_run'
+export const runDatabase = 'keymaker_run'
 
 export function notValidBecause({ dropped, failedRequests }: ClientResult, statsReadFailed: boolean): string | undefined {
   const reasons = [

@@ -1,13 +1,13 @@
 import { groupModes } from '@keymaker/service/config'
 import type { Cell } from './cell.ts'
-import type { EmptyTarget } from './k6.ts'
+import type { EmptyTarget, WriteLoad } from './k6.ts'
 
 export interface Ladder {
   cell: Omit<Cell, 'rate'>
   rates: number[]
 }
 
-export type MeasuredRun = { check: Cell } | { empty: EmptyTarget }
+export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad }
 
 export type Run = MeasuredRun | { ladder: Ladder }
 
@@ -38,6 +38,13 @@ const threeWays = (worlds: readonly string[]): Run[] =>
 const ladders = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) => subjects.map((subject) => ({ ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates: ladderRates } })))
 
+const writerCounts = [1, 2, 4, 16, 64]
+
+const writeLadder = (): Run[] => [
+  ...[1, 10, 100].flatMap((tuplesPerWrite) => writerCounts.map((writers) => ({ write: { writers, tuplesPerWrite, seconds: 70 } }))),
+  ...writerCounts.map((writers) => ({ write: { writers, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })),
+]
+
 const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
@@ -66,6 +73,7 @@ const experiments: Experiment[] = [
     idleWindow: false,
     relativeTo: 'depth-1',
   },
+  { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]
 
 export function experiment(name: string): Experiment {
