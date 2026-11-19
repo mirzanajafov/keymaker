@@ -669,10 +669,12 @@ export class Checker {
   }
 
   private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {
-    return walk.gate.run(() => {
+    const running = walk.gate.run(() => {
       this.checkpoint(walk, signal)
       return query()
     })
+    running.catch(() => undefined)
+    return this.waitFor(walk, walk.deadline, running)
   }
 
   private checkpoint(walk: Walk, signal: AbortSignal): void {
