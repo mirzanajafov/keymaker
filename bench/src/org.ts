@@ -49,7 +49,7 @@ interface Asked {
 const oracleConcurrency = 8
 const oracleServer: Server = { service: { world: orgWorldName, switches: { checkCaches: false, groupMode: 'walk' } } }
 
-export function orgServer({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): Exclude<Server, 'bare'> {
+export function orgServer({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): Extract<Server, { service: unknown }> {
   const quantum = freshness === 'fully_consistent' ? {} : { quantumMs: freshness.quantumMs }
   return { service: { world: orgWorldName, switches: { checkCaches: true, groupMode: 'index', checkDedup: dedup, ...quantum } } }
 }
