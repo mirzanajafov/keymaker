@@ -133,7 +133,7 @@ describe('the check before a session', () => {
       { name: 'WindowsTerminal', percentOfMachine: 1.2 },
     ]
 
-    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), [])).toEqual({ refuse: [], wait: [], notes: [] })
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), [])).toEqual({ setup: [], noise: [], wait: [], notes: [] })
   })
 
   it('also ignores the processes this machine names as expected, adding up their instances first', () => {
@@ -142,13 +142,13 @@ describe('the check before a session', () => {
       { name: 'Watcher#1', percentOfMachine: 0.5 },
     ]
 
-    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), ['watcher']).refuse).toEqual([])
-    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), []).refuse).toEqual([
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), ['watcher']).noise).toEqual([])
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), []).noise).toEqual([
       'these Windows processes use more than 1% of the machine: watcher at 1.1%',
     ])
   })
 
-  it('refuses a laptop on battery, busy with other work, short of memory or disk, or under pressure', () => {
+  it('counts a laptop on battery or short of disk as its setup, and other work, low memory or pressure as noise that may pass', () => {
     const verdict = sessionVerdict(
       aState({ pluggedIn: false, freeDiskCGb: 9.5, busy: [{ name: 'chrome#2', percentOfMachine: 4 }] }),
       aWindowsSample(0, { availableMb: 5 * 1024 }),
@@ -156,13 +156,12 @@ describe('the check before a session', () => {
       [],
     )
 
-    expect(verdict.refuse).toEqual([
-      'the laptop is on battery',
+    expect(verdict.setup).toEqual(['the laptop is on battery', 'C: has 9.5 GB free, under 10 GB'])
+    expect(verdict.noise).toEqual([
       'these Windows processes use more than 1% of the machine: chrome at 4.0%',
       '5.0 GB of memory is free, under 6.5 GB',
       "the VM's CPU pressure (some avg10) is 7%",
       "the VM's IO pressure (some avg10) is 5%",
-      'C: has 9.5 GB free, under 10 GB',
     ])
   })
 
@@ -170,7 +169,7 @@ describe('the check before a session', () => {
     const renderers = Array.from({ length: 4 }, (_, n) => ({ name: `chrome#${String(n + 1)}`, percentOfMachine: 0.6 }))
     const verdict = sessionVerdict(aState({ busy: [...renderers, { name: 'vmmem', percentOfMachine: 3 }] }), aWindowsSample(0), aVmSample(0), [])
 
-    expect(verdict.refuse).toEqual(['these Windows processes use more than 1% of the machine: chrome at 2.4%, vmmem at 3.0%'])
+    expect(verdict.noise).toEqual(['these Windows processes use more than 1% of the machine: chrome at 2.4%, vmmem at 3.0%'])
   })
 
   it('waits for Windows maintenance instead of refusing, and names a browser left in the background', () => {
@@ -189,7 +188,8 @@ describe('the check before a session', () => {
     )
 
     expect(verdict).toEqual({
-      refuse: [],
+      setup: [],
+      noise: [],
       wait: ['Windows maintenance is running: msmpeng at 1.4%, tiworker at 3.0%'],
       notes: ['still running in the background: msedge'],
     })

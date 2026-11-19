@@ -133,7 +133,7 @@ function measuring(): Measuring {
 const { measure, bPrototype } = measuring()
 await mkdir(directory, { recursive: true })
 const { session, outcome } = await withLab(
-  (lab) => withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await measure(lab, sampling) })),
+  (lab) => withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling, `${directory}start.json`), outcome: await measure(lab, sampling) })),
   { bPrototype },
 )
 const summary = { session, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }

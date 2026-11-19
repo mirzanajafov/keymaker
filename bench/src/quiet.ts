@@ -37,7 +37,8 @@ export interface RunQuiet {
 }
 
 export interface SessionVerdict {
-  refuse: string[]
+  setup: string[]
+  noise: string[]
   wait: string[]
   notes: string[]
 }
@@ -82,6 +83,8 @@ export function clockReference(cellClock: number | undefined, busyCores: number)
   return busyCores >= quietLimits.clockBusyCores ? cellClock : undefined
 }
 
+const holding = (checks: readonly (readonly [boolean, string])[]) => checks.flatMap(([broken, reason]) => (broken ? [reason] : []))
+
 export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referenceProcessorPerformance?: number): string[] {
   const fewest = Math.min(quiet.windowsSamples, quiet.vmSamples)
   if (fewest < quietLimits.minSamples) return [`only ${String(fewest)} samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`]
@@ -97,7 +100,7 @@ export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referencePro
       `the clock averaged ${quiet.processorPerformanceMean.toFixed(0)}% of base against ${String(referenceProcessorPerformance)}% for the same cell in the first session that stood`,
     ],
   ]
-  return noise.flatMap(([broken, reason]) => (broken ? [reason] : []))
+  return holding(noise)
 }
 
 export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample, latestVm: VmSample, expectedHere: readonly string[]): SessionVerdict {
@@ -105,8 +108,11 @@ export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample
   const named = (processes: readonly BusyProcess[]) => processes.map(({ name, percentOfMachine }) => `${name} at ${percentOfMachine.toFixed(1)}%`).join(', ')
   const maintenance = busy.filter(({ name }) => maintenanceProcesses.test(name))
   const unexpected = busy.filter(({ name }) => !expectedProcesses.test(name) && !expectedHere.includes(name) && !maintenanceProcesses.test(name))
-  const refusals: [boolean, string][] = [
+  const setup: [boolean, string][] = [
     [!state.pluggedIn, 'the laptop is on battery'],
+    [state.freeDiskCGb < quietLimits.freeDiskCGb, `C: has ${state.freeDiskCGb.toFixed(1)} GB free, under ${String(quietLimits.freeDiskCGb)} GB`],
+  ]
+  const noise: [boolean, string][] = [
     [unexpected.length > 0, `these Windows processes use more than ${String(quietLimits.busyProcessPercent)}% of the machine: ${named(unexpected)}`],
     [
       latestWindows.availableMb < quietLimits.sessionFreeMb,
@@ -114,10 +120,10 @@ export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample
     ],
     [latestVm.cpuSome >= quietLimits.pressurePercent, `the VM's CPU pressure (some avg10) is ${String(latestVm.cpuSome)}%`],
     [latestVm.ioSome >= quietLimits.pressurePercent, `the VM's IO pressure (some avg10) is ${String(latestVm.ioSome)}%`],
-    [state.freeDiskCGb < quietLimits.freeDiskCGb, `C: has ${state.freeDiskCGb.toFixed(1)} GB free, under ${String(quietLimits.freeDiskCGb)} GB`],
   ]
   return {
-    refuse: refusals.flatMap(([broken, reason]) => (broken ? [reason] : [])),
+    setup: holding(setup),
+    noise: holding(noise),
     wait: maintenance.length > 0 ? [`Windows maintenance is running: ${named(maintenance)}`] : [],
     notes: state.browsers.length > 0 ? [`still running in the background: ${state.browsers.join(', ')}`] : [],
   }

@@ -1,6 +1,8 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { withCleanup } from './lab.ts'
-import { noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict, type Window } from './quiet.ts'
+import { noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict, type SessionVerdict, type Window } from './quiet.ts'
 import type { Sampler } from './sampler.ts'
 import { labServices, startVmSampler, type VmReading, vmSamples } from './vm.ts'
 import { readWindowsState, startWindowsSampler, type WindowsSample, type WindowsState } from './windows.ts'
@@ -11,9 +13,30 @@ export interface Sampling {
   vm: Sampler<VmReading>
 }
 
+export interface StartLook {
+  at: string
+  noise: string[]
+  wait: string[]
+}
+
 export interface SessionStart {
   windows: Omit<WindowsState, 'busy'>
   notes: string[]
+  waitedMs: number
+  looks: number
+}
+
+export interface StartJudged {
+  verdict: SessionVerdict
+  windows: Omit<WindowsState, 'busy'>
+}
+
+export interface Waiting {
+  now: () => number
+  pause: (ms: number) => Promise<void>
+  look: (since: number) => Promise<StartJudged>
+  record: (looks: readonly StartLook[]) => Promise<void>
+  say: (line: string) => void
 }
 
 export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak'> {
@@ -30,6 +53,8 @@ const sampleEverySeconds = 5
 const settleMs = 30_000
 const maintenanceRecheckMs = 60_000
 const maintenanceWaitMs = 30 * 60_000
+const noiseLookMs = 10_000
+const noiseWaitMs = 3 * 60_000
 const lateSampleWaitMs = 3 * sampleEverySeconds * 1000
 const expectedHere = (process.env.BENCH_EXPECTED_PROCESSES ?? '')
   .split(',')
@@ -53,22 +78,53 @@ export async function withSampling<T>(work: (sampling: Sampling) => Promise<T>):
   )
 }
 
-export async function waitUntilQuiet(sampling: Sampling): Promise<SessionStart> {
-  const deadline = Date.now() + maintenanceWaitMs
-  await sleep(Math.max(0, sampling.startedAt + settleMs - Date.now()))
+export async function waitForQuiet({ now, pause, look, record, say }: Waiting): Promise<SessionStart> {
+  const startedAt = now()
+  const looks: StartLook[] = []
+  let noisySince: number | undefined
   for (;;) {
-    const { busy, ...windows } = await readWindowsState()
-    failed(sampling)
-    const latestWindows = sampling.windows.samples.at(-1)
-    const latestVm = vmSamples(sampling.vm.samples).at(-1)
-    if (latestWindows === undefined || latestVm === undefined) throw new Error(`the samplers read nothing in the first ${String(settleMs / 1000)} s`)
-    const { refuse, wait, notes } = sessionVerdict({ ...windows, busy }, latestWindows, latestVm, expectedHere)
-    if (refuse.length > 0) throw new Error(['the laptop is not quiet enough for a session:', ...refuse].join('\n- '))
-    if (wait.length === 0) return { windows, notes }
-    if (Date.now() > deadline) throw new Error(`still waiting after ${String(maintenanceWaitMs / 60_000)} minutes: ${wait.join(', ')}`)
-    console.info(`waiting a minute: ${wait.join(', ')}`)
-    await sleep(maintenanceRecheckMs)
+    const lookedAt = now()
+    const { verdict, windows } = await look(lookedAt)
+    const { setup, noise, wait, notes } = verdict
+    looks.push({ at: new Date(lookedAt).toISOString(), noise, wait })
+    await record(looks)
+    if (setup.length > 0) throw new Error(['the laptop is not set up for a session:', ...setup].join('\n- '))
+    if (noise.length === 0 && wait.length === 0) return { windows, notes, waitedMs: lookedAt - startedAt, looks: looks.length }
+    if (noise.length > 0) noisySince ??= lookedAt
+    if (noisySince !== undefined && wait.length === 0 && lookedAt - noisySince >= noiseWaitMs) {
+      throw new Error([`the laptop stayed too busy for a session for ${String(noiseWaitMs / 60_000)} minutes:`, ...noise].join('\n- '))
+    }
+    const busy = [...noise, ...wait]
+    if (lookedAt - startedAt >= maintenanceWaitMs)
+      throw new Error([`the laptop was still busy after ${String(maintenanceWaitMs / 60_000)} minutes:`, ...busy].join('\n- '))
+    const pauseMs = noise.length > 0 ? noiseLookMs : maintenanceRecheckMs
+    say(`waiting ${String(pauseMs / 1000)} s: ${busy.join(', ')}`)
+    await pause(pauseMs)
   }
+}
+
+export async function judgedStart(sampling: Sampling, since: number, { busy, ...windows }: WindowsState, waitMs = lateSampleWaitMs): Promise<StartJudged> {
+  await sampledPast(sampling, since, waitMs)
+  failed(sampling)
+  const latestWindows = sampling.windows.samples.at(-1)
+  const latestVm = vmSamples(sampling.vm.samples).at(-1)
+  if (latestWindows === undefined || latestVm === undefined)
+    throw new Error(`the samplers had nothing from after ${new Date(since).toISOString()} to judge the start by`)
+  return { verdict: sessionVerdict({ ...windows, busy }, latestWindows, latestVm, expectedHere), windows }
+}
+
+export async function waitUntilQuiet(sampling: Sampling, lookFile: string): Promise<SessionStart> {
+  await sleep(Math.max(0, sampling.startedAt + settleMs - Date.now()))
+  await mkdir(dirname(lookFile), { recursive: true })
+  return waitForQuiet({
+    now: () => Date.now(),
+    pause: (ms) => sleep(ms),
+    look: async (since) => judgedStart(sampling, since, await readWindowsState()),
+    record: (looks) => writeFile(lookFile, `${JSON.stringify(looks, null, 2)}\n`),
+    say: (line) => {
+      console.info(line)
+    },
+  })
 }
 
 export function refuseLowMemory(sampling: Sampling): void {
