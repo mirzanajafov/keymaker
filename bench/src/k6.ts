@@ -25,7 +25,7 @@ export interface ClientResult {
 
 export interface StatsRead {
   at: number
-  stats: ServiceStats
+  stats: ServiceStats | undefined
 }
 
 export interface ChecksRun {
@@ -75,20 +75,29 @@ export interface Measured {
 
 export type EmptyTarget = 'nest' | 'fastify'
 
+export type RequestLog = 'kept' | 'dropped'
+
 export function edgeLogged(consoleText: string, edge: 'before' | 'after'): EdgeRead {
   const [, at, encoded] = new RegExp(`keymaker-edge ${edge} (\\d+) ([A-Za-z0-9+/=]*)`).exec(consoleText) ?? []
   if (at === undefined || encoded === undefined) throw new Error(`k6 logged no read from ${edge} the measured part:\n${consoleText}`)
   return { at: Number(at), payload: Buffer.from(encoded, 'base64').toString('utf8') }
 }
 
-async function runK6(lab: Lab, script: string, settings: Record<string, string>, rate: number, seconds: number, rawDir: string): Promise<Measured> {
+async function runK6(
+  lab: Lab,
+  script: string,
+  settings: Record<string, string>,
+  rate: number,
+  seconds: number,
+  rawDir: string,
+  requests: RequestLog,
+): Promise<Measured> {
   const all = { ...settings, SERVICE_TOKEN: serviceToken, RATE: String(rate), WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
   const startedAt = Date.now()
   const output = await lab.k6([
     'run',
     '--quiet',
-    '--out',
-    `json=/raw/${rawDir}/requests.json.gz`,
+    ...(requests === 'kept' ? ['--out', `json=/raw/${rawDir}/requests.json.gz`] : []),
     '--console-output',
     `/raw/${rawDir}/k6-console.log`,
     ...Object.entries(all).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
@@ -98,7 +107,7 @@ async function runK6(lab: Lab, script: string, settings: Record<string, string>,
   return { client: parseK6Summary(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
 }
 
-export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string): Promise<ChecksRun> {
+export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
   const settings = {
     SERVICE_URL: serviceUrlInLab,
     RESOURCE: question.resource,
@@ -106,8 +115,9 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
     SUBJECT: question.subject,
     ALLOWED: String(question.allowed),
   }
-  const { before, after, ...run } = await runK6(lab, 'check.ts', settings, rate, seconds, rawDir)
-  return { ...run, before: { at: before.at, stats: parseStats(before.payload) }, after: { at: after.at, stats: parseStats(after.payload) } }
+  const { before, after, ...run } = await runK6(lab, 'check.ts', settings, rate, seconds, rawDir, requests)
+  const read = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
+  return { ...run, before: read(before), after: read(after) }
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured> {
@@ -115,7 +125,7 @@ export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: n
     target === 'nest'
       ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
       : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
-  return runK6(lab, 'empty.ts', urls, rate, seconds, rawDir)
+  return runK6(lab, 'empty.ts', urls, rate, seconds, rawDir, 'kept')
 }
 
 export function measuredWindow(

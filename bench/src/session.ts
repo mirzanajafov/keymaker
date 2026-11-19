@@ -1,21 +1,33 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
-import { type CellResult, runUntilQuiet } from './cell.ts'
-import { anchor, type Experiment, type Run } from './experiments.ts'
+import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
+import { anchor, type Experiment, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import type { ClientResult } from './k6.ts'
+import type { ClientResult, EmptyTarget, RequestLog } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
+import { climb, type ClimbOutcome, stepReading } from './ladder.ts'
 import { settleMs } from './stage.ts'
-import { type AnchorOutcome, closingProblems, nextSessionNumber, openingProblems, runName, shuffled } from './session-rules.ts'
+import {
+  type AnchorOutcome,
+  closingProblems,
+  type CountedCell,
+  nextSessionNumber,
+  openingProblems,
+  type Relative,
+  relativeTo,
+  runName,
+  shuffled,
+  stepName,
+} from './session-rules.ts'
 
 export interface RunRecord {
   name: string
-  run: Run
+  run: MeasuredRun
   contaminated: boolean
   clock: number | undefined
   attempts: (CellResult | EmptyResult)[]
@@ -23,6 +35,14 @@ export interface RunRecord {
 
 export interface AnchorRecord extends RunRecord {
   outcome: AnchorOutcome
+}
+
+export interface LadderRecord {
+  name: string
+  run: { ladder: Ladder }
+  contaminated: boolean
+  steps: RunRecord[]
+  outcome: ClimbOutcome
 }
 
 export interface SessionRecord {
@@ -37,7 +57,8 @@ export interface SessionRecord {
   start: SessionStart | undefined
   floors: { selectOne: Floor | undefined; idle: QuietRun | undefined }
   anchors: { opening: AnchorRecord | undefined; closing: AnchorRecord | undefined }
-  cells: RunRecord[]
+  cells: (RunRecord | LadderRecord)[]
+  relative: Record<string, Relative> | undefined
 }
 
 export interface FirstStood {
@@ -71,8 +92,12 @@ function firstStoodOf(text: string): FirstStood {
   const { anchors, cells } = fieldsOf(parsed)
   const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(anchors).opening).outcome)
   if (typeof p50Ms !== 'number' || !Array.isArray(cells)) throw new Error(`a session that stood has no opening anchor p50 or no cells: ${text.slice(0, 200)}`)
-  const clocks = cells.flatMap((cell: unknown) => {
-    const { name, clock } = fieldsOf(cell)
+  const runs = cells.flatMap((cell: unknown): unknown[] => {
+    const { steps } = fieldsOf(cell)
+    return Array.isArray(steps) ? steps : [cell]
+  })
+  const clocks = runs.flatMap((run) => {
+    const { name, clock } = fieldsOf(run)
     return typeof name === 'string' && typeof clock === 'number' ? [[name, clock] as const] : []
   })
   return { anchorP50Ms: p50Ms, clocks: Object.fromEntries(clocks) }
@@ -111,6 +136,7 @@ export function newSession(chosen: Experiment, history: SessionHistory): Session
     floors: { selectOne: undefined, idle: undefined },
     anchors: { opening: undefined, closing: undefined },
     cells: [],
+    relative: undefined,
   }
 }
 
@@ -122,24 +148,83 @@ function anchorOutcome(counted: { valid: boolean; client: ClientResult } | undef
   return { p50Ms: counted.client.p50Ms }
 }
 
-async function attempted(lab: Lab, sampling: Sampling, run: Run, dir: string, cellClock: number | undefined) {
-  if ('empty' in run) return emptyUntilQuiet(lab, sampling, run.empty, anchor.rate, anchor.seconds, dir)
-  const outcome = await runUntilQuiet(lab, sampling, run.check, dir, cellClock)
-  if (outcome.quiet) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
-  return outcome
+interface Measured<R> {
+  record: RunRecord
+  counted: R | undefined
 }
 
-async function measured(lab: Lab, sampling: Sampling, run: Run, name: string, dir: string, cellClock: number | undefined) {
-  const outcome = await attempted(lab, sampling, run, dir, cellClock)
+export interface Measurer {
+  cell(cell: Cell, name: string, dir: string, clock: number | undefined, requests: RequestLog): Promise<Measured<CellResult>>
+  empty(target: EmptyTarget, name: string, dir: string): Promise<Measured<EmptyResult>>
+}
+
+function recordOf<R extends CellResult | EmptyResult>(run: MeasuredRun, name: string, outcome: Outcome<{ result: R }>): Measured<R> {
   const counted = outcome.quiet ? outcome.counted.result : undefined
-  const record: RunRecord = {
-    name,
-    run,
-    contaminated: !outcome.quiet,
-    clock: counted?.quiet.processorPerformanceMean,
-    attempts: outcome.attempts.map(({ result }) => result),
+  return {
+    record: { name, run, contaminated: !outcome.quiet, clock: counted?.quiet.processorPerformanceMean, attempts: outcome.attempts.map(({ result }) => result) },
+    counted,
   }
-  return { record, counted }
+}
+
+function labMeasurer(lab: Lab, sampling: Sampling): Measurer {
+  return {
+    cell: async (cell, name, dir, clock, requests) => {
+      const outcome = await runUntilQuiet(lab, sampling, cell, dir, requests, clock)
+      if (outcome.quiet && outcome.counted.stats !== undefined)
+        await writeFile(
+          `${rawPath(dir)}stats.json`,
+          `${JSON.stringify(outcome.counted.stats)}
+`,
+        )
+      return recordOf({ check: cell }, name, outcome)
+    },
+    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, anchor.rate, anchor.seconds, dir)),
+  }
+}
+
+async function climbed(measure: Measurer, ladder: Ladder, name: string, dir: string, clocks: Record<string, number> | undefined): Promise<LadderRecord> {
+  const steps: RunRecord[] = []
+  const outcome = await climb(ladder.rates, async (rate) => {
+    const step = stepName(ladder, rate)
+    const { record, counted } = await measure.cell({ ...ladder.cell, rate }, step, `${dir}/${String(rate)}`, clocks?.[step], 'dropped')
+    steps.push(record)
+    return counted === undefined ? undefined : stepReading(counted)
+  })
+  return { name, run: { ladder }, contaminated: outcome.kind === 'contaminated', steps, outcome }
+}
+
+function stopped(record: SessionRecord, what: string): false {
+  record.problems.push(`${what} was contaminated, so the session stopped there`)
+  return false
+}
+
+export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
+  const counted: CountedCell[] = []
+  const invalidFloors: string[] = []
+  for (const run of runs) {
+    const name = runName(run)
+    const dir = `${record.dir}/${name}`
+    if ('ladder' in run) {
+      const ladder = await climbed(measure, run.ladder, name, dir, record.firstStood?.clocks)
+      record.cells.push(ladder)
+      if (ladder.outcome.kind === 'contaminated') return stopped(record, `${name} at ${String(ladder.outcome.rate)} a second`)
+      continue
+    }
+    if ('empty' in run) {
+      const floor = await measure.empty(run.empty, name, dir)
+      record.cells.push(floor.record)
+      if (floor.counted === undefined) return stopped(record, name)
+      if (!floor.counted.valid) invalidFloors.push(name)
+      continue
+    }
+    const cell = await measure.cell(run.check, name, dir, record.firstStood?.clocks[name], 'kept')
+    record.cells.push(cell.record)
+    if (cell.counted === undefined) return stopped(record, name)
+    if (cell.counted.valid) counted.push({ name, cell: run.check, p50Ms: cell.counted.client.p50Ms, p99Ms: cell.counted.client.p99Ms })
+  }
+  if (invalidFloors.length > 0) record.problems.push(`these floors weren't valid: ${invalidFloors.join(', ')}`)
+  if (reference !== undefined) record.relative = relativeTo(reference, counted)
+  return true
 }
 
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
@@ -151,7 +236,8 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     await sleep(settleMs)
     record.floors.idle = await idleWindow(sampling)
   }
-  const opening = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-opening`, undefined)
+  const measure = labMeasurer(lab, sampling)
+  const opening = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-opening`, undefined, 'kept')
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }
   const early = openingProblems(openingOutcome, record.firstStood?.anchorP50Ms)
@@ -159,18 +245,11 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     record.problems.push(...early)
     return
   }
-  const invalidFloors: string[] = []
-  for (const run of shuffled(chosen.runs, record.session)) {
-    const name = runName(run)
-    const { record: ran, counted } = await measured(lab, sampling, run, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])
-    record.cells.push(ran)
-    if ('empty' in run && counted !== undefined && !counted.valid) invalidFloors.push(name)
-  }
-  const closing = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-closing`, undefined)
+  if (!(await measureCells(measure, record, shuffled(chosen.runs, record.session), chosen.relativeTo))) return
+  const closing = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-closing`, undefined, 'kept')
   const closingOutcome = anchorOutcome(closing.counted)
   record.anchors.closing = { ...closing.record, outcome: closingOutcome }
-  const contaminated = record.cells.filter(({ contaminated: noisy }) => noisy).map(({ name }) => name)
-  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome, contaminated, invalidFloors))
+  record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome))
   record.stood = record.problems.length === 0
 }
 

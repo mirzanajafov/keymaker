@@ -1,6 +1,6 @@
 import { Random } from '@keymaker/service/test-support/random'
 import type { Cell } from './cell.ts'
-import type { Run } from './experiments.ts'
+import type { Ladder, Run } from './experiments.ts'
 
 export type AnchorOutcome = { p50Ms: number } | { failure: string }
 
@@ -15,12 +15,45 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
     .map(({ item }) => item)
 }
 
-export function cellName({ world, subject, switches }: Cell): string {
+export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'subject' | 'switches'>): string {
   return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...(switches.groupIndex ? [] : ['no-index'])].join('-')
 }
 
 export function runName(run: Run): string {
-  return 'check' in run ? cellName(run.check) : `empty-${run.empty}`
+  if ('check' in run) return cellName(run.check)
+  if ('ladder' in run) return `${cellName(run.ladder.cell)}-ladder`
+  return `empty-${run.empty}`
+}
+
+export function stepName(ladder: Ladder, rate: number): string {
+  return `${cellName(ladder.cell)}-at-${String(rate)}`
+}
+
+export interface CountedCell {
+  name: string
+  cell: Cell
+  p50Ms: number
+  p99Ms: number
+}
+
+export interface Relative {
+  p50: number
+  p99: number
+}
+
+const sameKind = (one: Cell, other: Cell) =>
+  one.subject === other.subject &&
+  one.rate === other.rate &&
+  one.switches.checkCaches === other.switches.checkCaches &&
+  one.switches.groupIndex === other.switches.groupIndex
+
+export function relativeTo(world: string, cells: readonly CountedCell[]): Record<string, Relative> {
+  return Object.fromEntries(
+    cells.flatMap(({ name, cell, p50Ms, p99Ms }) => {
+      const reference = cells.find((candidate) => candidate.cell.world === world && sameKind(candidate.cell, cell))
+      return reference === undefined ? [] : [[name, { p50: p50Ms / reference.p50Ms, p99: p99Ms / reference.p99Ms }]]
+    }),
+  )
 }
 
 export function nextSessionNumber(names: readonly string[]): number {
@@ -43,20 +76,10 @@ export function openingProblems(opening: AnchorOutcome, firstStood: number | und
   ]
 }
 
-export function closingProblems(
-  openingP50Ms: number,
-  closing: AnchorOutcome,
-  contaminatedCells: readonly string[],
-  invalidFloors: readonly string[] = [],
-): string[] {
-  const problems = [
-    ...(contaminatedCells.length > 0 ? [`these cells were contaminated: ${contaminatedCells.join(', ')}`] : []),
-    ...(invalidFloors.length > 0 ? [`these floors weren't valid: ${invalidFloors.join(', ')}`] : []),
-  ]
-  if ('failure' in closing) return [...problems, `the closing anchor ${closing.failure}`]
-  if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return problems
+export function closingProblems(openingP50Ms: number, closing: AnchorOutcome): string[] {
+  if ('failure' in closing) return [`the closing anchor ${closing.failure}`]
+  if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return []
   return [
-    ...problems,
     `the closing anchor's client p50 of ${ms(closing.p50Ms)} is ${percent(drift(closing.p50Ms, openingP50Ms))} from the opening one (${ms(openingP50Ms)})`,
   ]
 }

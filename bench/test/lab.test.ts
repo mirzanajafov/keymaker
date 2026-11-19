@@ -1,9 +1,10 @@
 import { Histogram } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clockOffset } from '../src/clock.ts'
 import { type ChecksRun, edgeLogged, measuredWindow, parseK6Summary } from '../src/k6.ts'
-import { changesThatBlockTheLab, parseCgroup } from '../src/lab.ts'
+import { changesThatBlockTheLab, generatorCpus, parseCgroup } from '../src/lab.ts'
 
 function someStats(checkQueries: number): ServiceStats {
   const empty = new Histogram().snapshot()
@@ -13,6 +14,13 @@ function someStats(checkQueries: number): ServiceStats {
 const logged = (edge: string, at: number, stats: ServiceStats) => `keymaker-edge ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
 
 describe('reading the lab', () => {
+  it("counts k6's cores from the cpuset the lab's compose file gives it, so a ladder's generator check can't drift from it", () => {
+    const compose = readFileSync(new URL('../docker-compose.lab.yml', import.meta.url), 'utf8')
+    const [, first, last] = /\n {2}k6:\n(?: {4}.*\n)*? {4}cpuset: "(\d+)-(\d+)"/.exec(compose) ?? []
+
+    expect(Number(last) - Number(first) + 1).toBe(generatorCpus)
+  })
+
   it("reads a container's CPU time and memory from its cgroup files", () => {
     const cpuStat = ['usage_usec 1250000', 'user_usec 1000000', 'system_usec 250000', 'nr_periods 0', 'nr_throttled 0', 'throttled_usec 0']
 

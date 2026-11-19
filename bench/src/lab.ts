@@ -22,7 +22,7 @@ export interface Lab {
   stopService(): Promise<void>
   startBare(): Promise<void>
   stopBare(): Promise<void>
-  cgroupOf(service: LabService): Promise<CgroupReading>
+  cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
   clockOffset(service: 'keymaker' | 'bare'): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
@@ -37,6 +37,7 @@ export const serviceToken = 'lab-only-service-token-not-a-secret'
 
 const readyWithinMs = 300_000
 const laidOutForCpus = 16
+export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
