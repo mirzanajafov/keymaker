@@ -1,30 +1,14 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import {
-  hotBurstNames,
-  hotDocuments,
-  hotFolderDocuments,
-  hotFolderWarmUpBatches,
-  hotLeadInMs,
-  hotSubjects,
-  type HotTarget,
-  hotTargetOf,
-  hotWarmUpChecks,
-} from './keys.ts'
+import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf } from './keys.ts'
+import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
 }
 
-interface Schedule {
-  warmUpMs: number
-  measuredMs: number
-}
-
 const warmUpVus = 50
-const measuredVus = 200
 const writerVus = 10
-const batchVus = 10
 const questionVuSeconds = { warmUp: 0.5, measured: 2 }
 const settledAfterMs = 200
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
@@ -150,38 +134,30 @@ const measuredHotScenarios = (target: HotTarget) => (target === 'document' ? hot
 
 const drainedIn = (target: HotTarget) => (target === 'document' ? ['warmUp', ...hotBurstNames] : ['warmUp'])
 
-function burst(exec: string, startMs: number, durationMs: number, iterations: number, vus: number): SharedIterationsScenario {
-  return { executor: 'shared-iterations', exec, vus, iterations, startTime: at(startMs), maxDuration: at(durationMs), gracefulStop: '0s' }
-}
-
-function hotDocumentBursts({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterationsScenario> {
-  const slotMs = (measuredMs - hotLeadInMs) / hotDocuments.length
-  return {
-    warmUp: { ...burst('warmUpHotDocument', 0, warmUpMs, hotWarmUpChecks, measuredVus), tags: { phase: 'warmUp' } },
-    ...Object.fromEntries(
-      hotBurstNames.map((name, index) => [
-        name,
-        {
-          ...burst('askHotDocument', warmUpMs + hotLeadInMs + index * slotMs, slotMs, hotSubjects, measuredVus),
-          env: { HOT_BURST: String(index) },
-          tags: { phase: 'measured' },
-        },
-      ]),
-    ),
+function scenarioOf(scheduled: Burst | Arrivals): SharedIterationsScenario | ConstantArrivalRateScenario {
+  if (scheduled.executor === 'arrivals') {
+    const { exec, rate, startMs, durationMs, vus, tags } = scheduled
+    return { ...arrivals(exec, rate, startMs, durationMs, vus), tags }
   }
-}
-
-function hotFolderBatches(times: Schedule): Record<string, SharedIterationsScenario | ConstantArrivalRateScenario> {
+  const { exec, vus, iterations, startMs, maxDurationMs, gracefulStopMs, env, tags } = scheduled
   return {
-    warmUp: { ...burst('askHotFolder', 0, times.warmUpMs, hotFolderWarmUpBatches, hotFolderWarmUpBatches), tags: { phase: 'warmUp' } },
-    measured: { ...arrivals('askHotFolder', countSetting('RATE'), times.warmUpMs, times.measuredMs, batchVus), tags: { phase: 'measured' } },
+    executor: 'shared-iterations',
+    exec,
+    vus,
+    iterations,
+    startTime: at(startMs),
+    maxDuration: at(maxDurationMs),
+    gracefulStop: at(gracefulStopMs),
+    env,
+    tags,
   }
 }
 
 export function hotOptions(target: HotTarget): Options {
   const times = schedule()
+  const planned = target === 'document' ? hotDocumentBursts(times) : hotFolderScenarios(times, countSetting('RATE'))
   return {
-    scenarios: { ...(target === 'document' ? hotDocumentBursts(times) : hotFolderBatches(times)), ...edges(times) },
+    scenarios: { ...Object.fromEntries(Object.entries(planned).map(([name, scheduled]) => [name, scenarioOf(scheduled)])), ...edges(times) },
     thresholds: {
       'http_req_duration{phase:measured}': ['max>=0'],
       'http_reqs{phase:measured}': ['count>=0'],

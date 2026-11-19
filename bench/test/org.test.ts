@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { hotDocuments, hotFolder, hotLeadInMs, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotDocumentBursts, hotFolderScenarios } from '../k6/schedules.ts'
 import { hotNotValidBecause, hotServer } from '../src/hot.ts'
 import { e4Runs, experiment } from '../src/experiments.ts'
-import { type HotClient, parseHotSummary } from '../src/k6.ts'
+import { type HotClient, type K6Script, parseHotSummary } from '../src/k6.ts'
 import { cacheGrowthOf } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
-import { shortestRunSeconds } from '../src/sampling.ts'
 import { hotScript } from '../src/scripts.ts'
 import { runName } from '../src/session-rules.ts'
 import { statsSince } from '../src/stats.ts'
@@ -65,12 +65,49 @@ describe("E4's cells", () => {
     expect(hottest.slice(0, 6)).toEqual([...hotDocuments, hotWarmUpDocument])
   })
 
-  it('measure each hot cell for at least as long as the quiet check needs, the hot document in five slots of over 10 s after a lead-in', () => {
-    const document = hotScript({ target: 'document', dedup: true }, '/reads')
+  const scheduleOf = ({ warmUpSeconds, seconds }: K6Script) => ({ warmUpMs: warmUpSeconds * 1000, measuredMs: seconds * 1000 })
+
+  it('warm the hot document up with a burst that has its 2 s to drain, then give each hot document a 12.8 s slot after a 1 s lead-in, the last one ending with the measured part', () => {
+    const bursts = hotDocumentBursts(scheduleOf(hotScript({ target: 'document', dedup: true }, '/reads')))
+
+    expect(
+      Object.entries(bursts).map(([name, { exec, iterations, startMs, maxDurationMs, gracefulStopMs, env }]) => [
+        name,
+        exec,
+        iterations,
+        startMs,
+        maxDurationMs,
+        gracefulStopMs,
+        env,
+      ]),
+    ).toEqual([
+      ['warmUp', 'warmUpHotDocument', 1000, 0, 2000, 0, {}],
+      ['burst0', 'askHotDocument', 10_000, 3000, 12_800, 0, { HOT_BURST: '0' }],
+      ['burst1', 'askHotDocument', 10_000, 15_800, 12_800, 0, { HOT_BURST: '1' }],
+      ['burst2', 'askHotDocument', 10_000, 28_600, 12_800, 0, { HOT_BURST: '2' }],
+      ['burst3', 'askHotDocument', 10_000, 41_400, 12_800, 0, { HOT_BURST: '3' }],
+      ['burst4', 'askHotDocument', 10_000, 54_200, 12_800, 0, { HOT_BURST: '4' }],
+    ])
+    expect(Object.values(bursts).map(({ tags }) => tags.phase)).toEqual(['warmUp', ...hotDocuments.map(() => 'measured')])
+  })
+
+  it('give the hot folder its own 10 s for the two warm-up batches to drain, then send two batches a second for the measured 70 s', () => {
     const folder = hotScript({ target: 'folder', dedup: true }, '/reads')
 
-    expect([document.seconds, folder.seconds].every((seconds) => seconds >= shortestRunSeconds)).toBe(true)
-    expect((document.seconds * 1000 - hotLeadInMs) / hotDocuments.length).toBeGreaterThan(10_000)
+    expect(hotFolderScenarios(scheduleOf(folder), Number(folder.settings.RATE))).toEqual({
+      warmUp: {
+        executor: 'burst',
+        exec: 'askHotFolder',
+        vus: 2,
+        iterations: 2,
+        startMs: 0,
+        maxDurationMs: 10_000,
+        gracefulStopMs: 0,
+        env: {},
+        tags: { phase: 'warmUp' },
+      },
+      measured: { executor: 'arrivals', exec: 'askHotFolder', rate: 2, vus: 10, startMs: 10_000, durationMs: 70_000, tags: { phase: 'measured' } },
+    })
   })
 
   it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {
