@@ -124,18 +124,28 @@ describe('the clock rule', () => {
 })
 
 describe('the check before a session', () => {
-  it('lets a quiet laptop start, ignoring Docker, the VM, its WSL plumbing, the terminal and the Claude sessions that watch the runs', () => {
+  it('lets a quiet laptop start, ignoring Docker, the VM, its WSL plumbing and the terminal', () => {
     const busy = [
       { name: 'vmmemWSL', percentOfMachine: 20 },
-      { name: 'claude', percentOfMachine: 0.6 },
-      { name: 'claude#1', percentOfMachine: 0.5 },
       { name: 'com.docker.backend', percentOfMachine: 2 },
       { name: 'wslrelay', percentOfMachine: 1.1 },
       { name: 'Docker Desktop', percentOfMachine: 1.5 },
       { name: 'WindowsTerminal', percentOfMachine: 1.2 },
     ]
 
-    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0))).toEqual({ refuse: [], wait: [], notes: [] })
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), [])).toEqual({ refuse: [], wait: [], notes: [] })
+  })
+
+  it('also ignores the processes this machine names as expected, adding up their instances first', () => {
+    const busy = [
+      { name: 'Watcher', percentOfMachine: 0.6 },
+      { name: 'Watcher#1', percentOfMachine: 0.5 },
+    ]
+
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), ['watcher']).refuse).toEqual([])
+    expect(sessionVerdict(aState({ busy }), aWindowsSample(0), aVmSample(0), []).refuse).toEqual([
+      'these Windows processes use more than 1% of the machine: watcher at 1.1%',
+    ])
   })
 
   it('refuses a laptop on battery, busy with other work, short of memory or disk, or under pressure', () => {
@@ -143,6 +153,7 @@ describe('the check before a session', () => {
       aState({ pluggedIn: false, freeDiskCGb: 9.5, busy: [{ name: 'chrome#2', percentOfMachine: 4 }] }),
       aWindowsSample(0, { availableMb: 5 * 1024 }),
       aVmSample(0, { cpuSome: 7, ioSome: 5 }),
+      [],
     )
 
     expect(verdict.refuse).toEqual([
@@ -157,7 +168,7 @@ describe('the check before a session', () => {
 
   it("adds up a process's instances before the 1% rule, and counts any Hyper-V VM but WSL's as other work", () => {
     const renderers = Array.from({ length: 4 }, (_, n) => ({ name: `chrome#${String(n + 1)}`, percentOfMachine: 0.6 }))
-    const verdict = sessionVerdict(aState({ busy: [...renderers, { name: 'vmmem', percentOfMachine: 3 }] }), aWindowsSample(0), aVmSample(0))
+    const verdict = sessionVerdict(aState({ busy: [...renderers, { name: 'vmmem', percentOfMachine: 3 }] }), aWindowsSample(0), aVmSample(0), [])
 
     expect(verdict.refuse).toEqual(['these Windows processes use more than 1% of the machine: chrome at 2.4%, vmmem at 3.0%'])
   })
@@ -174,6 +185,7 @@ describe('the check before a session', () => {
       }),
       aWindowsSample(0),
       aVmSample(0),
+      [],
     )
 
     expect(verdict).toEqual({

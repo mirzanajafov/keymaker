@@ -42,7 +42,7 @@ export interface SessionVerdict {
   notes: string[]
 }
 
-const expectedProcesses = /^(vmmemwsl|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole|claude)$/
+const expectedProcesses = /^(vmmemwsl|wsl|wslhost|wslrelay|wslservice|com\.docker\..*|docker desktop|windowsterminal|openconsole)$/
 const maintenanceProcesses = /^(msmpeng|tiworker|trustedinstaller)$/
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 const processName = (name: string) => name.toLowerCase().replace(/#\d+$/, '')
@@ -100,11 +100,11 @@ export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referencePro
   return noise.flatMap(([broken, reason]) => (broken ? [reason] : []))
 }
 
-export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample, latestVm: VmSample): SessionVerdict {
+export function sessionVerdict(state: WindowsState, latestWindows: WindowsSample, latestVm: VmSample, expectedHere: readonly string[]): SessionVerdict {
   const busy = byName(state.busy).filter(({ percentOfMachine }) => percentOfMachine > quietLimits.busyProcessPercent)
   const named = (processes: readonly BusyProcess[]) => processes.map(({ name, percentOfMachine }) => `${name} at ${percentOfMachine.toFixed(1)}%`).join(', ')
   const maintenance = busy.filter(({ name }) => maintenanceProcesses.test(name))
-  const unexpected = busy.filter(({ name }) => !expectedProcesses.test(name) && !maintenanceProcesses.test(name))
+  const unexpected = busy.filter(({ name }) => !expectedProcesses.test(name) && !expectedHere.includes(name) && !maintenanceProcesses.test(name))
   const refusals: [boolean, string][] = [
     [!state.pluggedIn, 'the laptop is on battery'],
     [unexpected.length > 0, `these Windows processes use more than ${String(quietLimits.busyProcessPercent)}% of the machine: ${named(unexpected)}`],

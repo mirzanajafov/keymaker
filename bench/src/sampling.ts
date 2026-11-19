@@ -12,7 +12,7 @@ export interface Sampling {
 }
 
 export interface SessionStart {
-  windows: WindowsState
+  windows: Omit<WindowsState, 'busy'>
   notes: string[]
 }
 
@@ -31,6 +31,10 @@ const settleMs = 30_000
 const maintenanceRecheckMs = 60_000
 const maintenanceWaitMs = 30 * 60_000
 const lateSampleWaitMs = 3 * sampleEverySeconds * 1000
+const expectedHere = (process.env.BENCH_EXPECTED_PROCESSES ?? '')
+  .split(',')
+  .map((name) => name.trim().toLowerCase())
+  .filter((name) => name !== '')
 
 export const shortestRunSeconds = (quietLimits.minSamples + 1) * sampleEverySeconds
 
@@ -53,12 +57,12 @@ export async function waitUntilQuiet(sampling: Sampling): Promise<SessionStart> 
   const deadline = Date.now() + maintenanceWaitMs
   await sleep(Math.max(0, sampling.startedAt + settleMs - Date.now()))
   for (;;) {
-    const windows = await readWindowsState()
+    const { busy, ...windows } = await readWindowsState()
     failed(sampling)
     const latestWindows = sampling.windows.samples.at(-1)
     const latestVm = vmSamples(sampling.vm.samples).at(-1)
     if (latestWindows === undefined || latestVm === undefined) throw new Error(`the samplers read nothing in the first ${String(settleMs / 1000)} s`)
-    const { refuse, wait, notes } = sessionVerdict(windows, latestWindows, latestVm)
+    const { refuse, wait, notes } = sessionVerdict({ ...windows, busy }, latestWindows, latestVm, expectedHere)
     if (refuse.length > 0) throw new Error(['the laptop is not quiet enough for a session:', ...refuse].join('\n- '))
     if (wait.length === 0) return { windows, notes }
     if (Date.now() > deadline) throw new Error(`still waiting after ${String(maintenanceWaitMs / 60_000)} minutes: ${wait.join(', ')}`)
