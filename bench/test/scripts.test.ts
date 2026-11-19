@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { anchor, churnLoad, e4Runs, experiment, experiments, floor, type MeasuredRun } from '../src/experiments.ts'
+import { anchor, churnLoad, experiment, experiments, floor, type MeasuredRun } from '../src/experiments.ts'
 import { k6Environment } from '../src/k6.ts'
 import { shortestRunSeconds } from '../src/sampling.ts'
-import { checksScript, churnScript, e4RateToCheck, emptyScript, hotScript, orgScript, scriptOf, sessionScripts, stepOf, writesScript } from '../src/scripts.ts'
+import { checksScript, churnScript, emptyScript, hotScript, orgScript, scriptOf, sessionScripts, stepOf, writesScript } from '../src/scripts.ts'
 
 const readsDir = '/shared/org-questions'
 
@@ -64,7 +64,7 @@ describe('the k6 starts ci.sh inspects', () => {
   const scripts = sessionScripts(readsDir)
 
   it("include every run a session can start, the anchor, each step of every ladder and e4's cells included, once each", () => {
-    const planned = [...experiments.flatMap(({ runs }) => runs), ...e4Runs(e4RateToCheck)]
+    const planned = experiments.flatMap(({ runs }) => runs)
     const runs = [
       { check: anchor },
       ...planned.flatMap((run): MeasuredRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run])),

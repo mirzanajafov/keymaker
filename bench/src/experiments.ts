@@ -56,7 +56,7 @@ const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[])
 
 const freshnesses: Freshness[] = ['fully_consistent', { quantumMs: 100 }, { quantumMs: 1000 }, { quantumMs: 5000 }, { quantumMs: 10_000 }]
 
-export const e4Runs = (rate: number): Run[] => [
+const e4Runs = (rate: number): Run[] => [
   ...freshnesses.map((freshness) => ({ org: { rate, seconds: 70, freshness, dedup: true } })),
   ...hotTargets.flatMap((target) => [true, false].map((dedup) => ({ hot: { target, dedup } }))),
 ]
@@ -101,6 +101,7 @@ export const experiments: Experiment[] = [
     idleWindow: false,
   },
   { name: 'e4l', runs: [{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true }, rates: ladderRates } }], idleWindow: false },
+  { name: 'e4', runs: e4Runs(100), idleWindow: false },
   { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]
 
