@@ -30,6 +30,8 @@ export interface RunQuiet {
   outsideVmMaxPercent: number
   othersCoresMean: number
   othersCoresMax: number
+  unattributedCoresMean: number
+  unattributedCoresMax: number
   othersIoMBpsMax: number
   vmCoresMean: number
   vmmemCoresMean: number
@@ -68,6 +70,8 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
     outsideVmMaxPercent: Math.max(...windowsInside.map(({ outsideVmPercent }) => outsideVmPercent)),
     othersCoresMean: mean(vmInside.map(({ othersCores }) => othersCores)),
     othersCoresMax: Math.max(...vmInside.map(({ othersCores }) => othersCores)),
+    unattributedCoresMean: mean(vmInside.map(({ unattributedCores }) => unattributedCores)),
+    unattributedCoresMax: Math.max(...vmInside.map(({ unattributedCores }) => unattributedCores)),
     othersIoMBpsMax: Math.max(...vmInside.map(({ othersIoMBps }) => othersIoMBps)),
     vmCoresMean: mean(vmInside.map(({ vmCores }) => vmCores)),
     vmmemCoresMean: mean(windowsInside.map(({ vmCores }) => vmCores)),

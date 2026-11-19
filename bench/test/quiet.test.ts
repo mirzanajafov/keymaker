@@ -19,6 +19,7 @@ const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => (
   at,
   vmCores: 1,
   othersCores: 0.1,
+  unattributedCores: 0.05,
   othersIoMBps: 0.2,
   cpuSome: 0.5,
   ioSome: 0.5,
