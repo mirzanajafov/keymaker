@@ -1,6 +1,6 @@
 import { type Outcome, rerunInAttempts } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, cpuMicrosIn, type EmptyTarget, runEmpty } from './k6.ts'
+import { type ClientResult, cpuMicrosIn, emptyScript, type EmptyTarget, runEmpty } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { measuredOn, type Server, validRun } from './stage.ts'
@@ -67,7 +67,7 @@ async function runEmptyFloor(
   const server: Server = target === 'nest' ? { service: { world: 'direct', switches: { checkCaches: false, groupMode: 'walk' } } } : 'bare'
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => ({
-    measured: await runEmpty(lab, target, rate, seconds, rawDir),
+    measured: await runEmpty(lab, emptyScript(target, rate, seconds), rawDir),
     clockReference: undefined,
   }))
   const { client } = measured

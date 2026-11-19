@@ -3,7 +3,7 @@ import { oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type OrgCell, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type OrgCell, orgScript, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
@@ -95,11 +95,10 @@ export async function runOrgCell(
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
+  const k6 = orgScript(cell, `/raw/${questions.dir}`)
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () =>
-    accounted(lab, server, () => runOrg(lab, cell, questions.dir, rawDir), cellClock),
-  )
+  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = measured
   if (client.reads !== undefined && client.reads.wrongAnswers > 0) {
     throw new Error(`the service answered ${String(client.reads.wrongAnswers)} of org's sampled checks unlike the oracle`)

@@ -54,7 +54,7 @@ export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world
 const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[]): Run[] =>
   worlds.flatMap(([world, modes]) => modes.map((mode) => ({ churn: churnLoad(world, mode) })))
 
-const experiments: Experiment[] = [
+export const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
     name: 'e0',

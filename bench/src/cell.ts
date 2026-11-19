@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
-import { adminUrl, type Lab, type Switches } from './lab.ts'
+import { type ClientResult, type K6Script, questionSettings, type RequestLog, runChecks } from './k6.ts'
+import { adminUrl, type Lab, serviceUrlInLab, type Switches } from './lab.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
@@ -49,6 +49,11 @@ export interface CellResult {
 
 const noiseRetries = 3
 
+export function checksScript(cell: Cell): K6Script {
+  const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
+  return { script: 'check.ts', settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) }, seconds: cell.seconds }
+}
+
 export async function runCell(
   lab: Lab,
   sampling: Sampling,
@@ -57,11 +62,11 @@ export async function runCell(
   requests: RequestLog,
   cellClock?: number,
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
-  const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
+  const k6 = checksScript(cell)
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
-    const counted = await accounted(lab, server, () => runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests), cellClock)
+    const counted = await accounted(lab, server, () => runChecks(lab, k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
