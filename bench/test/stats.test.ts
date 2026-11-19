@@ -9,10 +9,21 @@ function aHistogram(...times: number[]): HistogramSnapshot {
   return histogram.snapshot()
 }
 
-function someStats(evaluationMs: number[], checkQueries: number, answerHits: number): ServiceStats {
+function indexStats(lagMs: number[], unnestMs: number[], memberships: number, lagsBelowZero = 0): ServiceStats['groupIndex'] {
+  return {
+    apply: { member: aHistogram(), nest: aHistogram(), unnest: aHistogram(...unnestMs) },
+    lag: aHistogram(...lagMs),
+    lagsBelowZero,
+    entries: { memberships, descendantPairs: 3, history: 0 },
+    builtInMs: 12,
+  }
+}
+
+function someStats(evaluationMs: number[], checkQueries: number, answerHits: number, groupIndex = indexStats([], [], 0)): ServiceStats {
   return {
     checks: { evaluation: aHistogram(...evaluationMs), cache: { answerHits } },
     database: { checkQueries, poolWait: aHistogram(0.02) },
+    groupIndex,
     eventLoopDelay: aHistogram(0.5),
     cpuMicros: checkQueries * 1000,
   }
@@ -28,6 +39,15 @@ describe("a run's service stats", () => {
     expect(run.database.checkQueries).toBe(30)
     expect(run.cpuMicros).toBe(30_000)
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
+  })
+
+  it("carry the group index's apply times and lag as differences, and what it holds as of the read after the run", () => {
+    const run = statsSince(someStats([], 0, 0, indexStats([2], [], 10)), someStats([], 0, 0, indexStats([2, 3, 40], [7], 14, 2)))
+
+    expect(run.groupIndex.lag).toMatchObject({ count: 2, sumMs: 43 })
+    expect(run.groupIndex.lagsBelowZero).toBe(2)
+    expect([run.groupIndex.apply.member.count, run.groupIndex.apply.unnest.count]).toEqual([0, 1])
+    expect(run.groupIndex.entries).toEqual({ memberships: 14, descendantPairs: 3, history: 0 })
   })
 
   it('give a percentile as the upper bound of the bucket that holds it', () => {

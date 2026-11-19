@@ -1,9 +1,16 @@
 import type { GroupMode } from '../config.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { RelationRef, Schema } from '../schema/schema.ts'
+import { Histogram } from '../stats/histogram.ts'
 import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
 
 export type IndexCoverage = 'covered' | 'behind' | 'pruned'
+
+export interface IndexEntries {
+  memberships: number
+  descendantPairs: number
+  history: number
+}
 
 export function indexedRelations({ groupLike }: Pick<Schema, 'groupLike'>, groupMode: GroupMode): readonly RelationRef[] {
   return groupMode === 'index' ? groupLike : []
@@ -20,6 +27,12 @@ interface Version {
 class VersionedSets {
   private readonly current = new Map<string, { from: Revision; members: ReadonlySet<string> }>()
   private readonly history = new Map<string, Version[]>()
+  private currentEntries = 0
+  private historyEntries = 0
+
+  get entries(): { current: number; history: number } {
+    return { current: this.currentEntries, history: this.historyEntries }
+  }
 
   at(key: string, snapshot: Revision): ReadonlySet<string> {
     const now = this.current.get(key)
@@ -37,14 +50,23 @@ class VersionedSets {
       const versions = this.history.get(key) ?? []
       versions.push({ from: now.from, to: revision, members: now.members })
       this.history.set(key, versions)
+      this.historyEntries += now.members.size
     }
+    this.currentEntries += members.size - (now?.members.size ?? 0)
     if (members.size === 0) this.current.delete(key)
     else this.current.set(key, { from: revision, members })
   }
 
   prune(below: Revision): void {
     for (const [key, versions] of this.history) {
-      const kept = versions.filter(({ to }) => to > below)
+      let dropped = 0
+      const kept = versions.filter(({ to, members }) => {
+        if (to > below) return true
+        dropped += members.size
+        return false
+      })
+      if (kept.length === versions.length) continue
+      this.historyEntries -= dropped
       if (kept.length === 0) this.history.delete(key)
       else this.history.set(key, kept)
     }
@@ -127,6 +149,12 @@ class NestedGroups implements IndexedRelation {
     this.descendants.prune(below)
   }
 
+  entries(): IndexEntries {
+    const memberships = this.memberOf.entries
+    const descendants = this.descendants.entries
+    return { memberships: memberships.current, descendantPairs: descendants.current, history: memberships.history + descendants.history }
+  }
+
   private ancestorsOf(group: string): Set<string> {
     return breadthFirst(group, this.parents, true)
   }
@@ -176,6 +204,7 @@ function breadthFirst(start: string, edges: ReadonlyMap<string, ReadonlySet<stri
 }
 
 export class GroupIndex {
+  readonly applyTimes = { member: new Histogram(), nest: new Histogram(), unnest: new Histogram() }
   private readonly relations = new Map<string, NestedGroups>()
   private oldest = 0n
   private appliedThrough = 0n
@@ -203,6 +232,17 @@ export class GroupIndex {
     return this.appliedThrough
   }
 
+  entries(): IndexEntries {
+    const total = { memberships: 0, descendantPairs: 0, history: 0 }
+    for (const nested of this.relations.values()) {
+      const { memberships, descendantPairs, history } = nested.entries()
+      total.memberships += memberships
+      total.descendantPairs += descendantPairs
+      total.history += history
+    }
+    return total
+  }
+
   relation(type: string, relation: string): IndexedRelation | undefined {
     return this.relations.get(relationKey(type, relation))
   }
@@ -226,13 +266,17 @@ export class GroupIndex {
   private change(op: Change['op'], { objectType, objectId, relation, subjectType, subjectId, subjectRelation }: Tuple, revision: Revision): void {
     const nested = this.relations.get(relationKey(objectType, relation))
     if (!nested) return
+    const started = performance.now()
     if (subjectRelation === '') {
       if (op === 'create') nested.addMember(objectId, memberKey(subjectType, subjectId), revision)
       else nested.removeMember(objectId, memberKey(subjectType, subjectId), revision)
+      this.applyTimes.member.record(performance.now() - started)
     } else if (op === 'create') {
       nested.nest(objectId, subjectId, revision)
+      this.applyTimes.nest.record(performance.now() - started)
     } else {
       nested.unnest(objectId, subjectId, revision)
+      this.applyTimes.unnest.record(performance.now() - started)
     }
   }
 }

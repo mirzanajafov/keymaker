@@ -9,8 +9,8 @@ import { compileSchema } from '../src/schema/compile.ts'
 import type { RelationRef } from '../src/schema/schema.ts'
 import { Database } from '../src/store/database.ts'
 import type { Listener } from '../src/store/listener.ts'
-import { TupleStore } from '../src/store/tuple-store.ts'
-import type { Change, Revision, Tuple, Update } from '../src/store/tuples.ts'
+import { type StampedChangesRead, TupleStore } from '../src/store/tuple-store.ts'
+import type { Revision, Tuple, Update } from '../src/store/tuples.ts'
 import { aChecker, documentsSchema, groupMembers, subject } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
 import { aHold } from './support/holds.ts'
@@ -36,8 +36,8 @@ class StoreThatWritesDuringARead extends TupleStore {
     })
   }
 
-  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
-    const read = await super.readChanges(after, maxRevisions)
+  override async readChanges(after: Revision, maxRevisions: number, stamped: boolean): Promise<StampedChangesRead> {
+    const read = await super.readChanges(after, maxRevisions, stamped)
     const updates = this.duringTheNextRead
     if (updates) {
       this.duringTheNextRead = undefined
@@ -81,8 +81,8 @@ class StoreThatCountsFullReads extends TupleStore {
     return read
   }
 
-  override async readChanges(after: Revision, maxRevisions: number): Promise<{ changes: Change[]; through: Revision }> {
-    if (!this.dropTheNextChangeRead) return super.readChanges(after, maxRevisions)
+  override async readChanges(after: Revision, maxRevisions: number, stamped: boolean): Promise<StampedChangesRead> {
+    if (!this.dropTheNextChangeRead) return super.readChanges(after, maxRevisions, stamped)
     this.dropTheNextChangeRead = false
     this.droppedChangeReads += 1
     throw new Error('the connection dropped')
@@ -144,6 +144,67 @@ describe('the index consumer', () => {
 
     expect([...groupMembers(index).containing(['eng', 'backend'], una, joined)]).toEqual(['eng', 'backend'])
     expect([...groupMembers(index).containing(['eng', 'backend'], una, left)]).toEqual(['backend'])
+  })
+
+  it('records one lag for every revision it applies, each from its own stamp, however the revisions are batched', async () => {
+    const store = aStore(await aMigratedDatabase())
+    await store.write([create('group:eng#member@group:backend#member')])
+    const consumer = await aConsumer(store, 60_000)
+
+    const written = await Promise.all(['una', 'bob', 'cid'].map((user) => store.write([create(`group:backend#member@user:${user}`)])))
+    const last = written.reduce((latest, revision) => (revision > latest ? revision : latest))
+    await until(() => Promise.resolve(consumer.index.applied >= last), 'the index to apply the writes')
+
+    expect(consumer.lag.snapshot().count).toBe(3)
+    expect(consumer.lag.snapshot().sumMs).toBeLessThan(15_000)
+    expect(consumer.lagsBelowZero).toBe(0)
+    expect(consumer.index.applyTimes.member.snapshot().count).toBe(3)
+    expect(consumer.index.entries()).toEqual({ memberships: 3, descendantPairs: 1, history: 0 })
+  })
+
+  it('records no lag and reads no stamps when the index holds no relations, as under the walk and the CTE', async () => {
+    const store = aStore(await aMigratedDatabase())
+    const reads = vi.spyOn(store, 'readChanges')
+    const consumer = await IndexConsumer.start(store, [], nothingPlanted, { fullReadTimeoutMs: 10_000, pollMs: 60_000 })
+    onTestFinished(() => consumer.stop())
+
+    const joined = await store.write([create('group:backend#member@user:una')])
+    await until(() => Promise.resolve(consumer.index.applied >= joined), 'the index to follow the write')
+
+    expect(consumer.lag.snapshot().count).toBe(0)
+    expect(reads).toHaveBeenCalled()
+    expect(reads.mock.calls.every(([, , stamped]) => !stamped)).toBe(true)
+  })
+
+  it('counts a lag that reads below zero apart, rather than passing it off as an index with no lag', async () => {
+    const url = await aMigratedDatabase()
+    const store = aStore(url)
+    await store.write([create('group:eng#member@user:una')])
+    await queryRows(url, "UPDATE revisions SET written_at = clock_timestamp() + interval '1 hour' WHERE rev = 1")
+    const consumer = await aConsumer(store, 60_000)
+
+    const ahead = await store.write([create('group:eng#member@user:bob')])
+    await until(() => Promise.resolve(consumer.index.applied >= ahead), 'the index to apply the write')
+
+    expect([consumer.lag.snapshot().count, consumer.lagsBelowZero]).toEqual([1, 1])
+  })
+
+  it('times a rebuild from the full read to the index being ready, and starts its counts over', async () => {
+    const store = aStore(await aMigratedDatabase())
+    await store.write([create('group:eng#member@group:backend#member')])
+    const consumer = await aConsumer(store, 60_000)
+    const { index } = consumer
+    const builtAtStart = consumer.builtInMs
+    const unnested = await store.write([remove('group:eng#member@group:backend#member')])
+    await until(() => Promise.resolve(index.applied >= unnested), 'the index to apply the removal')
+    expect(index.entries()).toEqual({ memberships: 0, descendantPairs: 0, history: 1 })
+
+    consumer.rebuild()
+    await until(() => Promise.resolve(index.coverage(unnested - 1n) === 'pruned'), 'the index to rebuild')
+
+    expect(index.entries()).toEqual({ memberships: 0, descendantPairs: 0, history: 0 })
+    expect(consumer.builtInMs).toBeGreaterThan(0)
+    expect(consumer.builtInMs).not.toBe(builtAtStart)
   })
 
   it('reads again at once when a write commits while it is reading, instead of waiting for the poll', async () => {
