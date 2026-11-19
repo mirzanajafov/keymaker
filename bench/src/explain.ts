@@ -1,4 +1,4 @@
-import { holdingSql, subjectsSql } from '@keymaker/service/store/check-reads'
+import { containingSql, holdingSql, subjectsSql } from '@keymaker/service/store/check-reads'
 import pg from 'pg'
 import { fieldsOf } from './json.ts'
 
@@ -92,6 +92,11 @@ async function walkStatements(client: pg.Client): Promise<WalkStatement[]> {
       params: ['group', widest, 'member', snapshot, 'user', member, ''],
     },
     { statement: 'subjects: the parents of 100 folders below the top layer', sql: subjectsSql('objects'), params: ['folder', nested, 'parent', snapshot] },
+    {
+      statement: 'containing: every group that holds one member of the widest groups, climbing the nesting',
+      sql: containingSql,
+      params: ['group', 'member', snapshot, 'user', member, ''],
+    },
   ]
 }
 

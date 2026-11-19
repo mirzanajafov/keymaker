@@ -26,7 +26,7 @@ services:
       DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker}
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       CHECK_CACHES: ${CHECK_CACHES:-on}
-      GROUP_INDEX: ${GROUP_INDEX:-on}
+      GROUP_MODE: ${GROUP_MODE:-index}
     ports:
       - "127.0.0.1:3161:3160"
 

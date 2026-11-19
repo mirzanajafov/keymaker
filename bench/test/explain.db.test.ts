@@ -13,7 +13,7 @@ describe("EXPLAIN of the walk's statements", () => {
 
     const explained = await explainWalk(url)
 
-    expect(explained.map(({ statement }) => statement)).toHaveLength(6)
+    expect(explained.map(({ statement }) => statement)).toHaveLength(7)
     for (const { statement, firstTouch, repeat, plan } of explained) {
       expect(firstTouch.executionMs, statement).toBeGreaterThanOrEqual(0)
       expect(repeat.rows, statement).toBeGreaterThan(0)

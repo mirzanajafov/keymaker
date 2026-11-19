@@ -39,11 +39,12 @@ describe('a session', () => {
     expect([...shuffled(cells, 3)].sort()).toEqual(cells)
   })
 
-  it('names a cell by its world, its subject and the switches it turns off', () => {
+  it('names a cell by its world, its subject, the caches it turns off and how it answers groups', () => {
     expect(cellName(anchor)).toBe('depth-1-allowed')
-    expect(cellName({ ...anchor, world: 'depth-8', subject: 'denied', switches: { checkCaches: false, groupIndex: false } })).toBe(
+    expect(cellName({ ...anchor, world: 'depth-8', subject: 'denied', switches: { checkCaches: false, groupMode: 'walk' } })).toBe(
       'depth-8-denied-no-caches-no-index',
     )
+    expect(cellName({ ...anchor, switches: { checkCaches: false, groupMode: 'cte' } })).toBe('depth-1-allowed-no-caches-cte')
   })
 
   it('takes the next number after every session it finds, stood or sent back', () => {

@@ -1,3 +1,4 @@
+import { groupModes } from '@keymaker/service/config'
 import type { Cell } from './cell.ts'
 import type { EmptyTarget } from './k6.ts'
 
@@ -17,15 +18,22 @@ export interface Experiment {
   relativeTo?: string
 }
 
-export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, seconds: 70, switches: { checkCaches: true, groupIndex: true } }
+export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, seconds: 70, switches: { checkCaches: true, groupMode: 'index' } }
 
-const walkOnly = { checkCaches: false, groupIndex: false }
+const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
 const subjects = ['allowed', 'denied'] as const
 const latencyRate = 50
 const ladderRates = [100, 200, 400, 800, 1600, 3200]
 
 const latencyCells = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) => subjects.map((subject) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: walkOnly } })))
+
+const threeWays = (worlds: readonly string[]): Run[] =>
+  worlds.flatMap((world) =>
+    subjects.flatMap((subject) =>
+      groupModes.map((groupMode) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: { checkCaches: false, groupMode } } })),
+    ),
+  )
 
 const ladders = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) => subjects.map((subject) => ({ ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates: ladderRates } })))
@@ -51,6 +59,12 @@ const experiments: Experiment[] = [
     ],
     idleWindow: false,
     relativeTo: 'width-10',
+  },
+  {
+    name: 'e3',
+    runs: threeWays(['depth-1', 'depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000']),
+    idleWindow: false,
+    relativeTo: 'depth-1',
   },
 ]
 

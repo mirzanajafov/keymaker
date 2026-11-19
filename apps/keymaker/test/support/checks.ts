@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { GroupMode } from '../../src/config.ts'
 import { onTestFinished } from 'vitest'
 import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
 import { GroupIndex, type IndexedRelation } from '../../src/groups/group-index.ts'
@@ -17,12 +18,14 @@ export function aCheckerWith(
     source = documentsSchema,
     deadlineMs = checkDeadlineMs,
     groups = new GroupIndex([], [], 0n, nothingPlanted),
-  }: { source?: string; deadlineMs?: number; groups?: GroupIndex } = {},
+    groupMode = 'index',
+    statementTimeoutMs = checkDeadlineMs,
+  }: { source?: string; deadlineMs?: number; groups?: GroupIndex; groupMode?: GroupMode; statementTimeoutMs?: number } = {},
 ): { checker: Checker; reads: CheckReads } {
-  const database = new Database(url, checkDeadlineMs)
+  const database = new Database(url, statementTimeoutMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs }), reads }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode }), reads }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {

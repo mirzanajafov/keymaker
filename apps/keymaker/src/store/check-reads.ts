@@ -17,6 +17,17 @@ export const holdingSql = `SELECT object_id FROM tuples
        WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
          AND subject_type = $5 AND subject_id = $6 AND subject_relation = $7`
 
+export const containingSql = `WITH RECURSIVE containing(object_id) AS (
+         SELECT object_id FROM tuples
+          WHERE subject_type = $4 AND subject_id = $5 AND subject_relation = $6
+            AND object_type = $1 AND relation = $2 AND ${visibleAt('$3')}
+         UNION
+         SELECT tuples.object_id FROM tuples JOIN containing
+             ON tuples.subject_type = $1 AND tuples.subject_id = containing.object_id AND tuples.subject_relation = $2
+          WHERE tuples.object_type = $1 AND tuples.relation = $2 AND ${visibleAt('$3')}
+       )
+       SELECT object_id FROM containing`
+
 export function subjectsSql(kind: 'usersets' | 'objects'): string {
   return `SELECT object_id, subject_type, subject_id, subject_relation FROM tuples
        WHERE object_type = $1 AND object_id = ANY($2) AND relation = $3 AND ${visibleAt('$4')}
@@ -30,6 +41,11 @@ export class CheckReads {
 
   async holding(objectType: string, objectIds: readonly string[], relation: string, subject: SubjectRef, snapshot: Revision): Promise<string[]> {
     const rows = await this.query<{ object_id: string }>(holdingSql, [objectType, objectIds, relation, snapshot, subject.type, subject.id, subject.relation])
+    return rows.map((row) => row.object_id)
+  }
+
+  async containing(groupType: string, relation: string, subject: SubjectRef, snapshot: Revision): Promise<string[]> {
+    const rows = await this.query<{ object_id: string }>(containingSql, [groupType, relation, snapshot, subject.type, subject.id, subject.relation])
     return rows.map((row) => row.object_id)
   }
 

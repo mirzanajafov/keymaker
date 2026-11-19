@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Checker, type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import type { GroupMode } from '@keymaker/service/config'
 import { type SweepOutcome, Sweeper } from '@keymaker/service/gc/sweeper'
+import { indexedRelations } from '@keymaker/service/groups/group-index'
 import { IndexConsumer } from '@keymaker/service/groups/index-consumer'
 import { type Consistency, Snapshots } from '@keymaker/service/check/snapshots'
 import { lookupPage } from '@keymaker/service/api/lookup-page'
@@ -40,6 +42,7 @@ export interface SystemOptions {
   deadlineMs?: number
   world?: Update[]
   sweepEveryMs?: number
+  groupMode?: GroupMode
 }
 
 interface Clock {
@@ -104,7 +107,7 @@ export class Recorder {
   private static async startOn(
     database: Database,
     schema: Schema,
-    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs }: SystemOptions,
+    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs, groupMode = 'index' }: SystemOptions,
   ): Promise<Recorder> {
     const before = preciseNow()
     const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
@@ -120,13 +123,13 @@ export class Recorder {
     const sentAt = clock.now()
     const worldAt = world.length === 0 ? undefined : await pauseLog.currentWrite.run(worldWrite, () => store.write(world))
     const ackAt = clock.now()
-    const consumer = await IndexConsumer.start(store, schema.groupLike, planted, { fullReadTimeoutMs: checkDeadlineMs })
+    const consumer = await IndexConsumer.start(store, indexedRelations(schema, groupMode), planted, { fullReadTimeoutMs: checkDeadlineMs })
     const sweeper =
       sweepEveryMs === undefined
         ? new Sweeper(store, snapshots, consumer.index, planted, 0)
         : Sweeper.start(store, snapshots, consumer.index, planted, { windowMs: 0, everyMs: sweepEveryMs })
     const reads = new CheckReads(database)
-    const checker = new Checker(schema, reads, planted, consumer.index, { deadlineMs })
+    const checker = new Checker(schema, reads, planted, consumer.index, { deadlineMs, groupMode })
     const expander = new Expander(schema, reads, planted, deadlineMs)
     const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
     const watch = await Watch.start(store)

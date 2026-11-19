@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type CheckQuestion, checkDeadlineMs } from '@keymaker/service/check/checker'
+import type { GroupMode } from '@keymaker/service/config'
 import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
@@ -28,6 +29,7 @@ export interface HarnessRun {
   bugs?: readonly PlantedBug[]
   stopWhen?: (history: History) => boolean
   deadlineMs?: number
+  groupMode?: GroupMode
 }
 
 const clients = 8
@@ -142,13 +144,23 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
   }
 }
 
-export async function runHarness({ url, schema, seed, durationMs, bugs = [], stopWhen, deadlineMs = checkDeadlineMs }: HarnessRun): Promise<History> {
+export async function runHarness({
+  url,
+  schema,
+  seed,
+  durationMs,
+  bugs = [],
+  stopWhen,
+  deadlineMs = checkDeadlineMs,
+  groupMode = 'index',
+}: HarnessRun): Promise<History> {
   const delays = new Random(seed ^ 0x5eed)
   let nextStall = Number.POSITIVE_INFINITY
   const recorder = await Recorder.start(url, schema, {
     bugs,
     quantumMs,
     deadlineMs,
+    groupMode,
     sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {

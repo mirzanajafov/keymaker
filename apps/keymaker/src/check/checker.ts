@@ -1,3 +1,4 @@
+import type { GroupMode } from '../config.ts'
 import { KeymakerError } from '../errors.ts'
 import type { GroupIndex, IndexCoverage } from '../groups/group-index.ts'
 import type { Planted } from '../planted/planted.ts'
@@ -28,6 +29,7 @@ export interface TraceNode {
   readCached: string[]
   readJoined: string[]
   index: IndexCoverage | undefined
+  cte: boolean
   cut: string[]
   children: TraceNode[]
   ms: number
@@ -49,6 +51,7 @@ export interface CacheStats {
   indexAnswers: number
   walksPastIndex: number
   walksBelowIndex: number
+  cteAnswers: number
 }
 
 type Need = 'any' | 'all'
@@ -64,6 +67,7 @@ interface Walk {
   snapshot: Revision
   gate: Gate
   deadline: AbortSignal
+  closures: Map<string, Promise<ReadonlySet<string>>>
 }
 
 interface Frame {
@@ -102,6 +106,7 @@ interface Shared {
 interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
+  groupMode?: GroupMode
 }
 
 export const checkDeadlineMs = 5000
@@ -177,6 +182,7 @@ export class Checker {
     indexAnswers: 0,
     walksPastIndex: 0,
     walksBelowIndex: 0,
+    cteAnswers: 0,
   }
   readonly evaluation = new Histogram()
   private readonly answers = new Lru<boolean>(cachedAnswers)
@@ -192,17 +198,21 @@ export class Checker {
   private readonly readsInFlight = new InFlight<HeldSubject[]>()
   private readonly deadlineMs: number
   private readonly caches: boolean
+  private readonly cteRelations: ReadonlySet<string>
+  private readonly index: GroupIndex | undefined
   private checks = 0
 
   constructor(
     private readonly schema: Schema,
     private readonly reads: CheckReads,
     private readonly planted: Planted,
-    private readonly groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true }: CheckerOptions = {},
+    groups: GroupIndex,
+    { deadlineMs = checkDeadlineMs, caches = true, groupMode = 'index' }: CheckerOptions = {},
   ) {
     this.deadlineMs = deadlineMs
     this.caches = caches
+    this.cteRelations = new Set(groupMode === 'cte' ? schema.groupLike.map(({ type, relation }) => `${type}#${relation}`) : [])
+    this.index = groupMode === 'index' ? groups : undefined
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
     this.readKeysWithoutRevision = planted.bugs.has('read-cache-no-revision')
     this.cachesInexactAnswers = planted.bugs.has('cut-cached')
@@ -256,6 +266,7 @@ export class Checker {
       snapshot,
       gate: new Gate(queriesPerCheck),
       deadline,
+      closures: new Map(),
     }
   }
 
@@ -282,6 +293,7 @@ export class Checker {
       readCached: [],
       readJoined: [],
       index: undefined,
+      cte: false,
       cut: [],
       children: [],
       ms: 0,
@@ -453,9 +465,16 @@ export class Checker {
   }
 
   private async relation(walk: Walk, type: string, relation: string, ids: string[], here: Frame, need: Need, node: TraceNode | undefined): Promise<Outcome> {
-    const indexed = this.groups.relation(type, relation)
-    if (indexed) {
-      const coverage = this.groups.coverage(walk.snapshot)
+    if (this.cteRelations.has(`${type}#${relation}`)) {
+      const containing = await this.waitFor(walk, here.signal, this.closure(walk, type, relation))
+      this.stats.cteAnswers += ids.length
+      if (node) node.cte = true
+      const allowed = new Set(ids.filter((id) => containing.has(id)))
+      return { allowed, denied: new Map(ids.filter((id) => !allowed.has(id)).map((id) => [id, Infinity])) }
+    }
+    const indexed = this.index?.relation(type, relation)
+    if (this.index && indexed) {
+      const coverage = this.index.coverage(walk.snapshot)
       if (node) node.index = coverage
       if (coverage === 'covered' || (coverage === 'behind' && this.servesStaleIndex)) {
         this.stats.indexAnswers += ids.length
@@ -637,6 +656,16 @@ export class Checker {
         return rows
       },
     )
+  }
+
+  private closure(walk: Walk, type: string, relation: string): Promise<ReadonlySet<string>> {
+    const key = `${type}#${relation}`
+    const known = walk.closures.get(key)
+    if (known) return known
+    const read = this.read(walk, walk.deadline, () => this.reads.containing(type, relation, walk.subject, walk.snapshot)).then((ids) => new Set(ids))
+    read.catch(() => undefined)
+    walk.closures.set(key, read)
+    return read
   }
 
   private async read<T>(walk: Walk, signal: AbortSignal, query: () => Promise<T>): Promise<T> {

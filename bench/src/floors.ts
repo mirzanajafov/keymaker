@@ -72,7 +72,7 @@ async function runEmptyFloor(
   seconds: number,
   rawDir: string,
 ): Promise<{ result: EmptyResult }> {
-  const server: Server = target === 'nest' ? { service: { world: 'direct', switches: { checkCaches: false, groupIndex: false } } } : 'bare'
+  const server: Server = target === 'nest' ? { service: { world: 'direct', switches: { checkCaches: false, groupMode: 'walk' } } } : 'bare'
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => ({
     measured: await runEmpty(lab, target, rate, seconds, rawDir),

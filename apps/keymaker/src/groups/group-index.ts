@@ -1,8 +1,13 @@
+import type { GroupMode } from '../config.ts'
 import type { Planted } from '../planted/planted.ts'
-import type { RelationRef } from '../schema/schema.ts'
+import type { RelationRef, Schema } from '../schema/schema.ts'
 import type { Change, Revision, SubjectRef, Tuple } from '../store/tuples.ts'
 
 export type IndexCoverage = 'covered' | 'behind' | 'pruned'
+
+export function indexedRelations({ groupLike }: Pick<Schema, 'groupLike'>, groupMode: GroupMode): readonly RelationRef[] {
+  return groupMode === 'index' ? groupLike : []
+}
 
 const nothing: ReadonlySet<string> = new Set()
 
