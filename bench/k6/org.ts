@@ -27,7 +27,7 @@ const questions = new SharedArray('questions', () =>
 )
 const expected = new SharedArray('expected', () => listIn('expected.json', (item) => typeof item === 'boolean'))
 const folders = new SharedArray('folders', () => listIn('folders.json', (item) => typeof item === 'string'))
-const warmUpFrom = Math.floor(questions.length / 2)
+const warmUpFrom = Number(setting('RATE')) * Number(setting('SECONDS'))
 
 export const options = orgOptions()
 export const handleSummary = summarizeWrites

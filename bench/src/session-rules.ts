@@ -30,7 +30,6 @@ const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) 
 
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
-  if ('org' in run) return orgName(run.org)
   if ('ladder' in run) return `${ladderedName(run.ladder)}-ladder`
   if ('churn' in run) return `churn-${run.churn.mode}-${run.churn.world}`
   if ('write' in run) {

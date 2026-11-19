@@ -5,7 +5,7 @@ import { churnModeOf, churnModes } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
-import { type ChurnLoad, type OrgCell, orgChecksPerWrite, type WriteLoad } from './k6.ts'
+import { type ChurnLoad, type OrgCell, orgChecksPerWrite, questionsFor, type WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
@@ -95,9 +95,7 @@ function anOrgCell(): OrgCell {
     ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn'],
     'not for an org run, which takes only --rate, --quantum, --no-dedup and --seconds',
   )
-  const rate = positive(values.rate ?? '100', '--rate')
-  if (rate % orgChecksPerWrite !== 0) throw new Error(`--rate must be a multiple of ${String(orgChecksPerWrite)} for an org run\n${usage}`)
-  return { rate, seconds, quantumMs: positive(values.quantum ?? '1000', '--quantum'), dedup: values.dedup ?? true }
+  return { rate: positive(values.rate ?? '100', '--rate'), seconds, quantumMs: positive(values.quantum ?? '1000', '--quantum'), dedup: values.dedup ?? true }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
@@ -112,7 +110,7 @@ function measuring(): Measuring {
   if (values.org) {
     const cell = anOrgCell()
     return {
-      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`), rawDir),
+      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`, questionsFor(cell)), rawDir),
       bPrototype: false,
     }
   }

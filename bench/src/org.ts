@@ -8,13 +8,13 @@ import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { accounted, measuredOn, notValidBecause, onServer, type Server } from './stage.ts'
+import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { orgReads, orgWorldName } from './worlds.ts'
 
 export interface OrgQuestions {
   dir: string
-  allowedShare: number
+  expected: boolean[]
 }
 
 export interface OrgResult {
@@ -34,7 +34,6 @@ export interface OrgResult {
   postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
-const questionCount = 100_000
 const oracleConcurrency = 8
 const oracleServer: Server = { service: { world: orgWorldName, switches: { checkCaches: false, groupMode: 'walk' } } }
 
@@ -57,29 +56,31 @@ async function oracleAnswer(question: OrgPair): Promise<boolean> {
   return allowed
 }
 
-export async function orgQuestionsIn(lab: Lab, dir: string): Promise<OrgQuestions> {
-  const { questions, writerFolders } = orgReads(questionCount)
-  const sampled = questions.filter((_, index) => index % oracleEvery === 0)
+export async function orgQuestionsIn(lab: Lab, dir: string, count: number): Promise<OrgQuestions> {
+  const { questions, writerFolders } = orgReads(count)
+  const pairs = questions.map(({ document, user }): OrgPair => [document, user])
+  const pending = pairs.filter((_, index) => index % oracleEvery === 0).entries()
   const expected = await onServer(lab, oracleServer, async () => {
     const answers: boolean[] = []
-    for (let start = 0; start < sampled.length; start += oracleConcurrency) {
-      answers.push(...(await Promise.all(sampled.slice(start, start + oracleConcurrency).map(oracleAnswer))))
+    const worker = async () => {
+      for (const [index, pair] of pending) answers[index] = await oracleAnswer(pair)
     }
+    await Promise.all(Array.from({ length: oracleConcurrency }, worker))
     return answers
   })
   await mkdir(rawPath(dir), { recursive: true })
-  const files = { questions, expected, folders: writerFolders }
+  const files = { questions: pairs, expected, folders: writerFolders }
   await Promise.all(Object.entries(files).map(([name, list]) => writeFile(`${rawPath(dir)}${name}.json`, JSON.stringify(list))))
-  return { dir, allowedShare: expected.filter(Boolean).length / expected.length }
+  return { dir, expected }
+}
+
+export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
+  const asked = expected.slice(0, Math.ceil((rate * seconds) / oracleEvery))
+  return asked.filter(Boolean).length / asked.length
 }
 
 export function orgNotValidBecause({ writes, reads }: WriteClient, statsReadFailed: boolean): string | undefined {
-  const reasons = [
-    reads === undefined ? 'no checks ran' : notValidBecause(reads, statsReadFailed),
-    ...(writes.failedRequests > 0 ? [`${String(writes.failedRequests)} failed writes`] : []),
-    ...(writes.dropped > 0 ? [`${String(writes.dropped)} dropped writes`] : []),
-  ].filter((reason) => reason !== undefined)
-  return reasons.length > 0 ? reasons.join(', ') : undefined
+  return joinedReasons([reads === undefined ? 'no checks ran' : notValidBecause(reads, statsReadFailed), writesNotValidBecause(writes)])
 }
 
 export function orgStepReading({ writes, checks, service, generatorCores }: OrgResult): StepReading {
@@ -113,7 +114,7 @@ export async function runOrgCell(
       generatorCores: measured.generatorCores,
       clockReference: measured.reference,
       valid: orgNotValidBecause(client, stats === undefined) === undefined,
-      allowedShare: questions.allowedShare,
+      allowedShare: allowedShareOf(questions, cell),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },
       service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),

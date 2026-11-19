@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, measuredWindow } from './k6.ts'
+import { type ClientResult, measuredWindow, type WriteClient } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
@@ -28,13 +28,24 @@ export const settleMs = 10_000
 const runDatabase = 'keymaker_run'
 const bPrototypeDatabase = 'keymaker_b'
 
+export function joinedReasons(reasons: readonly (string | undefined)[]): string | undefined {
+  const given = reasons.filter((reason) => reason !== undefined)
+  return given.length > 0 ? given.join(', ') : undefined
+}
+
 export function notValidBecause({ dropped, failedRequests }: ClientResult, statsReadFailed: boolean): string | undefined {
-  const reasons = [
-    ...(dropped > 0 ? [`${String(dropped)} dropped iterations`] : []),
-    ...(failedRequests > 0 ? [`${String(failedRequests)} failed requests`] : []),
-    ...(statsReadFailed ? ['a stats read at an edge of the measured part failed'] : []),
-  ]
-  return reasons.length > 0 ? reasons.join(', ') : undefined
+  return joinedReasons([
+    dropped > 0 ? `${String(dropped)} dropped iterations` : undefined,
+    failedRequests > 0 ? `${String(failedRequests)} failed requests` : undefined,
+    statsReadFailed ? 'a stats read at an edge of the measured part failed' : undefined,
+  ])
+}
+
+export function writesNotValidBecause({ failedRequests, dropped }: Pick<WriteClient['writes'], 'failedRequests' | 'dropped'>): string | undefined {
+  return joinedReasons([
+    failedRequests > 0 ? `${String(failedRequests)} failed writes` : undefined,
+    dropped > 0 ? `${String(dropped)} dropped writes` : undefined,
+  ])
 }
 
 export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined

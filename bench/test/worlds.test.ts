@@ -1,29 +1,27 @@
-import { readFileSync } from 'node:fs'
-import { compileSchema } from '@keymaker/service/schema/compile'
 import { shapeProblem } from '@keymaker/service/schema/conformance'
-import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
-import { evaluate } from '@keymaker/proof/reference'
 import { parseTuple } from '@keymaker/service/api/requests'
 import { Random } from '@keymaker/service/test-support/random'
-import { orgCheck, orgGrant } from '../k6/keys.ts'
+import { orgGrant } from '../k6/keys.ts'
 import {
   depthWorld,
   directWorld,
   fanInWorld,
   membersWorld,
+  type OrgQuestion,
   orgReads,
   orgSeed,
   type OrgSizes,
   orgWorld,
   smallWorld,
   smallWorldNames,
+  ties,
   widthWorld,
   zipf,
 } from '../src/worlds.ts'
+import { documentsSchema, referenceAnswers } from './builders.ts'
 
-const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const smallOrg: OrgSizes = { users: 200, groups: 50, folders: 100, documents: 1000 }
 
 function deepest(edges: readonly [string, string][]): number {
@@ -112,17 +110,14 @@ describe('the worlds', () => {
   it('stays inside the documents schema', () => {
     const worlds = [depthWorld(4), widthWorld(5), fanInWorld(10), membersWorld(100)].flatMap(({ tuples }) => tuples)
 
-    expect([...worlds, ...orgWorld(7, smallOrg)].flatMap((tuple) => shapeProblem(schema, tuple) ?? [])).toEqual([])
+    expect([...worlds, ...orgWorld(7, smallOrg)].flatMap((tuple) => shapeProblem(documentsSchema, tuple) ?? [])).toEqual([])
   })
 })
 
 describe("org's reads", () => {
-  function allowedIn(tuples: readonly Tuple[], questions: ReturnType<typeof orgReads>['questions']): boolean[] {
-    const model = evaluate(schema, tuples)
-    return questions.map((question) => {
-      const { resource, subject } = orgCheck(question)
-      return model.allows('document', resource.slice('document:'.length), 'view', { type: 'user', id: subject.slice('user:'.length), relation: '' })
-    })
+  function viewsIn(tuples: Iterable<Tuple>, questions: readonly OrgQuestion[]): boolean[] {
+    const answer = referenceAnswers(tuples)
+    return questions.map(({ document, user }) => answer(document, 'view', user))
   }
 
   it('draws ranks by Zipf, the first about once in H(n) draws and the second about half as often', () => {
@@ -140,17 +135,24 @@ describe("org's reads", () => {
     expect(Math.max(...counts.keys())).toBeLessThan(1000)
   })
 
-  it('draws the same questions every time, about documents and users of the world, and as many allowed as half tied to their document would give', () => {
-    const tuples = [...orgWorld(orgSeed, smallOrg)]
+  it('draws the same questions every time, the first ones the same however many are drawn, about documents and users of the world', () => {
     const { questions, writerFolders } = orgReads(2000, smallOrg)
-    const allowed = allowedIn(tuples, questions).filter(Boolean).length / questions.length
+    const fewer = orgReads(500, smallOrg)
 
     expect(orgReads(2000, smallOrg)).toEqual({ questions, writerFolders })
-    expect(questions).toHaveLength(2000)
-    expect(questions.every(([document, user]) => Number(document.slice(2)) < smallOrg.documents && Number(user.slice(2)) < smallOrg.users)).toBe(true)
+    expect(fewer).toEqual({ questions: questions.slice(0, 500), writerFolders })
+    expect(questions.every(({ document, user }) => Number(document.slice(2)) < smallOrg.documents && Number(user.slice(2)) < smallOrg.users)).toBe(true)
     expect(writerFolders.every((folder) => Number(folder.slice(2)) < smallOrg.folders)).toBe(true)
-    expect(allowed).toBeGreaterThan(0.5)
-    expect(allowed).toBeLessThan(0.75)
+  })
+
+  it('ties half the questions to their document, by each of the four paths, and every tie grants unless the document bans its user', () => {
+    const answer = referenceAnswers(orgWorld(orgSeed, smallOrg))
+    const { questions } = orgReads(2000, smallOrg)
+    const tied = questions.filter(({ tiedBy }) => tiedBy !== undefined)
+
+    expect(new Set(tied.map(({ tiedBy }) => tiedBy))).toEqual(new Set(ties))
+    expect(tied.length / questions.length).toBeCloseTo(0.5, 1)
+    expect(tied.filter(({ document, user }) => !answer(document, 'view', user) && !answer(document, 'banned', user))).toEqual([])
   })
 
   it('leaves every asked answer as it was when writers grant themselves Zipf-picked folders', () => {
@@ -158,6 +160,6 @@ describe("org's reads", () => {
     const { questions, writerFolders } = orgReads(2000, smallOrg)
     const granted = writerFolders.slice(0, 40).flatMap((folder, n) => orgGrant(1 + (n % 10), folder, false).map(({ tuple }) => parseTuple(tuple)))
 
-    expect(allowedIn([...tuples, ...granted], questions)).toEqual(allowedIn(tuples, questions))
+    expect(viewsIn([...tuples, ...granted], questions)).toEqual(viewsIn(tuples, questions))
   })
 })

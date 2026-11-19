@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { evaluate } from '@keymaker/proof/reference'
+import { compileSchema } from '@keymaker/service/schema/compile'
+import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import type { Tuple } from '@keymaker/service/store/tuples'
 import type { Cell, CellResult } from '../src/cell.ts'
 import type { ChurnResult } from '../src/churn.ts'
 import type { EmptyResult } from '../src/floors.ts'
@@ -9,6 +14,13 @@ import type { Measurer } from '../src/session.ts'
 import type { WriteResult } from '../src/writes.ts'
 
 export const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
+
+export const documentsSchema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
+
+export function referenceAnswers(tuples: Iterable<Tuple>): (document: string, relation: string, user: string) => boolean {
+  const model = evaluate(documentsSchema, [...tuples])
+  return (document, relation, user) => model.allows('document', document, relation, { type: 'user', id: user, relation: '' })
+}
 
 export interface StatsOverrides {
   checks?: Partial<ServiceStats['checks']>

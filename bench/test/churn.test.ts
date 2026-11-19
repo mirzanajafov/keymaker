@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { evaluate } from '@keymaker/proof/reference'
 import { parseTuple } from '@keymaker/service/api/requests'
-import { compileSchema } from '@keymaker/service/schema/compile'
-import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram } from '@keymaker/service/stats/histogram'
 import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
@@ -12,18 +8,13 @@ import { experiment } from '../src/experiments.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
 import { type Question, smallWorld } from '../src/worlds.ts'
-import { aCellResult, aChurnResult, aMeasurer, aServiceStats } from './builders.ts'
+import { aCellResult, aChurnResult, aMeasurer, aServiceStats, referenceAnswers } from './builders.ts'
 
-const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const loads = experiment('e3w').runs.flatMap((run) => ('churn' in run ? [run.churn] : []))
 
 function answersIn(tuples: Iterable<Tuple>, questions: readonly Question[]): boolean[] {
-  const model = evaluate(schema, [...tuples])
-  return questions.map(({ resource, permission, subject }) => {
-    const [objectType = '', objectId = ''] = resource.split(':')
-    const [type = '', id = ''] = subject.split(':')
-    return model.allows(objectType, objectId, permission, { type, id, relation: '' })
-  })
+  const answer = referenceAnswers(tuples)
+  return questions.map(({ resource, permission, subject }) => answer(resource.replace('document:', ''), permission, subject.replace('user:', '')))
 }
 
 function histogramOf(ms: readonly number[]) {

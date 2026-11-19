@@ -1,6 +1,5 @@
 import { Random } from '@keymaker/service/test-support/random'
 import type { Tuple } from '@keymaker/service/store/tuples'
-import type { OrgPair } from '../k6/keys.ts'
 
 export interface Question {
   resource: string
@@ -191,8 +190,18 @@ export function zipf(count: number, random: Random): () => number {
   }
 }
 
+export const ties = ['owner', 'share', 'folderOwner', 'folderShare'] as const
+
+export type Tie = (typeof ties)[number]
+
+export interface OrgQuestion {
+  document: string
+  user: string
+  tiedBy: Tie | undefined
+}
+
 export interface OrgReads {
-  questions: OrgPair[]
+  questions: OrgQuestion[]
   writerFolders: string[]
 }
 
@@ -202,20 +211,20 @@ interface Holders {
   folder?: string
 }
 
-const orgReadsSeed = 2
+const questionSeed = 2
+const tieSeed = 3
 const tiedShare = 0.5
-const ties = ['owner', 'share', 'folderOwner', 'folderShare'] as const
 const writerFolders = 10_000
 
 export function orgReads(count: number, sizes: OrgSizes = orgSizes): OrgReads {
-  const random = new Random(orgReadsSeed)
+  const random = new Random(questionSeed)
+  const folderRank = zipf(sizes.folders, random)
   const documentRank = zipf(sizes.documents, random)
   const userRank = zipf(sizes.users, random)
-  const folderRank = zipf(sizes.folders, random)
-  const zipfUser = () => `u_${String(userRank())}`
+  const folders = Array.from({ length: writerFolders }, () => `f_${String(folderRank())}`)
   const drawn = Array.from({ length: count }, () => {
     const document = `d_${String(documentRank())}`
-    return random.chance(tiedShare) ? { document, tie: random.pick(ties) } : { document, user: zipfUser() }
+    return random.chance(tiedShare) ? { document, tie: random.pick(ties) } : { document, user: `u_${String(userRank())}` }
   })
   const asked = new Set(drawn.map(({ document }) => document))
   const holders = new Map<string, Holders>()
@@ -235,12 +244,14 @@ export function orgReads(count: number, sizes: OrgSizes = orgSizes): OrgReads {
     holders.set(key, held)
   }
   const members = Map.groupBy(memberships, ({ objectId }) => objectId)
+  const picking = new Random(tieSeed)
+  const fallbackRank = zipf(sizes.users, picking)
   const userIn = (sharedWith: Holders['sharedWith']) => {
     if (sharedWith?.type === 'user') return sharedWith.id
     const group = members.get(sharedWith?.id ?? '')
-    return group === undefined ? undefined : random.pick(group).subjectId
+    return group === undefined ? undefined : picking.pick(group).subjectId
   }
-  const tiedUser = (document: string, tie: (typeof ties)[number]): string | undefined => {
+  const tiedUser = (document: string, tie: Tie): string | undefined => {
     const own = holders.get(`document:${document}`)
     const folder = holders.get(`folder:${own?.folder ?? ''}`)
     switch (tie) {
@@ -255,10 +266,12 @@ export function orgReads(count: number, sizes: OrgSizes = orgSizes): OrgReads {
     }
   }
   return {
-    questions: drawn.map((question): OrgPair => [
-      question.document,
-      ('user' in question ? question.user : tiedUser(question.document, question.tie)) ?? zipfUser(),
-    ]),
-    writerFolders: Array.from({ length: writerFolders }, () => `f_${String(folderRank())}`),
+    questions: drawn.map((question): OrgQuestion => {
+      const { document } = question
+      if ('user' in question) return { document, user: question.user, tiedBy: undefined }
+      const user = tiedUser(document, question.tie)
+      return user === undefined ? { document, user: `u_${String(fallbackRank())}`, tiedBy: undefined } : { document, user, tiedBy: question.tie }
+    }),
+    writerFolders: folders,
   }
 }

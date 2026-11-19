@@ -3,9 +3,9 @@ import { type ChurnMode, churnModes } from '../k6/keys.ts'
 import type { Cell } from './cell.ts'
 import type { ChurnLoad, EmptyTarget, OrgCell, WriteLoad } from './k6.ts'
 
-export type Ladder = { cell: Omit<Cell, 'rate'>; rates: number[] } | { org: Omit<OrgCell, 'rate'>; rates: number[] }
+export type Ladder = { rates: number[] } & ({ cell: Omit<Cell, 'rate'> } | { org: Omit<OrgCell, 'rate'> })
 
-export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad } | { org: OrgCell }
+export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad }
 
 export type Run = MeasuredRun | { ladder: Ladder }
 

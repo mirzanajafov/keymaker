@@ -246,7 +246,16 @@ export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGro
   return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
 }
 
+export function questionsFor({ rate, seconds }: Pick<OrgCell, 'rate' | 'seconds'>): number {
+  return rate * (warmUpSeconds + seconds)
+}
+
 export async function runOrg(lab: Lab, { rate, seconds }: OrgCell, readsDir: string, rawDir: string): Promise<OrgRun> {
+  if (rate % orgChecksPerWrite !== 0) {
+    throw new Error(
+      `an org run's rate must be a multiple of ${String(orgChecksPerWrite)}, so its writes come to a whole number a second, and ${String(rate)} isn't`,
+    )
+  }
   const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: `/raw/${readsDir}`, RATE: String(rate), WRITES_RATE: String(rate / orgChecksPerWrite) }
   return withStats(await runK6(lab, 'org.ts', settings, seconds, rawDir, 'dropped', parseWriteSummary))
 }
