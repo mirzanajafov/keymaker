@@ -18,7 +18,9 @@ export interface Experiment {
   relativeTo?: string
 }
 
-export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, seconds: 70, switches: { checkCaches: true, groupMode: 'index' } }
+export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 800, seconds: 70, switches: { checkCaches: true, groupMode: 'index' } }
+
+export const floor = { rate: 100, seconds: 70 }
 
 const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
 const subjects = ['allowed', 'denied'] as const
@@ -49,7 +51,7 @@ const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
     name: 'e0',
-    runs: [{ empty: 'nest' }, { empty: 'fastify' }, { check: { world: 'direct', subject: 'allowed', rate: 100, seconds: 70, switches: walkOnly } }],
+    runs: [{ empty: 'nest' }, { empty: 'fastify' }, { check: { world: 'direct', subject: 'allowed', ...floor, switches: walkOnly } }],
     idleWindow: true,
   },
   {
