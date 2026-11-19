@@ -1,12 +1,9 @@
 import { groupModes } from '@keymaker/service/config'
 import { type ChurnMode, churnModes } from '../k6/keys.ts'
 import type { Cell } from './cell.ts'
-import type { ChurnLoad, EmptyTarget, WriteLoad } from './k6.ts'
+import type { ChurnLoad, EmptyTarget, OrgCell, WriteLoad } from './k6.ts'
 
-export interface Ladder {
-  cell: Omit<Cell, 'rate'>
-  rates: number[]
-}
+export type Ladder = { rates: number[] } & ({ cell: Omit<Cell, 'rate'> } | { org: Omit<OrgCell, 'rate'> })
 
 export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad }
 
@@ -96,6 +93,7 @@ const experiments: Experiment[] = [
     ]),
     idleWindow: false,
   },
+  { name: 'e4l', runs: [{ ladder: { org: { seconds: 70, quantumMs: 1000, dedup: true }, rates: ladderRates } }], idleWindow: false },
   { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]
 

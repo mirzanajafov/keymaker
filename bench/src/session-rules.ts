@@ -1,6 +1,8 @@
 import { Random } from '@keymaker/service/test-support/random'
 import type { Cell } from './cell.ts'
 import type { Ladder, Run } from './experiments.ts'
+import type { OrgCell } from './k6.ts'
+import { orgWorldName } from './worlds.ts'
 
 export type AnchorOutcome = { p50Ms: number } | { failure: string }
 
@@ -20,9 +22,15 @@ export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'sub
   return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups].join('-')
 }
 
+export function orgName({ quantumMs, dedup }: Pick<OrgCell, 'quantumMs' | 'dedup'>): string {
+  return [orgWorldName, `q${String(quantumMs)}`, ...(dedup ? [] : ['no-dedup'])].join('-')
+}
+
+const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) : cellName(ladder.cell))
+
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
-  if ('ladder' in run) return `${cellName(run.ladder.cell)}-ladder`
+  if ('ladder' in run) return `${ladderedName(run.ladder)}-ladder`
   if ('churn' in run) return `churn-${run.churn.mode}-${run.churn.world}`
   if ('write' in run) {
     const { scheme, writers, tuplesPerWrite, readsRate } = run.write
@@ -32,7 +40,7 @@ export function runName(run: Run): string {
 }
 
 export function stepName(ladder: Ladder, rate: number): string {
-  return `${cellName(ladder.cell)}-at-${String(rate)}`
+  return `${ladderedName(ladder)}-at-${String(rate)}`
 }
 
 export interface CountedCell {

@@ -26,6 +26,8 @@ services:
       DATABASE_URL: postgresql://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker}
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       CHECK_CACHES: ${CHECK_CACHES:-on}
+      CHECK_DEDUP: ${CHECK_DEDUP:-}
+      QUANTUM_MS: ${QUANTUM_MS:-}
       GROUP_MODE: ${GROUP_MODE:-index}
       DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-}
     ports:

@@ -5,7 +5,7 @@ import { climb, kneeReason, type StepReading, stepReading } from '../src/ladder.
 import { measureCells, newSession } from '../src/session.ts'
 import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
-import { aCell, aCellResult, aMeasurer, walkOnly } from './builders.ts'
+import { aCell, aCellResult, aMeasurer, anOrgResult, aWriteResult, walkOnly } from './builders.ts'
 
 const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
 
@@ -167,6 +167,28 @@ describe('E3', () => {
   })
 })
 
+describe('the org ladder', () => {
+  it('climbs org at a 1 s quantum with deduplication on, from 100 to 3,200 a second, and names each step by its quantum and rate', () => {
+    const { runs } = experiment('e4l')
+
+    expect(runs).toEqual([{ ladder: { org: { seconds: 70, quantumMs: 1000, dedup: true }, rates: [100, 200, 400, 800, 1600, 3200] } }])
+    expect(runs.map(runName)).toEqual(['org-1-q1000-ladder'])
+  })
+
+  it('finds the knee at the first step whose writes drop', async () => {
+    const record = aSession()
+    const { measurer, asked } = aMeasurer(aCellResult, aWriteResult, undefined, (cell) =>
+      anOrgResult(cell, cell.rate === 400 ? { valid: false, writes: { ...anOrgResult(cell).writes, dropped: 3 } } : {}),
+    )
+
+    expect(await measureCells(measurer, record, experiment('e4l').runs, undefined)).toBe(true)
+
+    expect(asked.map(({ name }) => name)).toEqual(['org-1-q1000-at-100', 'org-1-q1000-at-200', 'org-1-q1000-at-400'])
+    expect(record.cells[0]).toMatchObject({ outcome: { kind: 'knee', rate: 400, reason: 'it was not valid: 3 dropped writes', heldRate: 200 } })
+    expect(record.problems).toEqual([])
+  })
+})
+
 describe('E1 and E2', () => {
   it('measure every world both ways at 50 a second, walk only, and ladder three worlds each from 100 to 3,200 a second', () => {
     for (const [name, latencyWorlds, ladderWorlds] of [
@@ -175,7 +197,7 @@ describe('E1 and E2', () => {
     ] as const) {
       const { runs, relativeTo: reference } = experiment(name)
       const cells = runs.flatMap((run) => ('check' in run ? [run.check] : []))
-      const ladders = runs.flatMap((run) => ('ladder' in run ? [run.ladder] : []))
+      const ladders = runs.flatMap((run) => ('ladder' in run && 'cell' in run.ladder ? [run.ladder] : []))
 
       expect(cells).toHaveLength(latencyWorlds * 2)
       expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches && switches.groupMode === 'walk')).toBe(true)

@@ -5,7 +5,7 @@ import type { ClockOffset } from './clock.ts'
 import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -76,8 +76,7 @@ export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad
       generatorCores: measured.generatorCores,
       clockReference: measured.reference,
       valid:
-        writes.failedRequests === 0 &&
-        writes.dropped === 0 &&
+        writesNotValidBecause(writes) === undefined &&
         notValidBecause(allowed, statsReadFailed) === undefined &&
         notValidBecause(denied, statsReadFailed) === undefined,
       writes: { ...writes, perSecond: writes.requests / load.seconds },

@@ -5,8 +5,9 @@ import { churnModeOf, churnModes } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
-import type { ChurnLoad, WriteLoad } from './k6.ts'
+import { type ChurnLoad, type OrgCell, orgChecksPerWrite, questionsFor, type WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
+import { orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
 import type { RunStats } from './stats.ts'
@@ -17,6 +18,7 @@ const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
   '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
+  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms>] [--no-dedup] [--seconds <n>]`,
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -37,6 +39,9 @@ const { values } = parseArgs({
     reads: { type: 'string' },
     scheme: { type: 'string' },
     churn: { type: 'string' },
+    org: { type: 'boolean' },
+    quantum: { type: 'string' },
+    dedup: { type: 'boolean' },
   },
   allowNegative: true,
 })
@@ -85,15 +90,31 @@ function aChurnLoad(churn: string): ChurnLoad {
   return { ...churnLoad(values.world, mode), seconds }
 }
 
+function anOrgCell(): OrgCell {
+  refuseGiven(
+    ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn'],
+    'not for an org run, which takes only --rate, --quantum, --no-dedup and --seconds',
+  )
+  return { rate: positive(values.rate ?? '100', '--rate'), seconds, quantumMs: positive(values.quantum ?? '1000', '--quantum'), dedup: values.dedup ?? true }
+}
+
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
 interface Measuring {
-  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult; stats?: RunStats | undefined }>>
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult | OrgResult; stats?: RunStats | undefined }>>
   bPrototype: boolean
 }
 
 function measuring(): Measuring {
+  if (values.org) {
+    const cell = anOrgCell()
+    return {
+      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`, questionsFor(cell)), rawDir),
+      bPrototype: false,
+    }
+  }
+  refuseGiven(['quantum', 'dedup'], 'only for an org run, with --org')
   if (values.churn !== undefined) {
     const load = aChurnLoad(values.churn)
     return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, load, rawDir), bPrototype: false }

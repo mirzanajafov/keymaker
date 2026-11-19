@@ -5,14 +5,16 @@ import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { anchor, type Experiment, floor, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import type { ChurnLoad, ClientResult, EmptyTarget, RequestLog, WriteLoad } from './k6.ts'
+import { type ChurnLoad, type ClientResult, type EmptyTarget, type OrgCell, questionsFor, type RequestLog, type WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
-import { climb, type ClimbOutcome, stepReading } from './ladder.ts'
+import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
+import { type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
 import { settleMs } from './stage.ts'
+import type { RunStats } from './stats.ts'
 import { type WriteResult, writesUntilQuiet } from './writes.ts'
 import {
   type AnchorOutcome,
@@ -29,10 +31,10 @@ import {
 
 export interface RunRecord {
   name: string
-  run: MeasuredRun
+  run: MeasuredRun | { org: OrgCell }
   contaminated: boolean
   clock: number | undefined
-  attempts: (CellResult | EmptyResult | WriteResult | ChurnResult)[]
+  attempts: (CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult)[]
 }
 
 export interface AnchorRecord extends RunRecord {
@@ -160,10 +162,11 @@ export interface Measurer {
   empty(target: EmptyTarget, name: string, dir: string): Promise<Measured<EmptyResult>>
   write(load: WriteLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<WriteResult>>
   churn(load: ChurnLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<ChurnResult>>
+  org(cell: OrgCell, name: string, dir: string, clock: number | undefined): Promise<Measured<OrgResult>>
 }
 
-function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult>(
-  run: MeasuredRun,
+function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult>(
+  run: RunRecord['run'],
   name: string,
   outcome: Outcome<{ result: R }>,
 ): Measured<R> {
@@ -174,26 +177,42 @@ function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult
   }
 }
 
-function labMeasurer(lab: Lab, sampling: Sampling): Measurer {
+async function keepStats(outcome: Outcome<{ stats: RunStats | undefined }>, dir: string): Promise<void> {
+  if (outcome.quiet && outcome.counted.stats !== undefined) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
+}
+
+function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questionCount: number): Measurer {
+  let questions: Promise<OrgQuestions> | undefined
   return {
     cell: async (cell, name, dir, clock, requests) => {
       const outcome = await runUntilQuiet(lab, sampling, cell, dir, requests, clock)
-      if (outcome.quiet && outcome.counted.stats !== undefined) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
+      await keepStats(outcome, dir)
       return recordOf({ check: cell }, name, outcome)
     },
     empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, floor.rate, floor.seconds, dir)),
     write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
     churn: async (load, name, dir, clock) => recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, dir, clock)),
+    org: async (cell, name, dir, clock) => {
+      questions ??= orgQuestionsIn(lab, questionsDir, questionCount)
+      const outcome = await orgUntilQuiet(lab, sampling, cell, await questions, dir, clock)
+      await keepStats(outcome, dir)
+      return recordOf({ org: cell }, name, outcome)
+    },
   }
 }
 
 async function climbed(measure: Measurer, ladder: Ladder, name: string, dir: string, clocks: Record<string, number> | undefined): Promise<LadderRecord> {
   const steps: RunRecord[] = []
+  const stepped = <R>({ record, counted }: Measured<R>, reading: (result: R) => StepReading) => {
+    steps.push(record)
+    return counted === undefined ? undefined : reading(counted)
+  }
   const outcome = await climb(ladder.rates, async (rate) => {
     const step = stepName(ladder, rate)
-    const { record, counted } = await measure.cell({ ...ladder.cell, rate }, step, `${dir}/${String(rate)}`, clocks?.[step], 'dropped')
-    steps.push(record)
-    return counted === undefined ? undefined : stepReading(counted)
+    const stepDir = `${dir}/${String(rate)}`
+    return 'org' in ladder
+      ? stepped(await measure.org({ ...ladder.org, rate }, step, stepDir, clocks?.[step]), orgStepReading)
+      : stepped(await measure.cell({ ...ladder.cell, rate }, step, stepDir, clocks?.[step], 'dropped'), stepReading)
   })
   return { name, run: { ladder }, contaminated: outcome.kind === 'contaminated', steps, outcome }
 }
@@ -254,6 +273,13 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
   return true
 }
 
+function orgQuestionsNeeded(runs: readonly Run[]): number {
+  const sizes = runs.map((run) =>
+    'ladder' in run && 'org' in run.ladder ? questionsFor({ rate: Math.max(...run.ladder.rates), seconds: run.ladder.org.seconds }) : 0,
+  )
+  return Math.max(0, ...sizes)
+}
+
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
   record.startedAt = new Date().toISOString()
   record.commit = lab.commit
@@ -263,7 +289,7 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     await sleep(settleMs)
     record.floors.idle = await idleWindow(sampling)
   }
-  const measure = labMeasurer(lab, sampling)
+  const measure = labMeasurer(lab, sampling, `${record.dir}/org-questions`, orgQuestionsNeeded(chosen.runs))
   const opening = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-opening`, undefined, 'kept')
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }

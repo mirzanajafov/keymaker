@@ -26,3 +26,15 @@ export function churnUpdates(mode: ChurnMode, vu: number, group: string, present
   if (present) return [nesting]
   return [nesting, ...[0, 1].map((n): WriteUpdate => ({ op: 'touch', tuple: `group:${side}#member@user:${side}_${String(n)}` }))]
 }
+
+export const oracleEvery = 50
+
+export type OrgPair = readonly [document: string, user: string]
+
+export function orgCheck([document, user]: OrgPair): { resource: string; permission: string; subject: string } {
+  return { resource: `document:${document}`, permission: 'view', subject: `user:${user}` }
+}
+
+export function orgGrant(vu: number, folder: string, present: boolean): WriteUpdate[] {
+  return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:writer_${String(vu)}` }]
+}

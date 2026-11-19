@@ -12,7 +12,7 @@ interface Schedule {
 
 const warmUpVus = 50
 const measuredVus = 200
-const churnVus = 10
+const writerVus = 10
 const questionVuSeconds = { warmUp: 0.5, measured: 2 }
 const settledAfterMs = 200
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
@@ -99,14 +99,33 @@ export function churnOptions(): Options {
   const times = schedule()
   return {
     scenarios: {
-      warmUp: { ...arrivals('write', writesRate, 0, times.warmUpMs, churnVus), gracefulStop: '0s' },
-      measured: arrivals('write', writesRate, times.warmUpMs, times.measuredMs, churnVus),
+      ...writeArrivals(writesRate, times),
       ...edges(times),
       ...asking('ask', 'reads', questionRate, times, questionVus),
       ...asking('askDenied', 'readsDenied', questionRate, times, questionVus),
     },
     thresholds: writeThresholds(['reads', 'readsDenied']),
     summaryTrendStats,
+  }
+}
+
+export function orgOptions(): Options {
+  const times = schedule()
+  return {
+    scenarios: {
+      ...writeArrivals(Number(setting('WRITES_RATE')), times),
+      ...edges(times),
+      ...asking('ask', 'reads', Number(setting('RATE')), times, { warmUp: warmUpVus, measured: measuredVus }),
+    },
+    thresholds: writeThresholds(['reads']),
+    summaryTrendStats,
+  }
+}
+
+function writeArrivals(rate: number, times: Schedule): Record<string, ConstantArrivalRateScenario> {
+  return {
+    warmUp: { ...arrivals('write', rate, 0, times.warmUpMs, writerVus), gracefulStop: '0s' },
+    measured: arrivals('write', rate, times.warmUpMs, times.measuredMs, writerVus),
   }
 }
 
@@ -123,7 +142,7 @@ function asking(
   }
 }
 
-const warmUpOf = (scenario: string) => `${scenario}WarmUp`
+export const warmUpOf = (scenario: string) => `${scenario}WarmUp`
 
 function writeThresholds(askedIn: readonly string[]): Record<string, string[]> {
   return {

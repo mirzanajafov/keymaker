@@ -7,7 +7,7 @@ import { command, compose, lines, repository } from './docker.ts'
 import { type ClockOffset, clockOffset } from './clock.ts'
 import { onAdmin } from './templates.ts'
 
-export type Switches = Pick<Config, 'checkCaches' | 'groupMode'>
+export type Switches = Pick<Config, 'checkCaches' | 'groupMode'> & Partial<Pick<Config, 'checkDedup' | 'quantumMs'>>
 
 export interface CgroupReading {
   cpuUsec: number
@@ -43,7 +43,7 @@ const readyWithinMs = 300_000
 const laidOutForCpus = 16
 export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
-const poolSetting = (poolSize: number | undefined) => (poolSize === undefined ? '' : String(poolSize))
+const orDefault = (value: number | undefined) => (value === undefined ? '' : String(value))
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -143,14 +143,16 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
   if (bPrototype) await buildImage(`keymaker-lab-b-prototype:${commit}`, 'bench/b-prototype/Dockerfile', commit)
   const lab: Lab = {
     commit,
-    serve: async (database, { checkCaches, groupMode }, poolSize) => {
+    serve: async (database, { checkCaches, groupMode, checkDedup, quantumMs }, poolSize) => {
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'keymaker'], {
         COMMIT: commit,
         DATABASE: database,
         SERVICE_TOKEN: serviceToken,
         CHECK_CACHES: onOff(checkCaches),
+        CHECK_DEDUP: checkDedup === undefined ? '' : onOff(checkDedup),
+        QUANTUM_MS: orDefault(quantumMs),
         GROUP_MODE: groupMode,
-        DATABASE_POOL_SIZE: poolSetting(poolSize),
+        DATABASE_POOL_SIZE: orDefault(poolSize),
       })
       await waitFor('keymaker', () =>
         fetch(`${serviceUrl}/health`).then(
@@ -179,7 +181,7 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
         COMMIT: commit,
         DATABASE: database,
         SERVICE_TOKEN: serviceToken,
-        DATABASE_POOL_SIZE: poolSetting(poolSize),
+        DATABASE_POOL_SIZE: orDefault(poolSize),
       })
       await waitFor('bprototype', () =>
         fetch(`${bPrototypeUrl}/health`).then(

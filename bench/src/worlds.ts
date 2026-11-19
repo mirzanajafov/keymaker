@@ -28,6 +28,10 @@ export interface OrgSizes {
 
 export const orgSizes: OrgSizes = { users: 100_000, groups: 10_000, folders: 50_000, documents: 1_000_000 }
 
+export const orgSeed = 1
+
+export const orgWorldName = `org-${String(orgSeed)}`
+
 const groupLayers = [0.3, 0.4, 0.25, 0.02, 0.012, 0.008, 0.006, 0.004]
 const folderLayers = [0.1, 0.2, 0.25, 0.2, 0.15, 0.1]
 const outsiderId = 'outsider'
@@ -163,5 +167,111 @@ export function* orgWorld(seed: number, { users, groups, folders, documents }: O
     yield tuple('document', document, 'owner', 'user', random.pick(userIds))
     yield shareWith('document', document, random.chance(0.7) ? 'viewer' : 'editor')
     if (random.chance(0.01)) yield shareWith('document', document, 'banned')
+  }
+}
+
+export function zipf(count: number, random: Random): () => number {
+  const cumulative = new Float64Array(count)
+  let total = 0
+  for (let rank = 0; rank < count; rank += 1) {
+    total += 1 / (rank + 1)
+    cumulative[rank] = total
+  }
+  return () => {
+    const target = random.next() * total
+    let low = 0
+    let high = count - 1
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((cumulative[middle] ?? total) < target) low = middle + 1
+      else high = middle
+    }
+    return low
+  }
+}
+
+export const ties = ['owner', 'share', 'folderOwner', 'folderShare'] as const
+
+export type Tie = (typeof ties)[number]
+
+export interface OrgQuestion {
+  document: string
+  user: string
+  tiedBy: Tie | undefined
+}
+
+export interface OrgReads {
+  questions: OrgQuestion[]
+  writerFolders: string[]
+}
+
+interface Holders {
+  owner?: string
+  sharedWith?: { type: string; id: string }
+  folder?: string
+}
+
+const questionSeed = 2
+const tieSeed = 3
+const tiedShare = 0.5
+const writerFolders = 10_000
+
+export function orgReads(count: number, sizes: OrgSizes = orgSizes): OrgReads {
+  const random = new Random(questionSeed)
+  const folderRank = zipf(sizes.folders, random)
+  const documentRank = zipf(sizes.documents, random)
+  const userRank = zipf(sizes.users, random)
+  const folders = Array.from({ length: writerFolders }, () => `f_${String(folderRank())}`)
+  const drawn = Array.from({ length: count }, () => {
+    const document = `d_${String(documentRank())}`
+    return random.chance(tiedShare) ? { document, tie: random.pick(ties) } : { document, user: `u_${String(userRank())}` }
+  })
+  const asked = new Set(drawn.map(({ document }) => document))
+  const holders = new Map<string, Holders>()
+  const memberships: Tuple[] = []
+  for (const tuple of orgWorld(orgSeed, sizes)) {
+    const { objectType, objectId, relation, subjectType, subjectId } = tuple
+    if (objectType === 'group') {
+      if (subjectType === 'user') memberships.push(tuple)
+      continue
+    }
+    if (objectType === 'document' && !asked.has(objectId)) continue
+    const key = `${objectType}:${objectId}`
+    const held: Holders = holders.get(key) ?? {}
+    if (relation === 'owner') held.owner = subjectId
+    if (relation === 'folder') held.folder = subjectId
+    if (relation === 'viewer' || relation === 'editor') held.sharedWith = { type: subjectType, id: subjectId }
+    holders.set(key, held)
+  }
+  const members = Map.groupBy(memberships, ({ objectId }) => objectId)
+  const picking = new Random(tieSeed)
+  const fallbackRank = zipf(sizes.users, picking)
+  const userIn = (sharedWith: Holders['sharedWith']) => {
+    if (sharedWith?.type === 'user') return sharedWith.id
+    const group = members.get(sharedWith?.id ?? '')
+    return group === undefined ? undefined : picking.pick(group).subjectId
+  }
+  const tiedUser = (document: string, tie: Tie): string | undefined => {
+    const own = holders.get(`document:${document}`)
+    const folder = holders.get(`folder:${own?.folder ?? ''}`)
+    switch (tie) {
+      case 'owner':
+        return own?.owner
+      case 'share':
+        return userIn(own?.sharedWith)
+      case 'folderOwner':
+        return folder?.owner
+      case 'folderShare':
+        return userIn(folder?.sharedWith)
+    }
+  }
+  return {
+    questions: drawn.map((question): OrgQuestion => {
+      const { document } = question
+      if ('user' in question) return { document, user: question.user, tiedBy: undefined }
+      const user = tiedUser(document, question.tie)
+      return user === undefined ? { document, user: `u_${String(fallbackRank())}`, tiedBy: undefined } : { document, user, tiedBy: question.tie }
+    }),
+    writerFolders: folders,
   }
 }
