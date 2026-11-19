@@ -77,7 +77,7 @@ describe('E6', () => {
   })
 
   it('holds each write run to its own first clock, and stops the session at a contaminated one', async () => {
-    const record = newSession(experiment('e6'), { next: 2, firstStood: { anchorP50Ms: 0.7, anchorClock: undefined, clocks: { 'write-4x10': 160 } } })
+    const record = newSession(experiment('e6'), { next: 2, firstStood: { anchorP50Ms: 0.7, clocks: { 'write-4x10': 160 } } })
     const { measurer, asked } = aMeasurer(
       (cell) => aCellResult(cell),
       (load) => (load.writers === 16 ? undefined : aWriteResult(load)),
