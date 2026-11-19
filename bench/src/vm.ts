@@ -11,6 +11,7 @@ export interface VmReading {
   labIoBytes: number
   cpuSome: number
   ioSome: number
+  othersUsec: number
   labMemory: Record<string, number>
 }
 
@@ -18,6 +19,7 @@ export interface VmSample {
   at: number
   vmCores: number
   othersCores: number
+  unattributedCores: number
   othersIoMBps: number
   cpuSome: number
   ioSome: number
@@ -37,6 +39,7 @@ awk '$3 ~ /^sd[a-z]+$/ { total += $6 + $10 } END { printf "%.0f ", total }' /pro
 awk '/^usage_usec/ { printf "%s ", $2 }' ${lab}/cpu.stat
 awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^[rw]bytes=/) { split($i, kv, "="); total += kv[2] } } END { printf "%.0f ", total }' ${lab}/io.stat
 awk '/^some/ { split($2, kv, "="); printf "%s ", kv[2] }' /proc/pressure/cpu /proc/pressure/io
+others=0; for f in /cg/*/cpu.stat; do case "$f" in ${lab}/*) continue ;; esac; others=$((others + $(awk '/^usage_usec/ { print $2 }' "$f"))); done; printf "%s " "$others"
 for f in ${lab}/*/memory.current; do [ -e "$f" ] && printf "%s=%s " "$(basename "$(dirname "$f")")" "$(cat "$f")"; done
 echo
 sleep ${String(intervalSeconds)}
@@ -45,16 +48,16 @@ done`
 
 export function parseVmReading(line: string, at: number): VmReading | undefined {
   const tokens = line.trim().split(/\s+/)
-  const values = tokens.slice(0, 7).map(Number)
-  if (values.length !== 7 || values.some(Number.isNaN)) return undefined
-  const [uptimeSeconds = 0, busyTicks = 0, diskSectors = 0, labUsec = 0, labIoBytes = 0, cpuSome = 0, ioSome = 0] = values
+  const values = tokens.slice(0, 8).map(Number)
+  if (values.length !== 8 || values.some(Number.isNaN)) return undefined
+  const [uptimeSeconds = 0, busyTicks = 0, diskSectors = 0, labUsec = 0, labIoBytes = 0, cpuSome = 0, ioSome = 0, othersUsec = 0] = values
   const labMemory = Object.fromEntries(
-    tokens.slice(7).map((entry) => {
+    tokens.slice(8).map((entry) => {
       const [id = '', bytes = ''] = entry.split('=')
       return [id, Number(bytes)]
     }),
   )
-  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, labMemory }
+  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, othersUsec, labMemory }
 }
 
 export function vmSamples(readings: readonly VmReading[]): VmSample[] {
@@ -64,13 +67,15 @@ export function vmSamples(readings: readonly VmReading[]): VmSample[] {
     const seconds = next.uptimeSeconds - previous.uptimeSeconds
     const vmCores = (next.busyTicks - previous.busyTicks) / userHz / seconds
     const labCores = (next.labUsec - previous.labUsec) / 1e6 / seconds
+    const othersCores = (next.othersUsec - previous.othersUsec) / 1e6 / seconds
     const vmIoBytes = (next.diskSectors - previous.diskSectors) * sectorBytes
     const labIoBytes = next.labIoBytes - previous.labIoBytes
     return [
       {
         at: next.at,
         vmCores,
-        othersCores: vmCores - labCores,
+        othersCores,
+        unattributedCores: vmCores - labCores - othersCores,
         othersIoMBps: (vmIoBytes - labIoBytes) / 1e6 / seconds,
         cpuSome: next.cpuSome,
         ioSome: next.ioSome,

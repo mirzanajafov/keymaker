@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clockReference, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
-import type { VmSample } from '../src/vm.ts'
+import { parseVmReading, type VmSample, vmSamples } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
 const intervalMs = 5000
@@ -19,6 +20,7 @@ const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => (
   at,
   vmCores: 1,
   othersCores: 0.1,
+  unattributedCores: 0.05,
   othersIoMBps: 0.2,
   cpuSome: 0.5,
   ioSome: 0.5,
@@ -193,5 +195,34 @@ describe('the check before a session', () => {
       wait: ['Windows maintenance is running: msmpeng at 1.4%, tiworker at 3.0%'],
       notes: ['still running in the background: msedge'],
     })
+  })
+})
+
+describe('the load outside the lab, on recorded VM samples', () => {
+  const recorded = (name: string) => {
+    const lines: unknown = JSON.parse(readFileSync(new URL(`./recordings/${name}.json`, import.meta.url), 'utf8'))
+    if (!Array.isArray(lines) || !lines.every((line) => typeof line === 'string')) throw new Error(`${name}.json isn't a list of the sampler's lines`)
+    const vm = vmSamples(lines.flatMap((line, index) => parseVmReading(line, index * intervalMs) ?? []))
+    return quietDuring(
+      vm.map(({ at }) => aWindowsSample(at)),
+      vm,
+      { startedAt: 0, endedAt: vm.at(-1)?.at ?? 0 },
+      intervalMs,
+    )
+  }
+
+  it('refuses a busy neighbour container, which runs in a cgroup of its own', () => {
+    const quiet = recorded('vm-neighbour')
+
+    expect(noiseDuring(quiet)).toEqual(expect.arrayContaining([expect.stringContaining('the VM outside the lab averaged')]))
+    expect(quiet.othersCoresMax).toBeGreaterThan(0.95)
+  })
+
+  it("lets A's heaviest write run through, counting the kernel's work for its flushes as unattributed rather than outside the lab", () => {
+    const quiet = recorded('vm-write-64x100')
+
+    expect(noiseDuring(quiet)).toEqual([])
+    expect(quiet.othersCoresMean).toBeLessThan(0.05)
+    expect(quiet.unattributedCoresMean).toBeGreaterThan(0.25)
   })
 })

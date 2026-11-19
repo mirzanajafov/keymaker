@@ -140,6 +140,7 @@ describe('judging a start', () => {
     labIoBytes: 0,
     cpuSome: 0,
     ioSome: 0,
+    othersUsec: 0,
     labMemory: {},
   })
 

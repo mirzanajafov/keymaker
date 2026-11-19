@@ -64,8 +64,8 @@ describe('the Windows sampler', () => {
 })
 
 describe('the VM sampler', () => {
-  it("reads the uptime, the whole VM's CPU ticks and disk sectors, the lab's CPU and IO, the pressure, and each lab container's memory", () => {
-    expect(parseVmReading('100.00 10000 2000 5000000 4096 0.50 1.25 abc123=104857600 def456=52428800', 7)).toEqual({
+  it("reads the uptime, the whole VM's CPU ticks and disk sectors, the lab's CPU and IO, the pressure, the other cgroups' CPU, and each lab container's memory", () => {
+    expect(parseVmReading('100.00 10000 2000 5000000 4096 0.50 1.25 700000 abc123=104857600 def456=52428800', 7)).toEqual({
       at: 7,
       uptimeSeconds: 100,
       busyTicks: 10_000,
@@ -74,16 +74,19 @@ describe('the VM sampler', () => {
       labIoBytes: 4096,
       cpuSome: 0.5,
       ioSome: 1.25,
+      othersUsec: 700_000,
       labMemory: { abc123: 104_857_600, def456: 52_428_800 },
     })
     expect(parseVmReading('100.00 10000 2000 5000000', 7)).toBeUndefined()
   })
 
-  it('counts what the whole VM did between two readings, minus what the lab did, as the load outside the lab', () => {
-    const first = parseVmReading('100 10000 0 0 0 0 0', 1)
-    const second = parseVmReading('105 10500 20000 1500000 240000 2.5 0 abc=1', 2)
+  it("counts the VM's other cgroups as the load outside the lab, and what neither the lab nor they account for as unattributed", () => {
+    const first = parseVmReading('100 10000 0 0 0 0 0 0', 1)
+    const second = parseVmReading('105 10500 20000 1500000 240000 2.5 0 500000 abc=1', 2)
     if (first === undefined || second === undefined) throw new Error('a reading failed to parse')
 
-    expect(vmSamples([first, second])).toEqual([{ at: 2, vmCores: 1, othersCores: 0.7, othersIoMBps: 2, cpuSome: 2.5, ioSome: 0, labMemory: { abc: 1 } }])
+    expect(vmSamples([first, second])).toEqual([
+      { at: 2, vmCores: 1, othersCores: 0.1, unattributedCores: 0.6, othersIoMBps: 2, cpuSome: 2.5, ioSome: 0, labMemory: { abc: 1 } },
+    ])
   })
 })
