@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
-import { anchor, type Experiment, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
+import { anchor, type Experiment, floor, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
 import type { ClientResult, EmptyTarget, RequestLog, WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
@@ -180,7 +180,7 @@ function labMeasurer(lab: Lab, sampling: Sampling): Measurer {
         )
       return recordOf({ check: cell }, name, outcome)
     },
-    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, anchor.rate, anchor.seconds, dir)),
+    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, floor.rate, floor.seconds, dir)),
     write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
   }
 }
