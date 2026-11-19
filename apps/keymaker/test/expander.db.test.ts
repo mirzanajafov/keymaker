@@ -9,8 +9,9 @@ import { documentsSchema } from './support/checks.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)
+const longerThanTheTestTimeoutMs = 60_000
 
-async function aWorld(tuples: readonly string[], deadlineMs = checkDeadlineMs) {
+async function aWorld(tuples: readonly string[], { deadlineMs }: { deadlineMs?: number } = {}) {
   const url = await aMigratedDatabase()
   const store = aStore(url)
   const head = await store.write(tuples.map(create))
@@ -108,7 +109,7 @@ describe('expanding a permission', () => {
     const subgroups = Array.from({ length: maxExpandNodes + 1 }, (_, n) => `s${String(n).padStart(4, '0')}`)
     const { expander, head } = await aWorld(
       subgroups.map((subgroup) => `group:all#member@group:${subgroup}#member`),
-      60_000,
+      { deadlineMs: longerThanTheTestTimeoutMs },
     )
 
     const { tree, truncated } = await expander.expand('group', 'all', 'member', head)
