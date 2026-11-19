@@ -304,7 +304,7 @@ export function orgNeedsOf(runs: readonly Run[]): OrgNeeds {
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
   record.startedAt = new Date().toISOString()
   record.commit = lab.commit
-  record.start = await waitUntilQuiet(sampling)
+  record.start = await waitUntilQuiet(sampling, `${rawPath(record.dir)}start.json`)
   record.floors.selectOne = await selectOneFloor(lab)
   if (chosen.idleWindow) {
     await sleep(settleMs)
