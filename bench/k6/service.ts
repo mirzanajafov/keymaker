@@ -31,8 +31,6 @@ export function askerFor({ body, allowed }: Question): () => void {
   }
 }
 
-export const ask = askerFor(questionFrom(''))
-
 export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[]): () => void {
   let present = false
   return () => {
