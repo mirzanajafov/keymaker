@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import type { ChurnMode, HotTarget } from '../k6/keys.ts'
+import type { ChurnMode, HotTarget, OrgAsking } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken } from './lab.ts'
@@ -90,6 +90,8 @@ export interface OrgCell {
   seconds: number
   freshness: Freshness
   dedup: boolean
+  freshShare: number
+  settleMs: number
 }
 
 export interface HotCell {
@@ -109,7 +111,16 @@ export interface HotClient extends ClientResult {
 
 export type HotRun = ServiceRun<HotClient>
 
-export type OrgRun = ServiceRun<WriteClient>
+export interface FreshClient {
+  checks: ClientResult | undefined
+  writes: Omit<WriteClient['writes'], 'succeededWholeRun'>
+}
+
+export interface OrgClient extends WriteClient {
+  fresh: FreshClient | undefined
+}
+
+export type OrgRun = ServiceRun<OrgClient>
 
 export const orgChecksPerWrite = 100
 
@@ -151,11 +162,35 @@ function writesIn(fields: Record<string, unknown>): WriteClient['writes'] {
   }
 }
 
+const askedIn = (fields: Record<string, unknown>) => (number(fields, 'requests') === 0 ? undefined : clientIn(fields))
+
+function writeClientIn({ writes, reads }: Record<string, unknown>): WriteClient {
+  return { writes: writesIn(fieldsOf(writes)), reads: askedIn(fieldsOf(reads)) }
+}
+
 export function parseWriteSummary(text: string): WriteClient {
   const parsed: unknown = JSON.parse(text)
-  const { writes, reads } = fieldsOf(parsed)
-  const asked = fieldsOf(reads)
-  return { writes: writesIn(fieldsOf(writes)), reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked) }
+  return writeClientIn(fieldsOf(parsed))
+}
+
+function freshIn({ checks, writes }: Record<string, unknown>): FreshClient | undefined {
+  const written = fieldsOf(writes)
+  if (number(written, 'requests') === 0) return undefined
+  return {
+    checks: askedIn(fieldsOf(checks)),
+    writes: {
+      ...latenciesIn(written),
+      requests: number(written, 'requests'),
+      failedRequests: number(written, 'failedRequests'),
+      dropped: number(written, 'dropped'),
+    },
+  }
+}
+
+export function parseOrgSummary(text: string): OrgClient {
+  const parsed: unknown = JSON.parse(text)
+  const fields = fieldsOf(parsed)
+  return { ...writeClientIn(fields), fresh: freshIn(fieldsOf(fields.fresh)) }
 }
 
 export function parseHotSummary(text: string): HotClient {
@@ -275,8 +310,12 @@ export function questionsFor({ rate, seconds }: Pick<OrgCell, 'rate' | 'seconds'
   return rate * (warmUpSeconds + seconds)
 }
 
+export function orgAskingOf({ rate, seconds, freshShare }: Pick<OrgCell, 'rate' | 'seconds' | 'freshShare'>): OrgAsking {
+  return { rate, freshRate: (rate * freshShare) / 100, seconds, warmUpSeconds }
+}
+
 export async function runOrg(lab: Lab, k6: K6Script, rawDir: string): Promise<OrgRun> {
-  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseWriteSummary))
+  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseOrgSummary))
 }
 
 export async function runHot(lab: Lab, k6: K6Script, rawDir: string): Promise<HotRun> {

@@ -24,8 +24,9 @@ export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'sub
 
 const noDedup = (dedup: boolean) => (dedup ? [] : ['no-dedup'])
 
-export function orgName({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): string {
-  return [orgWorldName, freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`, ...noDedup(dedup)].join('-')
+export function orgName({ freshness, dedup, freshShare }: Pick<OrgCell, 'freshness' | 'dedup' | 'freshShare'>): string {
+  const fresh = freshShare > 0 ? [`fresh-${String(freshShare)}`] : []
+  return [orgWorldName, freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`, ...fresh, ...noDedup(dedup)].join('-')
 }
 
 const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) : cellName(ladder.cell))

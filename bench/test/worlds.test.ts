@@ -155,10 +155,12 @@ describe("org's reads", () => {
     expect(tied.filter(({ document, user }) => !answer(document, 'view', user) && !answer(document, 'banned', user))).toEqual([])
   })
 
-  it('leaves every asked answer as it was when writers grant themselves Zipf-picked folders', () => {
+  it('leaves every asked answer as it was when writers, in the background or before a fresh check, grant themselves Zipf-picked folders', () => {
     const tuples = [...orgWorld(orgSeed, smallOrg)]
     const { questions, writerFolders } = orgReads(2000, smallOrg)
-    const granted = writerFolders.slice(0, 40).flatMap((folder, n) => orgGrant(1 + (n % 10), folder, false).map(({ tuple }) => parseTuple(tuple)))
+    const granted = writerFolders
+      .slice(0, 40)
+      .flatMap((folder, n) => orgGrant(`${n % 2 === 0 ? 'writer' : 'fresh'}_${String(1 + (n % 10))}`, folder, false).map(({ tuple }) => parseTuple(tuple)))
 
     expect(viewsIn([...tuples, ...granted], questions)).toEqual(viewsIn(tuples, questions))
   })

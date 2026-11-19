@@ -1,6 +1,6 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf } from './keys.ts'
+import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, type OrgMode, orgModeOf, settledAfterMs } from './keys.ts'
 import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
@@ -10,7 +10,8 @@ interface Summary {
 const warmUpVus = 50
 const writerVus = 10
 const questionVuSeconds = { warmUp: 0.5, measured: 2 }
-const settledAfterMs = 200
+const freshWarmUpDrainMs = 100
+const leastVus = 10
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
 export function setting(name: string): string {
@@ -35,7 +36,7 @@ function arrivals(exec: string, rate: number, startMs: number, durationMs: numbe
   return { executor: 'constant-arrival-rate', exec, rate, timeUnit: '1s', startTime: at(startMs), duration: at(durationMs), preAllocatedVUs: vus, maxVUs: vus }
 }
 
-function edges({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterationsScenario> {
+function edges({ warmUpMs, measuredMs }: Schedule, settledMs = settledAfterMs): Record<string, SharedIterationsScenario> {
   const edge = (exec: string, startMs: number): SharedIterationsScenario => ({
     executor: 'shared-iterations',
     exec,
@@ -43,17 +44,20 @@ function edges({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterati
     iterations: 1,
     startTime: at(startMs),
   })
-  return { edgeBefore: edge('edgeBefore', warmUpMs), edgeAfter: edge('edgeAfter', warmUpMs + measuredMs + settledAfterMs) }
+  return { edgeBefore: edge('edgeBefore', warmUpMs), edgeAfter: edge('edgeAfter', warmUpMs + measuredMs + settledMs) }
 }
 
-function counted(scenario: string): Record<string, string[]> {
+function counted(selector: string): Record<string, string[]> {
   return {
-    [`http_req_duration{scenario:${scenario}}`]: ['max>=0'],
-    [`http_reqs{scenario:${scenario}}`]: ['count>=0'],
-    [`http_req_failed{scenario:${scenario}}`]: ['rate>=0'],
-    [`dropped_iterations{scenario:${scenario}}`]: ['count>=0'],
+    [`http_req_duration{${selector}}`]: ['max>=0'],
+    [`http_reqs{${selector}}`]: ['count>=0'],
+    [`http_req_failed{${selector}}`]: ['rate>=0'],
   }
 }
+
+const droppedIn = (scenario: string) => ({ [`dropped_iterations{scenario:${scenario}}`]: ['count>=0'] })
+
+const answeredIn = (scenario: string) => ({ [`checks{scenario:${scenario}}`]: ['rate>=0'], [`checks{scenario:${warmUpOf(scenario)}}`]: ['rate>=0'] })
 
 export function measuredOptions(exec: string): Options {
   const rate = countSetting('RATE')
@@ -64,7 +68,7 @@ export function measuredOptions(exec: string): Options {
       measured: arrivals(exec, rate, times.warmUpMs, times.measuredMs, measuredVus),
       ...edges(times),
     },
-    thresholds: counted('measured'),
+    thresholds: { ...counted('scenario:measured'), ...droppedIn('measured') },
     summaryTrendStats,
   }
 }
@@ -94,10 +98,15 @@ export function writeOptions(): Options {
   }
 }
 
+const questionVusFor = (rate: number, requestsPerIteration = 1) => ({
+  warmUp: Math.max(leastVus, Math.ceil(rate * requestsPerIteration * questionVuSeconds.warmUp)),
+  measured: Math.max(leastVus, Math.ceil(rate * requestsPerIteration * questionVuSeconds.measured)),
+})
+
 export function churnOptions(): Options {
   const writesRate = countSetting('WRITES_RATE')
   const questionRate = countSetting('QUESTION_RATE')
-  const questionVus = { warmUp: Math.ceil(questionRate * questionVuSeconds.warmUp), measured: Math.ceil(questionRate * questionVuSeconds.measured) }
+  const questionVus = questionVusFor(questionRate)
   const times = schedule()
   return {
     scenarios: {
@@ -111,17 +120,38 @@ export function churnOptions(): Options {
   }
 }
 
-export function orgOptions(): Options {
+const freshChecks = 'scenario:fresh,fresh:check'
+const freshWrites = 'scenario:fresh,fresh:write'
+
+export function orgOptions(org: OrgAsking): Options {
   const times = schedule()
+  const { rate, freshRate } = org
+  const fresh = freshRate > 0
+  const freshVus = questionVusFor(freshRate, 2)
   return {
     scenarios: {
       ...writeArrivals(countSetting('WRITES_RATE'), times),
-      ...edges(times),
-      ...asking('ask', 'reads', countSetting('RATE'), times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...edges(times, countSetting('SETTLE_MS')),
+      ...asking('ask', 'reads', rate - freshRate, times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...(fresh
+        ? {
+            [warmUpOf('fresh')]: { ...arrivals('askFresh', freshRate, 0, times.warmUpMs - freshWarmUpDrainMs, freshVus.warmUp), gracefulStop: '0s' },
+            fresh: arrivals('askFresh', freshRate, times.warmUpMs, times.measuredMs, freshVus.measured),
+          }
+        : {}),
     },
-    thresholds: writeThresholds(['reads']),
+    thresholds: {
+      ...writeThresholds(['reads']),
+      ...(fresh ? { ...counted(freshChecks), ...counted(freshWrites), ...droppedIn('fresh'), ...answeredIn('fresh') } : {}),
+    },
     summaryTrendStats,
   }
+}
+
+export function orgMode(): OrgMode {
+  const mode = orgModeOf(setting('CONSISTENCY'))
+  if (mode === undefined) throw new Error(`CONSISTENCY must be minimize_latency or fully_consistent, got "${setting('CONSISTENCY')}"`)
+  return mode
 }
 
 export function hotTarget(): HotTarget {
@@ -200,11 +230,10 @@ export const warmUpOf = (scenario: string) => `${scenario}WarmUp`
 
 function writeThresholds(askedIn: readonly string[]): Record<string, string[]> {
   return {
-    ...counted('measured'),
+    ...counted('scenario:measured'),
+    ...droppedIn('measured'),
     ...Object.fromEntries(
-      askedIn.flatMap((scenario) =>
-        Object.entries({ ...counted(scenario), [`checks{scenario:${scenario}}`]: ['rate>=0'], [`checks{scenario:${warmUpOf(scenario)}}`]: ['rate>=0'] }),
-      ),
+      askedIn.flatMap((scenario) => Object.entries({ ...counted(`scenario:${scenario}`), ...droppedIn(scenario), ...answeredIn(scenario) })),
     ),
     'http_reqs{kind:write}': ['count>=0'],
     'http_req_failed{kind:write}': ['rate>=0'],
@@ -234,29 +263,48 @@ export function summarize(summary: Summary): Record<string, string> {
 
 type Values = (name: string) => Partial<Record<string, number>>
 
+function requestsIn(values: Values, selector: string): Record<string, unknown> {
+  return {
+    latencyMs: values(`http_req_duration{${selector}}`),
+    requests: values(`http_reqs{${selector}}`).count ?? 0,
+    failedRequests: values(`http_req_failed{${selector}}`).passes ?? 0,
+  }
+}
+
+const droppedOf = (values: Values, scenario: string) => values(`dropped_iterations{scenario:${scenario}}`).count ?? 0
+
+const wrongAnswersIn = (values: Values, scenario: string) =>
+  (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0)
+
 function writesIn(values: Values): Record<string, unknown> {
   return {
-    latencyMs: values('http_req_duration{scenario:measured}'),
-    requests: values('http_reqs{scenario:measured}').count ?? 0,
-    failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
-    dropped: values('dropped_iterations{scenario:measured}').count ?? 0,
+    ...requestsIn(values, 'scenario:measured'),
+    dropped: droppedOf(values, 'measured'),
     succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
   }
 }
 
 function checksIn(values: Values, scenario: string): Record<string, unknown> {
-  return {
-    latencyMs: values(`http_req_duration{scenario:${scenario}}`),
-    requests: values(`http_reqs{scenario:${scenario}}`).count ?? 0,
-    failedRequests: values(`http_req_failed{scenario:${scenario}}`).passes ?? 0,
-    wrongAnswers: (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0),
-    dropped: values(`dropped_iterations{scenario:${scenario}}`).count ?? 0,
-  }
+  return { ...requestsIn(values, `scenario:${scenario}`), wrongAnswers: wrongAnswersIn(values, scenario), dropped: droppedOf(values, scenario) }
 }
 
 export function summarizeWrites(summary: Summary): Record<string, string> {
   const values = valuesIn(summary)
   return { stdout: JSON.stringify({ writes: writesIn(values), reads: checksIn(values, 'reads') }) }
+}
+
+export function summarizeOrg(summary: Summary): Record<string, string> {
+  const values = valuesIn(summary)
+  return {
+    stdout: JSON.stringify({
+      writes: writesIn(values),
+      reads: checksIn(values, 'reads'),
+      fresh: {
+        checks: { ...requestsIn(values, freshChecks), wrongAnswers: wrongAnswersIn(values, 'fresh'), dropped: 0 },
+        writes: { ...requestsIn(values, freshWrites), dropped: droppedOf(values, 'fresh') },
+      },
+    }),
+  }
 }
 
 export function summarizeChurn(summary: Summary): Record<string, string> {

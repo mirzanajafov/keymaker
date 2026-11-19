@@ -35,8 +35,72 @@ export function orgCheck([document, user]: OrgPair): { resource: string; permiss
   return { resource: `document:${document}`, permission: 'view', subject: `user:${user}` }
 }
 
-export function orgGrant(vu: number, folder: string, present: boolean): WriteUpdate[] {
-  return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:writer_${String(vu)}` }]
+export function orgGrant(user: string, folder: string, present: boolean): WriteUpdate[] {
+  return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:${user}` }]
+}
+
+export interface OrgAsking {
+  rate: number
+  freshRate: number
+  seconds: number
+  warmUpSeconds: number
+}
+
+export type QuestionKind = 'plain' | 'fresh'
+
+export const questionKinds: readonly QuestionKind[] = ['plain', 'fresh']
+
+export interface QuestionRange {
+  from: number
+  count: number
+}
+
+export function orgQuestionRange({ rate, freshRate, seconds, warmUpSeconds }: OrgAsking, kind: QuestionKind, phase: 'measured' | 'warmUp'): QuestionRange {
+  const plainRate = rate - freshRate
+  const phaseSeconds = phase === 'measured' ? seconds : warmUpSeconds
+  const from = (phase === 'measured' ? 0 : rate * seconds) + (kind === 'plain' ? 0 : plainRate * phaseSeconds)
+  return { from, count: (kind === 'plain' ? plainRate : freshRate) * phaseSeconds }
+}
+
+const leastSamples = 100
+
+export function orgSampled(asking: OrgAsking, index: number): boolean {
+  if (index % oracleEvery === 0) return true
+  return questionKinds.some((kind) => {
+    const { from, count } = orgQuestionRange(asking, kind, 'measured')
+    const step = Math.max(1, Math.min(oracleEvery, Math.floor(count / leastSamples)))
+    return index >= from && index < from + count && (index - from) % step === 0
+  })
+}
+
+export const settledAfterMs = 200
+
+export const freshSettledAfterMs = 1000
+
+export const orgModes = ['minimize_latency', 'fully_consistent'] as const
+
+export type OrgMode = (typeof orgModes)[number]
+
+export function orgModeOf(asked: string): OrgMode | undefined {
+  return orgModes.find((mode) => mode === asked)
+}
+
+export type FreshConsistency = { mode: OrgMode } | { mode: 'at_least_as_fresh'; zookie: string }
+
+function writtenAtIn(body: string): unknown {
+  try {
+    const written: unknown = JSON.parse(body)
+    return typeof written === 'object' && written !== null && 'writtenAt' in written ? written.writtenAt : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function freshCheckAfter(mode: OrgMode, status: number, body: unknown): FreshConsistency | undefined {
+  if (status !== 200 || typeof body !== 'string') return undefined
+  const writtenAt = writtenAtIn(body)
+  if (typeof writtenAt !== 'string') return undefined
+  return mode === 'minimize_latency' ? { mode: 'at_least_as_fresh', zookie: writtenAt } : { mode }
 }
 
 export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotDocuments, hotFolder, hotWarmUpDocument, type OrgPair } from '../k6/keys.ts'
 import { hotDocumentBursts, hotFolderScenarios } from '../k6/schedules.ts'
 import { hotNotValidBecause, hotServer } from '../src/hot.ts'
 import { experiment } from '../src/experiments.ts'
 import { type HotClient, type K6Script, parseHotSummary } from '../src/k6.ts'
-import { cacheGrowthOf, oracleQuestionsOf, readsFilesOf } from '../src/org.ts'
+import { cacheGrowthOf, oracleQuestionsOf, readsFilesOf, sampledQuestions } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
 import { hotScript } from '../src/scripts.ts'
 import { runName } from '../src/session-rules.ts'
@@ -32,10 +32,17 @@ describe("E4's cells", () => {
     expect(runs.flatMap((run) => ('org' in run ? [run.org] : [])).every(({ rate, seconds, dedup }) => rate === 100 && seconds === 70 && dedup)).toBe(true)
   })
 
-  it('draw as many questions as the largest org run asks, warm-up included, and the hot answers only when a hot cell runs', () => {
-    expect(orgNeedsOf(experiment('e4').runs)).toEqual({ questions: 100 * 72, hot: true })
-    expect(orgNeedsOf(experiment('e4l').runs)).toEqual({ questions: 3200 * 72, hot: false })
-    expect(orgNeedsOf(experiment('e1').runs)).toEqual({ questions: 0, hot: false })
+  it('draw as many questions as the largest org run asks, warm-up included, lay them out by each org cell, and add the hot answers only when a hot cell runs', () => {
+    const asking = (rate: number) => ({ rate, freshRate: 0, seconds: 70, warmUpSeconds: 2 })
+
+    expect(orgNeedsOf(experiment('e4').runs)).toEqual({ questions: 100 * 72, askings: Array.from({ length: 5 }, () => asking(100)), hot: true })
+    expect(orgNeedsOf(experiment('e4l').runs)).toEqual({ questions: 3200 * 72, askings: [100, 200, 400, 800, 1600, 3200].map(asking), hot: false })
+    expect(orgNeedsOf(experiment('e1').runs)).toEqual({ questions: 0, askings: [], hot: false })
+  })
+
+  it('sample every 50th of e4l and E4 questions and nothing more, as before fresh checks, since every measured part they ask is long', () => {
+    expect(sampledQuestions(orgNeedsOf(experiment('e4l').runs))).toEqual(Array.from({ length: (3200 * 72) / 50 }, (_, sample) => sample * 50))
+    expect(sampledQuestions(orgNeedsOf(experiment('e4').runs))).toEqual(Array.from({ length: (100 * 72) / 50 }, (_, sample) => sample * 50))
   })
 
   it('run in a session, and name the org and hot cells whose checks or writes failed', async () => {
@@ -111,7 +118,7 @@ describe("E4's cells", () => {
   })
 
   it("ask the oracle every 50th user of each hot document's burst, and the folder's view for each measured batch's user", () => {
-    const plan = { pairs: [], writerFolders: [], hot: true }
+    const plan = { pairs: [], sampled: [], writerFolders: [], hot: true }
     const asked = oracleQuestionsOf(plan)
     const files = readsFilesOf(
       plan,
@@ -123,6 +130,25 @@ describe("E4's cells", () => {
       'hot-folder': Array.from({ length: 70 }, () => true),
     })
     expect(asked.at(-1)).toEqual({ resource: `folder:${hotFolder}`, permission: 'view', subject: 'user:u_69' })
+  })
+
+  it("write each sampled answer at its question's place, false as false and null where none was sampled, with the hot answers right after, and refuse a short answer list", () => {
+    const pairs = Array.from({ length: 120 }, (_, n): OrgPair => [`d_${String(n)}`, `u_${String(n)}`])
+    const plan = { pairs, sampled: [0, 3, 50, 100], writerFolders: [], hot: true }
+    const hotAnswers = Array.from({ length: 270 }, (_, n) => n % 3 === 0)
+    const files = readsFilesOf(plan, [true, false, false, true, ...hotAnswers])
+
+    expect(files.expected.flatMap((answer, index) => (answer === null ? [] : [[index, answer]]))).toEqual([
+      [0, true],
+      [3, false],
+      [50, false],
+      [100, true],
+    ])
+    expect(files).toMatchObject({
+      'hot-document': hotDocuments.map((_, document) => hotAnswers.slice(document * 40, (document + 1) * 40)),
+      'hot-folder': hotAnswers.slice(200),
+    })
+    expect(() => readsFilesOf(plan, [true, false, ...hotAnswers])).toThrow('the oracle answered 272 questions, where 4 sampled and 270 hot ones were asked')
   })
 
   it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {

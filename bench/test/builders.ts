@@ -61,6 +61,16 @@ export function aServiceStats(overrides: StatsOverrides = {}): ServiceStats {
 
 export const aCell = (world: string, subject: 'allowed' | 'denied', rate = 50): Cell => ({ world, subject, rate, seconds: 70, switches: walkOnly })
 
+export const anOrgCell = (overrides: Partial<OrgCell> = {}): OrgCell => ({
+  rate: 100,
+  seconds: 70,
+  freshness: { quantumMs: 1000 },
+  dedup: true,
+  freshShare: 0,
+  settleMs: 200,
+  ...overrides,
+})
+
 export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): CellResult {
   const latency = { p50Ms: 1, p99Ms: 2, meanMs: 1 }
   return {
@@ -161,8 +171,10 @@ export function anOrgResult(cell: OrgCell, overrides: Partial<OrgResult> = {}): 
     allowedShare: 0.55,
     checks: client,
     writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 1, requests: 70, failedRequests: 0, dropped: 0, succeededWholeRun: 72 },
+    fresh: undefined,
     service,
     caches: undefined,
+    snapshots: undefined,
     quiet,
     postgres: { cpuSecondsWholeRun: 9, memoryBytes: 2e8 },
     ...overrides,

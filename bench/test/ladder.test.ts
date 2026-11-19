@@ -171,7 +171,9 @@ describe('the org ladder', () => {
   it('climbs org at a 1 s quantum with deduplication on, from 100 to 3,200 a second, and names each step by its quantum and rate', () => {
     const { runs } = experiment('e4l')
 
-    expect(runs).toEqual([{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true }, rates: [100, 200, 400, 800, 1600, 3200] } }])
+    expect(runs).toEqual([
+      { ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0, settleMs: 200 }, rates: [100, 200, 400, 800, 1600, 3200] } },
+    ])
     expect(runs.map(runName)).toEqual(['org-1-q1000-ladder'])
   })
 
