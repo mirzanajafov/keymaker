@@ -3,7 +3,7 @@ import pg from 'pg'
 import { copyIntoTuples, loadThroughWrite } from './load.ts'
 import { type OrgSizes, orgWorld, type SmallWorld } from './worlds.ts'
 
-function databaseUrl(adminUrl: string, name: string): string {
+export function databaseUrl(adminUrl: string, name: string): string {
   const url = new URL(adminUrl)
   url.pathname = `/${name}`
   return url.toString()

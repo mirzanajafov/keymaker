@@ -22,14 +22,18 @@ export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'sub
   return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups].join('-')
 }
 
-export function orgName({ quantumMs, dedup }: Pick<OrgCell, 'quantumMs' | 'dedup'>): string {
-  return [orgWorldName, `q${String(quantumMs)}`, ...(dedup ? [] : ['no-dedup'])].join('-')
+const noDedup = (dedup: boolean) => (dedup ? [] : ['no-dedup'])
+
+export function orgName({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): string {
+  return [orgWorldName, freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`, ...noDedup(dedup)].join('-')
 }
 
 const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) : cellName(ladder.cell))
 
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
+  if ('org' in run) return orgName(run.org)
+  if ('hot' in run) return [`hot-${run.hot.target}`, ...noDedup(run.hot.dedup)].join('-')
   if ('ladder' in run) return `${ladderedName(run.ladder)}-ladder`
   if ('churn' in run) return `churn-${run.churn.mode}-${run.churn.world}`
   if ('write' in run) {

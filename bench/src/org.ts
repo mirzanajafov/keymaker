@@ -1,20 +1,32 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
+import { hotDocuments, hotFolder, hotSubjects, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type OrgCell, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, hotFolderRate, hotFolderSeconds, type OrgCell, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
+import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
-import type { RunStats } from './stats.ts'
+import type { Level, RunStats } from './stats.ts'
 import { orgReads, orgWorldName } from './worlds.ts'
 
 export interface OrgQuestions {
   dir: string
   expected: boolean[]
+}
+
+export interface OrgNeeds {
+  questions: number
+  hot: boolean
+}
+
+export interface CacheGrowth {
+  occupancy: Level<CacheOccupancy>
+  heapUsedBytes: Level<number>
+  heapPerEntryBytes: number | undefined
 }
 
 export interface OrgResult {
@@ -30,48 +42,77 @@ export interface OrgResult {
   checks: ClientResult | undefined
   writes: WriteClient['writes'] & { perSecond: number }
   service: ServiceSummary | undefined
+  caches: CacheGrowth | undefined
   quiet: QuietRun
   postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
+}
+
+interface Asked {
+  resource: string
+  permission: string
+  subject: string
 }
 
 const oracleConcurrency = 8
 const oracleServer: Server = { service: { world: orgWorldName, switches: { checkCaches: false, groupMode: 'walk' } } }
 
-function orgServer({ quantumMs, dedup }: OrgCell): Server {
-  return { service: { world: orgWorldName, switches: { checkCaches: true, groupMode: 'index', checkDedup: dedup, quantumMs } } }
+function orgServer({ freshness, dedup }: OrgCell): Server {
+  const quantum = freshness === 'fully_consistent' ? {} : { quantumMs: freshness.quantumMs }
+  return { service: { world: orgWorldName, switches: { checkCaches: true, groupMode: 'index', checkDedup: dedup, ...quantum } } }
 }
 
-async function oracleAnswer(question: OrgPair): Promise<boolean> {
+async function oracleAnswer(asked: Asked): Promise<boolean> {
   const response = await fetch(`${serviceUrl}/v1/check`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${serviceToken}` },
-    body: JSON.stringify({ ...orgCheck(question), consistency: { mode: 'fully_consistent' } }),
+    body: JSON.stringify({ ...asked, consistency: { mode: 'fully_consistent' } }),
   })
   const body = await response.text()
-  const asked = `the oracle's check of ${question.join(' by ')}`
-  if (!response.ok) throw new Error(`${asked} answered ${String(response.status)}: ${body}`)
+  const what = `the oracle's check of ${asked.resource}#${asked.permission}@${asked.subject}`
+  if (!response.ok) throw new Error(`${what} answered ${String(response.status)}: ${body}`)
   const parsed: unknown = JSON.parse(body)
   const { allowed } = fieldsOf(parsed)
-  if (typeof allowed !== 'boolean') throw new Error(`${asked} came back without an answer: ${body}`)
+  if (typeof allowed !== 'boolean') throw new Error(`${what} came back without an answer: ${body}`)
   return allowed
 }
 
-export async function orgQuestionsIn(lab: Lab, dir: string, count: number): Promise<OrgQuestions> {
-  const { questions, writerFolders } = orgReads(count)
+async function oracleAnswers(questions: readonly Asked[]): Promise<boolean[]> {
+  const answers: boolean[] = []
+  const pending = questions.entries()
+  const worker = async () => {
+    for (const [index, asked] of pending) answers[index] = await oracleAnswer(asked)
+  }
+  await Promise.all(Array.from({ length: oracleConcurrency }, worker))
+  return answers
+}
+
+const userAt = (index: number) => `u_${String(index)}`
+
+async function hotAnswers(): Promise<{ 'hot-document': boolean[][]; 'hot-folder': boolean[] }> {
+  const sampledUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => userAt(sample * oracleEvery))
+  const byDocument: boolean[][] = []
+  for (const document of hotDocuments) byDocument.push(await oracleAnswers(sampledUsers.map((user) => orgCheck([document, user]))))
+  const batchUsers = Array.from({ length: hotFolderRate * hotFolderSeconds }, (_, batch) => userAt(batch))
+  const inFolder = await oracleAnswers(batchUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })))
+  return { 'hot-document': byDocument, 'hot-folder': inFolder }
+}
+
+export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Promise<OrgQuestions> {
+  const { questions, writerFolders } = needs.questions > 0 ? orgReads(needs.questions) : { questions: [], writerFolders: [] }
   const pairs = questions.map(({ document, user }): OrgPair => [document, user])
-  const pending = pairs.filter((_, index) => index % oracleEvery === 0).entries()
-  const expected = await onServer(lab, oracleServer, async () => {
-    const answers: boolean[] = []
-    const worker = async () => {
-      for (const [index, pair] of pending) answers[index] = await oracleAnswer(pair)
-    }
-    await Promise.all(Array.from({ length: oracleConcurrency }, worker))
-    return answers
-  })
+  const { expected, hot } = await onServer(lab, oracleServer, async () => ({
+    expected: await oracleAnswers(pairs.filter((_, index) => index % oracleEvery === 0).map(orgCheck)),
+    hot: needs.hot ? await hotAnswers() : {},
+  }))
   await mkdir(rawPath(dir), { recursive: true })
-  const files = { questions: pairs, expected, folders: writerFolders }
+  const files = { questions: pairs, expected, folders: writerFolders, ...hot }
   await Promise.all(Object.entries(files).map(([name, list]) => writeFile(`${rawPath(dir)}${name}.json`, JSON.stringify(list))))
   return { dir, expected }
+}
+
+export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth {
+  const added = checks.occupancy.change.answerEntries + checks.occupancy.change.sharedReadSubjects
+  return { occupancy: checks.occupancy, heapUsedBytes, heapPerEntryBytes: added > 0 ? heapUsedBytes.change / added : undefined }
 }
 
 export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
@@ -118,6 +159,7 @@ export async function runOrgCell(
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },
       service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),
+      caches: stats === undefined ? undefined : cacheGrowthOf(stats),
       quiet,
       postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
     },

@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
-import { churnModeOf, churnModes } from '../k6/keys.ts'
+import { churnModeOf, churnModes, hotTargetOf, hotTargets } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
-import { type ChurnLoad, type OrgCell, orgChecksPerWrite, questionsFor, type WriteLoad } from './k6.ts'
+import { type HotResult, hotUntilQuiet } from './hot.ts'
+import { type ChurnLoad, type HotCell, type OrgCell, orgChecksPerWrite, questionsFor, type WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
@@ -18,7 +19,8 @@ const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
   '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
-  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms>] [--no-dedup] [--seconds <n>]`,
+  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--no-dedup] [--seconds <n>]`,
+  '   or: once.ts --hot document|folder [--no-dedup]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -40,6 +42,7 @@ const { values } = parseArgs({
     scheme: { type: 'string' },
     churn: { type: 'string' },
     org: { type: 'boolean' },
+    hot: { type: 'string' },
     quantum: { type: 'string' },
     dedup: { type: 'boolean' },
   },
@@ -95,14 +98,33 @@ function anOrgCell(): OrgCell {
     ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn'],
     'not for an org run, which takes only --rate, --quantum, --no-dedup and --seconds',
   )
-  return { rate: positive(values.rate ?? '100', '--rate'), seconds, quantumMs: positive(values.quantum ?? '1000', '--quantum'), dedup: values.dedup ?? true }
+  const quantum = values.quantum ?? '1000'
+  return {
+    rate: positive(values.rate ?? '100', '--rate'),
+    seconds,
+    freshness: quantum === '0' ? 'fully_consistent' : { quantumMs: positive(quantum, '--quantum') },
+    dedup: values.dedup ?? true,
+  }
+}
+
+function aHotCell(asked: string): HotCell {
+  refuseGiven(
+    ['world', 'subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum'],
+    'not for a hot cell, which takes only --no-dedup',
+  )
+  const target = hotTargetOf(asked)
+  if (target === undefined) throw new Error(`--hot must be one of ${hotTargets.join(', ')}\n${usage}`)
+  return { target, dedup: values.dedup ?? true }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
 interface Measuring {
-  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult | OrgResult; stats?: RunStats | undefined }>>
+  measure: (
+    lab: Lab,
+    sampling: Sampling,
+  ) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult | OrgResult | HotResult; stats?: RunStats | undefined }>>
   bPrototype: boolean
 }
 
@@ -110,11 +132,20 @@ function measuring(): Measuring {
   if (values.org) {
     const cell = anOrgCell()
     return {
-      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`, questionsFor(cell)), rawDir),
+      measure: async (lab, sampling) =>
+        orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`, { questions: questionsFor(cell), hot: false }), rawDir),
       bPrototype: false,
     }
   }
-  refuseGiven(['quantum', 'dedup'], 'only for an org run, with --org')
+  if (values.hot !== undefined) {
+    const cell = aHotCell(values.hot)
+    return {
+      measure: async (lab, sampling) =>
+        hotUntilQuiet(lab, sampling, cell, (await orgQuestionsIn(lab, `${rawDir}/org-questions`, { questions: 0, hot: true })).dir, rawDir),
+      bPrototype: false,
+    }
+  }
+  refuseGiven(['quantum', 'dedup'], 'only for an org run or a hot cell, with --org or --hot')
   if (values.churn !== undefined) {
     const load = aChurnLoad(values.churn)
     return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, load, rawDir), bPrototype: false }

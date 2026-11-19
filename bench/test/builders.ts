@@ -8,7 +8,8 @@ import type { Tuple } from '@keymaker/service/store/tuples'
 import type { Cell, CellResult } from '../src/cell.ts'
 import type { ChurnResult } from '../src/churn.ts'
 import type { EmptyResult } from '../src/floors.ts'
-import type { ChurnLoad, EmptyTarget, OrgCell, RequestLog, WriteLoad } from '../src/k6.ts'
+import type { HotResult } from '../src/hot.ts'
+import type { ChurnLoad, EmptyTarget, HotCell, OrgCell, RequestLog, WriteLoad } from '../src/k6.ts'
 import type { OrgResult } from '../src/org.ts'
 import type { Measurer } from '../src/session.ts'
 import type { WriteResult } from '../src/writes.ts'
@@ -161,8 +162,29 @@ export function anOrgResult(cell: OrgCell, overrides: Partial<OrgResult> = {}): 
     checks: client,
     writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 1, requests: 70, failedRequests: 0, dropped: 0, succeededWholeRun: 72 },
     service,
+    caches: undefined,
     quiet,
     postgres: { cpuSecondsWholeRun: 9, memoryBytes: 2e8 },
+    ...overrides,
+  }
+}
+
+export function aHotResult(cell: HotCell, overrides: Partial<HotResult> = {}): HotResult {
+  const { commit, startedAt, clock, quiet, client, service } = aCellResult(aCell('depth-1', 'allowed'))
+  return {
+    cell,
+    commit,
+    startedAt,
+    clock,
+    labBusyCores: 0.8,
+    generatorCores: 0.6,
+    clockReference: undefined,
+    valid: true,
+    checks: client,
+    bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 10_000, drainMs: 900 })) : [],
+    service,
+    quiet,
+    postgres: { cpuSecondsWholeRun: 12, memoryBytes: 2e8 },
     ...overrides,
   }
 }
@@ -178,6 +200,7 @@ export function aMeasurer(
   written: (load: WriteLoad) => WriteResult | undefined = aWriteResult,
   churned: (load: ChurnLoad) => ChurnResult | undefined = (load) => aChurnResult(load),
   inOrg: (cell: OrgCell) => OrgResult | undefined = (cell) => anOrgResult(cell),
+  hot: (cell: HotCell) => HotResult | undefined = (cell) => aHotResult(cell),
 ) {
   const asked: Asked[] = []
   const measurer: Measurer = {
@@ -235,6 +258,20 @@ export function aMeasurer(
         record: {
           name,
           run: { org: cell },
+          contaminated: counted === undefined,
+          clock: counted?.quiet.processorPerformanceMean,
+          attempts: counted === undefined ? [] : [counted],
+        },
+        counted,
+      })
+    },
+    hot: (cell, name, _dir, clock) => {
+      asked.push({ name, clock, requests: 'dropped' })
+      const counted = hot(cell)
+      return Promise.resolve({
+        record: {
+          name,
+          run: { hot: cell },
           contaminated: counted === undefined,
           clock: counted?.quiet.processorPerformanceMean,
           attempts: counted === undefined ? [] : [counted],

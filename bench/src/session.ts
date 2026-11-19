@@ -5,14 +5,15 @@ import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { anchor, type Experiment, floor, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import { type ChurnLoad, type ClientResult, type EmptyTarget, type OrgCell, questionsFor, type RequestLog, type WriteLoad } from './k6.ts'
+import { type ChurnLoad, type ClientResult, type EmptyTarget, type HotCell, type OrgCell, questionsFor, type RequestLog, type WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
-import { type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
+import { type HotResult, hotUntilQuiet } from './hot.ts'
+import { type OrgNeeds, type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
 import { settleMs } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { type WriteResult, writesUntilQuiet } from './writes.ts'
@@ -31,10 +32,10 @@ import {
 
 export interface RunRecord {
   name: string
-  run: MeasuredRun | { org: OrgCell }
+  run: MeasuredRun
   contaminated: boolean
   clock: number | undefined
-  attempts: (CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult)[]
+  attempts: (CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult | HotResult)[]
 }
 
 export interface AnchorRecord extends RunRecord {
@@ -163,10 +164,11 @@ export interface Measurer {
   write(load: WriteLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<WriteResult>>
   churn(load: ChurnLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<ChurnResult>>
   org(cell: OrgCell, name: string, dir: string, clock: number | undefined): Promise<Measured<OrgResult>>
+  hot(cell: HotCell, name: string, dir: string, clock: number | undefined): Promise<Measured<HotResult>>
 }
 
-function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult>(
-  run: RunRecord['run'],
+function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult | HotResult>(
+  run: MeasuredRun,
   name: string,
   outcome: Outcome<{ result: R }>,
 ): Measured<R> {
@@ -181,7 +183,7 @@ async function keepStats(outcome: Outcome<{ stats: RunStats | undefined }>, dir:
   if (outcome.quiet && outcome.counted.stats !== undefined) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
 }
 
-function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questionCount: number): Measurer {
+function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, needs: OrgNeeds): Measurer {
   let questions: Promise<OrgQuestions> | undefined
   return {
     cell: async (cell, name, dir, clock, requests) => {
@@ -193,10 +195,16 @@ function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questio
     write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
     churn: async (load, name, dir, clock) => recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, dir, clock)),
     org: async (cell, name, dir, clock) => {
-      questions ??= orgQuestionsIn(lab, questionsDir, questionCount)
+      questions ??= orgQuestionsIn(lab, questionsDir, needs)
       const outcome = await orgUntilQuiet(lab, sampling, cell, await questions, dir, clock)
       await keepStats(outcome, dir)
       return recordOf({ org: cell }, name, outcome)
+    },
+    hot: async (cell, name, dir, clock) => {
+      questions ??= orgQuestionsIn(lab, questionsDir, needs)
+      const outcome = await hotUntilQuiet(lab, sampling, cell, (await questions).dir, dir, clock)
+      await keepStats(outcome, dir)
+      return recordOf({ hot: cell }, name, outcome)
     },
   }
 }
@@ -226,13 +234,15 @@ const runKinds = [
   ['floor', 'floors'],
   ['write', 'write runs'],
   ['churn', 'churn runs'],
+  ['org', 'org runs'],
+  ['hot', 'hot cells'],
 ] as const
 
 type RunKind = (typeof runKinds)[number][0]
 
 export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
   const counted: CountedCell[] = []
-  const invalid: Record<RunKind, string[]> = { floor: [], write: [], churn: [] }
+  const invalid: Record<RunKind, string[]> = { floor: [], write: [], churn: [], org: [], hot: [] }
   const kept = async (kind: RunKind, name: string, measuring: Promise<Measured<{ valid: boolean }>>): Promise<boolean> => {
     const measured = await measuring
     record.cells.push(measured.record)
@@ -247,6 +257,14 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
       const ladder = await climbed(measure, run.ladder, name, dir, record.firstStood?.clocks)
       record.cells.push(ladder)
       if (ladder.outcome.kind === 'contaminated') return stopped(record, `${name} at ${String(ladder.outcome.rate)} a second`)
+      continue
+    }
+    if ('org' in run) {
+      if (!(await kept('org', name, measure.org(run.org, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
+      continue
+    }
+    if ('hot' in run) {
+      if (!(await kept('hot', name, measure.hot(run.hot, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
       continue
     }
     if ('churn' in run) {
@@ -273,11 +291,12 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
   return true
 }
 
-function orgQuestionsNeeded(runs: readonly Run[]): number {
-  const sizes = runs.map((run) =>
-    'ladder' in run && 'org' in run.ladder ? questionsFor({ rate: Math.max(...run.ladder.rates), seconds: run.ladder.org.seconds }) : 0,
-  )
-  return Math.max(0, ...sizes)
+export function orgNeedsOf(runs: readonly Run[]): OrgNeeds {
+  const sizes = runs.map((run) => {
+    if ('org' in run) return questionsFor(run.org)
+    return 'ladder' in run && 'org' in run.ladder ? questionsFor({ rate: Math.max(...run.ladder.rates), seconds: run.ladder.org.seconds }) : 0
+  })
+  return { questions: Math.max(0, ...sizes), hot: runs.some((run) => 'hot' in run) }
 }
 
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
@@ -289,7 +308,7 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     await sleep(settleMs)
     record.floors.idle = await idleWindow(sampling)
   }
-  const measure = labMeasurer(lab, sampling, `${record.dir}/org-questions`, orgQuestionsNeeded(chosen.runs))
+  const measure = labMeasurer(lab, sampling, `${record.dir}/org-questions`, orgNeedsOf(chosen.runs))
   const opening = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-opening`, undefined, 'kept')
   const openingOutcome = anchorOutcome(opening.counted)
   record.anchors.opening = { ...opening.record, outcome: openingOutcome }
