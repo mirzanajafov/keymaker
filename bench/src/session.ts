@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
 import { type CellResult, runUntilQuiet } from './cell.ts'
-import { anchor, type Experiment, type Run } from './experiments.ts'
+import { anchor, type Experiment, type Ladder, type MeasuredRun } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
 import type { ClientResult } from './k6.ts'
 import { fieldsOf } from './json.ts'
@@ -10,12 +10,24 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
 import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
+import { climb } from './ladder.ts'
 import { settleMs } from './stage.ts'
-import { type AnchorOutcome, closingProblems, nextSessionNumber, openingProblems, runName, shuffled } from './session-rules.ts'
+import {
+  type AnchorOutcome,
+  closingProblems,
+  type CountedCell,
+  nextSessionNumber,
+  openingProblems,
+  type Relative,
+  relativeTo,
+  runName,
+  shuffled,
+  stepName,
+} from './session-rules.ts'
 
 export interface RunRecord {
   name: string
-  run: Run
+  run: MeasuredRun
   contaminated: boolean
   clock: number | undefined
   attempts: (CellResult | EmptyResult)[]
@@ -23,6 +35,15 @@ export interface RunRecord {
 
 export interface AnchorRecord extends RunRecord {
   outcome: AnchorOutcome
+}
+
+export interface LadderRecord {
+  name: string
+  run: { ladder: Ladder }
+  contaminated: boolean
+  steps: RunRecord[]
+  knee: { rate: number; reason: string } | undefined
+  heldRate: number | undefined
 }
 
 export interface SessionRecord {
@@ -37,7 +58,8 @@ export interface SessionRecord {
   start: SessionStart | undefined
   floors: { selectOne: Floor | undefined; idle: QuietRun | undefined }
   anchors: { opening: AnchorRecord | undefined; closing: AnchorRecord | undefined }
-  cells: RunRecord[]
+  cells: (RunRecord | LadderRecord)[]
+  relative: Record<string, Relative> | undefined
 }
 
 export interface FirstStood {
@@ -71,8 +93,12 @@ function firstStoodOf(text: string): FirstStood {
   const { anchors, cells } = fieldsOf(parsed)
   const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(anchors).opening).outcome)
   if (typeof p50Ms !== 'number' || !Array.isArray(cells)) throw new Error(`a session that stood has no opening anchor p50 or no cells: ${text.slice(0, 200)}`)
-  const clocks = cells.flatMap((cell: unknown) => {
-    const { name, clock } = fieldsOf(cell)
+  const runs = cells.flatMap((cell: unknown): unknown[] => {
+    const { steps } = fieldsOf(cell)
+    return Array.isArray(steps) ? steps : [cell]
+  })
+  const clocks = runs.flatMap((run) => {
+    const { name, clock } = fieldsOf(run)
     return typeof name === 'string' && typeof clock === 'number' ? [[name, clock] as const] : []
   })
   return { anchorP50Ms: p50Ms, clocks: Object.fromEntries(clocks) }
@@ -111,6 +137,7 @@ export function newSession(chosen: Experiment, history: SessionHistory): Session
     floors: { selectOne: undefined, idle: undefined },
     anchors: { opening: undefined, closing: undefined },
     cells: [],
+    relative: undefined,
   }
 }
 
@@ -122,14 +149,14 @@ function anchorOutcome(counted: { valid: boolean; client: ClientResult } | undef
   return { p50Ms: counted.client.p50Ms }
 }
 
-async function attempted(lab: Lab, sampling: Sampling, run: Run, dir: string, cellClock: number | undefined) {
+async function attempted(lab: Lab, sampling: Sampling, run: MeasuredRun, dir: string, cellClock: number | undefined) {
   if ('empty' in run) return emptyUntilQuiet(lab, sampling, run.empty, anchor.rate, anchor.seconds, dir)
   const outcome = await runUntilQuiet(lab, sampling, run.check, dir, cellClock)
   if (outcome.quiet) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
   return outcome
 }
 
-async function measured(lab: Lab, sampling: Sampling, run: Run, name: string, dir: string, cellClock: number | undefined) {
+async function measured(lab: Lab, sampling: Sampling, run: MeasuredRun, name: string, dir: string, cellClock: number | undefined) {
   const outcome = await attempted(lab, sampling, run, dir, cellClock)
   const counted = outcome.quiet ? outcome.counted.result : undefined
   const record: RunRecord = {
@@ -140,6 +167,32 @@ async function measured(lab: Lab, sampling: Sampling, run: Run, name: string, di
     attempts: outcome.attempts.map(({ result }) => result),
   }
   return { record, counted }
+}
+
+async function climbed(
+  lab: Lab,
+  sampling: Sampling,
+  ladder: Ladder,
+  name: string,
+  dir: string,
+  clocks: Record<string, number> | undefined,
+): Promise<LadderRecord> {
+  const steps: RunRecord[] = []
+  const { knee, heldRate, contaminatedAt } = await climb(ladder.rates, async (rate) => {
+    const step = stepName(ladder, rate)
+    const { record, counted } = await measured(lab, sampling, { check: { ...ladder.cell, rate } }, step, `${dir}/${String(rate)}`, clocks?.[step])
+    steps.push(record)
+    return counted === undefined ? undefined : { rate, valid: counted.valid, p99Ms: counted.client.p99Ms }
+  })
+  return { name, run: { ladder }, contaminated: contaminatedAt !== undefined, steps, knee, heldRate }
+}
+
+function countedCells(cells: readonly (RunRecord | LadderRecord)[]): CountedCell[] {
+  return cells.flatMap((ran) => {
+    if (!('attempts' in ran) || !('check' in ran.run) || ran.contaminated) return []
+    const counted = ran.attempts.at(-1)
+    return counted === undefined ? [] : [{ name: ran.name, cell: ran.run.check, p50Ms: counted.client.p50Ms, p99Ms: counted.client.p99Ms }]
+  })
 }
 
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
@@ -162,10 +215,15 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
   const invalidFloors: string[] = []
   for (const run of shuffled(chosen.runs, record.session)) {
     const name = runName(run)
+    if ('ladder' in run) {
+      record.cells.push(await climbed(lab, sampling, run.ladder, name, `${record.dir}/${name}`, record.firstStood?.clocks))
+      continue
+    }
     const { record: ran, counted } = await measured(lab, sampling, run, name, `${record.dir}/${name}`, record.firstStood?.clocks[name])
     record.cells.push(ran)
     if ('empty' in run && counted !== undefined && !counted.valid) invalidFloors.push(name)
   }
+  if (chosen.relativeTo !== undefined) record.relative = relativeTo(chosen.relativeTo, countedCells(record.cells))
   const closing = await measured(lab, sampling, { check: anchor }, 'anchor', `${record.dir}/anchor-closing`, undefined)
   const closingOutcome = anchorOutcome(closing.counted)
   record.anchors.closing = { ...closing.record, outcome: closingOutcome }

@@ -73,7 +73,7 @@ describe('a session', () => {
     expect(closingProblems(0.7, { p50Ms: 0.71 }, [], ['empty-fastify'])).toEqual(["these floors weren't valid: empty-fastify"])
   })
 
-  it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's clock from the first session that stood", async () => {
+  it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's and ladder step's clock from the first session that stood", async () => {
     const at = await someRoots()
     const stood = (p50Ms: number, clock: number) =>
       JSON.stringify({
@@ -81,6 +81,13 @@ describe('a session', () => {
         cells: [
           { name: 'depth-8-denied-no-caches-no-index', clock },
           { name: 'noisy', clock: undefined },
+          {
+            name: 'depth-1-allowed-no-caches-no-index-ladder',
+            steps: [
+              { name: 'depth-1-allowed-no-caches-no-index-at-800', clock: clock + 3 },
+              { name: 'depth-1-allowed-no-caches-no-index-at-1600', clock: undefined },
+            ],
+          },
         ],
       })
     await aFile(join(at.results, 'smoke', '2026-11-19', 'session-3.json'), stood(0.71, 168))
@@ -88,7 +95,10 @@ describe('a session', () => {
     await aFile(join(at.raw, 'smoke', '2026-11-20', 'session-6', 'session.json'), '{}')
     await aFile(join(at.archive, 'smoke', '2026-11-19', 'session-4', 'session.json.gz'), '')
 
-    expect(await sessionHistory('smoke', at)).toEqual({ next: 7, firstStood: { anchorP50Ms: 0.71, clocks: { 'depth-8-denied-no-caches-no-index': 168 } } })
+    expect(await sessionHistory('smoke', at)).toEqual({
+      next: 7,
+      firstStood: { anchorP50Ms: 0.71, clocks: { 'depth-8-denied-no-caches-no-index': 168, 'depth-1-allowed-no-caches-no-index-at-800': 171 } },
+    })
     expect(await sessionHistory('unknown', at)).toEqual({ next: 1, firstStood: undefined })
   })
 
