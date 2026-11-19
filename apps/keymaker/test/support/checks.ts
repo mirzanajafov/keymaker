@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { GroupMode } from '../../src/config.ts'
 import { onTestFinished } from 'vitest'
-import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
+import { type CacheCapacities, type CheckQuestion, Checker, cacheCapacities, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
 import { GroupIndex, type IndexedRelation } from '../../src/groups/group-index.ts'
 import { nothingPlanted } from '../../src/planted/planted.ts'
 import { compileSchema } from '../../src/schema/compile.ts'
@@ -21,12 +21,21 @@ export function aCheckerWith(
     groupMode = 'index',
     statementTimeoutMs = checkDeadlineMs,
     dedup = true,
-  }: { source?: string; deadlineMs?: number; groups?: GroupIndex; groupMode?: GroupMode; statementTimeoutMs?: number; dedup?: boolean } = {},
+    capacities = cacheCapacities,
+  }: {
+    source?: string
+    deadlineMs?: number
+    groups?: GroupIndex
+    groupMode?: GroupMode
+    statementTimeoutMs?: number
+    dedup?: boolean
+    capacities?: CacheCapacities
+  } = {},
 ): { checker: Checker; reads: CheckReads; database: Database } {
   const database = new Database(url, statementTimeoutMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode, dedup }), reads, database }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode, dedup, capacities }), reads, database }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {

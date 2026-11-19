@@ -112,18 +112,23 @@ export interface CacheOccupancy {
   sharedReadEvictions: number
 }
 
+export interface CacheCapacities {
+  answers: number
+  sharedReads: number
+}
+
 interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
   dedup?: boolean
   groupMode?: GroupMode
+  capacities?: CacheCapacities
 }
 
 export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
-export const cachedAnswers = 100_000
-const cachedSubjects = 200_000
+export const cacheCapacities: CacheCapacities = { answers: 100_000, sharedReads: 200_000 }
 const longestCachedList = 1000
 
 export function nodeKey(type: string, id: string, relation: string): string {
@@ -202,12 +207,8 @@ export class Checker {
     cteAnswers: 0,
   }
   readonly evaluation = new Histogram()
-  private readonly answers = new Lru<boolean>(cachedAnswers)
-  private readonly sharedReads = new Lru<HeldSubject[]>(
-    cachedSubjects,
-    (held) => Math.max(1, held.length),
-    (held) => held.length,
-  )
+  private readonly answers: Lru<boolean>
+  private readonly sharedReads: Lru<HeldSubject[]>
   private readonly answerKeysWithoutRevision: boolean
   private readonly readKeysWithoutRevision: boolean
   private readonly cachesInexactAnswers: boolean
@@ -229,8 +230,14 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index' }: CheckerOptions = {},
+    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index', capacities = cacheCapacities }: CheckerOptions = {},
   ) {
+    this.answers = new Lru<boolean>(capacities.answers)
+    this.sharedReads = new Lru<HeldSubject[]>(
+      capacities.sharedReads,
+      (held) => Math.max(1, held.length),
+      (held) => held.length,
+    )
     this.deadlineMs = deadlineMs
     this.caches = caches
     this.dedup = dedup

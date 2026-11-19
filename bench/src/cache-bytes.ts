@@ -1,5 +1,5 @@
 import { getHeapStatistics } from 'node:v8'
-import { cachedAnswers, nodeKey, questionKey, readKey, revisionPrefix } from '@keymaker/service/check/checker'
+import { cacheCapacities, nodeKey, questionKey, readKey, revisionPrefix } from '@keymaker/service/check/checker'
 import { Lru } from '@keymaker/service/check/lru'
 import type { HeldSubject } from '@keymaker/service/store/check-reads'
 import { Random } from '@keymaker/service/test-support/random'
@@ -66,8 +66,8 @@ function grown(fill: () => { count: number }): { bytes: number; entries: number 
 }
 
 const answers = grown(() => {
-  const lru = new Lru<boolean>(cachedAnswers)
-  for (let entry = 0; entry < cachedAnswers; entry += 1) {
+  const lru = new Lru<boolean>(cacheCapacities.answers)
+  for (let entry = 0; entry < cacheCapacities.answers; entry += 1) {
     const [type, relation] = random.pick(answered)
     lru.set(questionKey(prefixOf(entry), nodeKey(type, idOf(type), relation), `user:u_${String(pickers.user())}`), entry % 2 === 0)
   }

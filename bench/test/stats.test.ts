@@ -1,7 +1,7 @@
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
-import { latencyOf, percentileMs, statsSince } from '../src/stats.ts'
+import { latencyOf, parseStats, percentileMs, statsSince } from '../src/stats.ts'
 import { aServiceStats } from './builders.ts'
 
 function aHistogram(...times: number[]): HistogramSnapshot {
@@ -20,7 +20,15 @@ function indexStats(lagMs: number[], unnestMs: number[], memberships: number, la
   }
 }
 
-function someStats(evaluationMs: number[], checkQueries: number, answerHits: number, groupIndex = indexStats([], [], 0)): ServiceStats {
+const evictedNothing = { answers: 0, sharedReads: 0 }
+
+function someStats(
+  evaluationMs: number[],
+  checkQueries: number,
+  answerHits: number,
+  evicted = evictedNothing,
+  groupIndex = indexStats([], [], 0),
+): ServiceStats {
   return aServiceStats({
     checks: {
       evaluation: aHistogram(...evaluationMs),
@@ -30,8 +38,8 @@ function someStats(evaluationMs: number[], checkQueries: number, answerHits: num
         sharedReadEntries: 1,
         sharedReadSubjects: 3,
         sharedReadWeight: 4,
-        answerEvictions: checkQueries,
-        sharedReadEvictions: 0,
+        answerEvictions: evicted.answers,
+        sharedReadEvictions: evicted.sharedReads,
       },
     },
     database: { checkQueries, poolWait: aHistogram(0.02) },
@@ -45,7 +53,7 @@ function someStats(evaluationMs: number[], checkQueries: number, answerHits: num
 
 describe("a run's service stats", () => {
   it('are the difference between the reads before and after the run, and for the caches and the heap both the change and what they hold after it', () => {
-    const run = statsSince(someStats([1, 1], 10, 3), someStats([1, 1, 5, 5, 5], 40, 7))
+    const run = statsSince(someStats([1, 1], 10, 3, { answers: 2, sharedReads: 5 }), someStats([1, 1, 5, 5, 5], 40, 7, { answers: 9, sharedReads: 13 }))
 
     expect(run.checks.evaluation).toMatchObject({ count: 3, sumMs: 15 })
     expect(percentileMs(run.checks.evaluation, 0.01)).toBe(percentileMs(aHistogram(5), 0.5))
@@ -55,14 +63,17 @@ describe("a run's service stats", () => {
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
     expect(run.checkSnapshots.minimize_latency).toEqual({ window: 30, head: 0, zookie: 0, exact: 0, horizon: 0 })
     expect(run.checks.occupancy).toEqual({
-      after: { answerEntries: 7, sharedReadEntries: 1, sharedReadSubjects: 3, sharedReadWeight: 4, answerEvictions: 40, sharedReadEvictions: 0 },
-      change: { answerEntries: 4, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0, answerEvictions: 30, sharedReadEvictions: 0 },
+      after: { answerEntries: 7, sharedReadEntries: 1, sharedReadSubjects: 3, sharedReadWeight: 4, answerEvictions: 9, sharedReadEvictions: 13 },
+      change: { answerEntries: 4, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0, answerEvictions: 7, sharedReadEvictions: 8 },
     })
     expect(run.heapUsedBytes).toEqual({ after: 4e6, change: 3e6 })
   })
 
   it("carry the group index's apply times and lag as differences, and what it holds as of the read after the run", () => {
-    const run = statsSince(someStats([], 0, 0, indexStats([2], [], 10)), someStats([], 0, 0, indexStats([2, 3, 40], [7], 14, 2)))
+    const run = statsSince(
+      someStats([], 0, 0, evictedNothing, indexStats([2], [], 10)),
+      someStats([], 0, 0, evictedNothing, indexStats([2, 3, 40], [7], 14, 2)),
+    )
 
     expect(run.groupIndex.lag).toMatchObject({ count: 2, sumMs: 43 })
     expect(run.groupIndex.lagsBelowZero).toBe(2)
@@ -83,5 +94,20 @@ describe("a run's service stats", () => {
 
   it('have no percentiles or mean for a run with no samples', () => {
     expect(latencyOf(aHistogram())).toEqual({ p50Ms: Number.NaN, p99Ms: Number.NaN, meanMs: Number.NaN })
+  })
+})
+
+describe("reading the service's stats", () => {
+  it('takes stats with every field', () => {
+    const stats = aServiceStats()
+
+    expect(parseStats(JSON.stringify(stats))).toEqual(stats)
+  })
+
+  it.each(['answerEvictions', 'sharedReadEvictions'])('refuses stats without %s, so a cache that evicted can never read as clean', (missing) => {
+    const stats = aServiceStats()
+    const occupancy = Object.fromEntries(Object.entries(stats.checks.occupancy).filter(([field]) => field !== missing))
+
+    expect(() => parseStats(JSON.stringify({ ...stats, checks: { ...stats.checks, occupancy } }))).toThrow("the service's stats read back as")
   })
 })

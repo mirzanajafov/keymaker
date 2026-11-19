@@ -431,6 +431,23 @@ describe('deduplication', () => {
     })
   })
 
+  it.each([
+    { capacities: { answers: 4, sharedReads: 100 }, held: { answerEntries: 4, answerEvictions: 2, sharedReadEntries: 2, sharedReadEvictions: 0 } },
+    { capacities: { answers: 100, sharedReads: 1 }, held: { answerEntries: 6, answerEvictions: 0, sharedReadEntries: 1, sharedReadEvictions: 1 } },
+  ])(
+    "counts each cache's evictions on its own, with room for $capacities.answers answers and $capacities.sharedReads shared reads",
+    async ({ capacities, held }) => {
+      const url = await aMigratedDatabase()
+      const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
+      const { checker } = aCheckerWith(url, { source: viewersThroughGroups, capacities })
+
+      await checker.check(question('document:plan#view@user:bob'), head)
+      await checker.check(question('document:plan#view@user:carol'), head)
+
+      expect(checker.occupancy()).toMatchObject(held)
+    },
+  )
+
   it('walks a traced check itself while the same question is in flight', async () => {
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(company.map(create))
