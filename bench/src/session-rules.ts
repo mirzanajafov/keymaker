@@ -23,6 +23,10 @@ export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'sub
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
   if ('ladder' in run) return `${cellName(run.ladder.cell)}-ladder`
+  if ('write' in run) {
+    const { writers, tuplesPerWrite, readsRate } = run.write
+    return `write-${String(writers)}x${String(tuplesPerWrite)}${readsRate === undefined ? '' : `-reads-${String(readsRate)}`}`
+  }
   return `empty-${run.empty}`
 }
 

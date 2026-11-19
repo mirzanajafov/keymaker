@@ -8,7 +8,6 @@ import { cloneWorld, onAdmin, templateName } from './templates.ts'
 export type Server = { service: { world: string; switches: Switches } } | 'bare'
 
 export interface Measurement {
-  client: ClientResult
   before: { at: number }
   after: { at: number }
   startedAt: number

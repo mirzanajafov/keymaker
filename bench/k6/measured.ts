@@ -1,13 +1,19 @@
 import encoding from 'k6/encoding'
-import type { ConstantArrivalRateScenario, Options, SharedIterationsScenario } from 'k6/options'
+import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
 }
 
+interface Schedule {
+  warmUpMs: number
+  measuredMs: number
+}
+
 const warmUpVus = 50
 const measuredVus = 200
 const settledAfterMs = 200
+const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
 export function setting(name: string): string {
   const value = __ENV[name]
@@ -15,41 +21,72 @@ export function setting(name: string): string {
   return value
 }
 
-export function measuredOptions(exec: string): Options {
-  const rate = Number(setting('RATE'))
-  const warmUpMs = Number(setting('WARM_UP_SECONDS')) * 1000
-  const measuredMs = Number(setting('SECONDS')) * 1000
-  const arrivals = (startMs: number, durationMs: number, vus: number): ConstantArrivalRateScenario => ({
-    executor: 'constant-arrival-rate',
-    exec,
-    rate,
-    timeUnit: '1s',
-    startTime: `${String(startMs)}ms`,
-    duration: `${String(durationMs)}ms`,
-    preAllocatedVUs: vus,
-    maxVUs: vus,
-  })
-  const edge = (name: string, startMs: number): SharedIterationsScenario => ({
+const at = (ms: number) => `${String(ms)}ms`
+
+function schedule(): Schedule {
+  return { warmUpMs: Number(setting('WARM_UP_SECONDS')) * 1000, measuredMs: Number(setting('SECONDS')) * 1000 }
+}
+
+function arrivals(exec: string, rate: number, startMs: number, durationMs: number, vus: number): ConstantArrivalRateScenario {
+  return { executor: 'constant-arrival-rate', exec, rate, timeUnit: '1s', startTime: at(startMs), duration: at(durationMs), preAllocatedVUs: vus, maxVUs: vus }
+}
+
+function edges({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterationsScenario> {
+  const edge = (exec: string, startMs: number): SharedIterationsScenario => ({
     executor: 'shared-iterations',
-    exec: name,
+    exec,
     vus: 1,
     iterations: 1,
-    startTime: `${String(startMs)}ms`,
+    startTime: at(startMs),
   })
+  return { edgeBefore: edge('edgeBefore', warmUpMs), edgeAfter: edge('edgeAfter', warmUpMs + measuredMs + settledAfterMs) }
+}
+
+function counted(scenario: string): Record<string, string[]> {
+  return {
+    [`http_req_duration{scenario:${scenario}}`]: ['max>=0'],
+    [`http_reqs{scenario:${scenario}}`]: ['count>=0'],
+    [`http_req_failed{scenario:${scenario}}`]: ['rate>=0'],
+    [`dropped_iterations{scenario:${scenario}}`]: ['count>=0'],
+  }
+}
+
+export function measuredOptions(exec: string): Options {
+  const rate = Number(setting('RATE'))
+  const times = schedule()
   return {
     scenarios: {
-      warmUp: arrivals(0, warmUpMs, warmUpVus),
-      edgeBefore: edge('edgeBefore', warmUpMs),
-      measured: arrivals(warmUpMs, measuredMs, measuredVus),
-      edgeAfter: edge('edgeAfter', warmUpMs + measuredMs + settledAfterMs),
+      warmUp: arrivals(exec, rate, 0, times.warmUpMs, warmUpVus),
+      measured: arrivals(exec, rate, times.warmUpMs, times.measuredMs, measuredVus),
+      ...edges(times),
     },
-    thresholds: {
-      'http_req_duration{scenario:measured}': ['max>=0'],
-      'http_reqs{scenario:measured}': ['count>=0'],
-      'http_req_failed{scenario:measured}': ['rate>=0'],
-      'dropped_iterations{scenario:measured}': ['count>=0'],
-    },
-    summaryTrendStats: ['med', 'p(99)', 'p(99.9)', 'max'],
+    thresholds: counted('measured'),
+    summaryTrendStats,
+  }
+}
+
+export function writeOptions(): Options {
+  const writers = Number(setting('WRITERS'))
+  const readsRate = Number(__ENV.READS_RATE ?? '0')
+  const times = schedule()
+  const writing = (startMs: number, durationMs: number): ConstantVUsScenario => ({
+    executor: 'constant-vus',
+    exec: 'write',
+    vus: writers,
+    startTime: at(startMs),
+    duration: at(durationMs),
+  })
+  const reading =
+    readsRate > 0
+      ? {
+          readsWarmUp: arrivals('ask', readsRate, 0, times.warmUpMs, warmUpVus),
+          reads: arrivals('ask', readsRate, times.warmUpMs, times.measuredMs, measuredVus),
+        }
+      : {}
+  return {
+    scenarios: { warmUp: writing(0, times.warmUpMs), measured: writing(times.warmUpMs, times.measuredMs), ...edges(times), ...reading },
+    thresholds: { ...counted('measured'), ...(readsRate > 0 ? counted('reads') : {}), 'http_reqs{kind:write}': ['count>=0'] },
+    summaryTrendStats,
   }
 }
 
@@ -57,8 +94,12 @@ export function logEdge(edge: 'before' | 'after', payload: string): void {
   console.log(`keymaker-edge ${edge} ${String(Date.now())} ${encoding.b64encode(payload)}`)
 }
 
-export function summarize({ metrics }: Summary): Record<string, string> {
-  const values = (name: string) => metrics[name]?.values ?? {}
+function valuesIn({ metrics }: Summary): (name: string) => Partial<Record<string, number>> {
+  return (name) => metrics[name]?.values ?? {}
+}
+
+export function summarize(summary: Summary): Record<string, string> {
+  const values = valuesIn(summary)
   return {
     stdout: JSON.stringify({
       latencyMs: values('http_req_duration{scenario:measured}'),
@@ -66,6 +107,27 @@ export function summarize({ metrics }: Summary): Record<string, string> {
       failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
       wrongAnswers: values('checks').fails ?? 0,
       dropped: values('dropped_iterations{scenario:measured}').count ?? 0,
+    }),
+  }
+}
+
+export function summarizeWrites(summary: Summary): Record<string, string> {
+  const values = valuesIn(summary)
+  return {
+    stdout: JSON.stringify({
+      writes: {
+        latencyMs: values('http_req_duration{scenario:measured}'),
+        requests: values('http_reqs{scenario:measured}').count ?? 0,
+        failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
+        wholeRun: values('http_reqs{kind:write}').count ?? 0,
+      },
+      reads: {
+        latencyMs: values('http_req_duration{scenario:reads}'),
+        requests: values('http_reqs{scenario:reads}').count ?? 0,
+        failedRequests: values('http_req_failed{scenario:reads}').passes ?? 0,
+        wrongAnswers: values('checks').fails ?? 0,
+        dropped: values('dropped_iterations{scenario:reads}').count ?? 0,
+      },
     }),
   }
 }

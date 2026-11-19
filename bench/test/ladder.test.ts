@@ -1,81 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { Cell, CellResult } from '../src/cell.ts'
+import type { Cell } from '../src/cell.ts'
 import { experiment } from '../src/experiments.ts'
-import type { EmptyResult } from '../src/floors.ts'
-import type { EmptyTarget, RequestLog } from '../src/k6.ts'
 import { climb, kneeReason, type StepReading, stepReading } from '../src/ladder.ts'
-import { type Measurer, measureCells, newSession } from '../src/session.ts'
+import { measureCells, newSession } from '../src/session.ts'
 import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
+import { aCell, aCellResult, aMeasurer, walkOnly } from './builders.ts'
 
-const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
-const aCell = (world: string, subject: 'allowed' | 'denied', rate = 50): Cell => ({ world, subject, rate, seconds: 70, switches: walkOnly })
 const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
-
-function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): CellResult {
-  const latency = { p50Ms: 1, p99Ms: 2, meanMs: 1 }
-  return {
-    cell,
-    commit: 'abc123',
-    startedAt: '2026-11-19T07:00:00.000Z',
-    clock: { offsetMs: 90, uncertaintyMs: 100 },
-    labBusyCores: 0.2,
-    generatorCores: 0.5,
-    clockReference: undefined,
-    valid: true,
-    client: { p50Ms: 1, p99Ms: 2, p999Ms: 3, maxMs: 9, requests: 3500, failedRequests: 0, wrongAnswers: 0, dropped: 0 },
-    service: { checks: 3500, evaluation: latency, queriesPerCheck: 8, poolWait: latency, eventLoopDelay: latency, cache: {}, cpuSeconds: 2, memoryBytes: 1e8 },
-    quiet: {
-      windowsSamples: 13,
-      vmSamples: 13,
-      processorPerformanceMean: 120,
-      outsideVmMeanPercent: 2,
-      outsideVmMaxPercent: 8,
-      othersCoresMean: 0.01,
-      othersCoresMax: 0.02,
-      othersIoMBpsMax: 0.05,
-      vmCoresMean: 0.3,
-      vmmemCoresMean: 0.35,
-      memoryPeakBytes: {},
-      noise: [],
-    },
-    postgres: { cpuSecondsWholeRun: 3, memoryBytes: 2e8, settings: {} },
-    ...overrides,
-  }
-}
-
-const anEmptyResult = (target: EmptyTarget): EmptyResult => {
-  const { startedAt, clock, client, quiet } = aCellResult(aCell('direct', 'allowed'))
-  return { target, startedAt, clock, valid: true, client, cpuSeconds: 2, cpuPerRequestMs: 0.5, quiet }
-}
-
-type Answer = (cell: Cell) => CellResult | undefined
-
-function aMeasurer(answer: Answer) {
-  const asked: { name: string; clock: number | undefined; requests: RequestLog }[] = []
-  const measurer: Measurer = {
-    cell: (cell, name, _dir, clock, requests) => {
-      asked.push({ name, clock, requests })
-      const counted = answer(cell)
-      return Promise.resolve({
-        record: {
-          name,
-          run: { check: cell },
-          contaminated: counted === undefined,
-          clock: counted?.quiet.processorPerformanceMean,
-          attempts: counted === undefined ? [] : [counted],
-        },
-        counted,
-      })
-    },
-    empty: (target, name) => {
-      asked.push({ name, clock: undefined, requests: 'kept' })
-      const counted = { ...anEmptyResult(target), valid: target === 'nest' }
-      return Promise.resolve({ record: { name, run: { empty: target }, contaminated: false, clock: 90, attempts: [counted] }, counted })
-    },
-  }
-  return { measurer, asked }
-}
 
 const aLadderOf = (world: string, subject: 'allowed' | 'denied', rates: number[]) => ({
   ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates },

@@ -4,7 +4,7 @@ import { moveToArchive } from './archive.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { anchor, type Experiment, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import type { ClientResult, EmptyTarget, RequestLog } from './k6.ts'
+import type { ClientResult, EmptyTarget, RequestLog, WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
@@ -12,6 +12,7 @@ import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, stepReading } from './ladder.ts'
 import { settleMs } from './stage.ts'
+import { type WriteResult, writesUntilQuiet } from './writes.ts'
 import {
   type AnchorOutcome,
   closingProblems,
@@ -30,7 +31,7 @@ export interface RunRecord {
   run: MeasuredRun
   contaminated: boolean
   clock: number | undefined
-  attempts: (CellResult | EmptyResult)[]
+  attempts: (CellResult | EmptyResult | WriteResult)[]
 }
 
 export interface AnchorRecord extends RunRecord {
@@ -156,9 +157,10 @@ interface Measured<R> {
 export interface Measurer {
   cell(cell: Cell, name: string, dir: string, clock: number | undefined, requests: RequestLog): Promise<Measured<CellResult>>
   empty(target: EmptyTarget, name: string, dir: string): Promise<Measured<EmptyResult>>
+  write(load: WriteLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<WriteResult>>
 }
 
-function recordOf<R extends CellResult | EmptyResult>(run: MeasuredRun, name: string, outcome: Outcome<{ result: R }>): Measured<R> {
+function recordOf<R extends CellResult | EmptyResult | WriteResult>(run: MeasuredRun, name: string, outcome: Outcome<{ result: R }>): Measured<R> {
   const counted = outcome.quiet ? outcome.counted.result : undefined
   return {
     record: { name, run, contaminated: !outcome.quiet, clock: counted?.quiet.processorPerformanceMean, attempts: outcome.attempts.map(({ result }) => result) },
@@ -179,6 +181,7 @@ function labMeasurer(lab: Lab, sampling: Sampling): Measurer {
       return recordOf({ check: cell }, name, outcome)
     },
     empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, anchor.rate, anchor.seconds, dir)),
+    write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
   }
 }
 
@@ -208,6 +211,12 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
       const ladder = await climbed(measure, run.ladder, name, dir, record.firstStood?.clocks)
       record.cells.push(ladder)
       if (ladder.outcome.kind === 'contaminated') return stopped(record, `${name} at ${String(ladder.outcome.rate)} a second`)
+      continue
+    }
+    if ('write' in run) {
+      const written = await measure.write(run.write, name, dir, record.firstStood?.clocks[name])
+      record.cells.push(written.record)
+      if (written.counted === undefined) return stopped(record, name)
       continue
     }
     if ('empty' in run) {
