@@ -17,7 +17,7 @@ export function ask(): void {
 
 function statsAt(edge: 'before' | 'after'): void {
   const response = http.get(`${serviceUrl}/internal/stats`, { headers: { authorization } })
-  logEdge(edge, typeof response.body === 'string' ? response.body : '')
+  logEdge(edge, response.status === 200 && typeof response.body === 'string' ? response.body : '')
 }
 
 export function edgeBefore(): void {

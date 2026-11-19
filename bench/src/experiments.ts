@@ -22,7 +22,7 @@ export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 100, s
 const walkOnly = { checkCaches: false, groupIndex: false }
 const subjects = ['allowed', 'denied'] as const
 const latencyRate = 50
-const ladderRates = [50, 100, 200, 400, 800, 1600, 3200]
+const ladderRates = [100, 200, 400, 800, 1600, 3200]
 
 const latencyCells = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) => subjects.map((subject) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: walkOnly } })))

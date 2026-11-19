@@ -18,7 +18,16 @@ export interface Measurement {
 export const settleMs = 10_000
 const runDatabase = 'keymaker_run'
 
-export const validRun = ({ dropped, failedRequests }: ClientResult) => dropped === 0 && failedRequests === 0
+export function notValidBecause({ dropped, failedRequests }: ClientResult, statsReadFailed: boolean): string | undefined {
+  const reasons = [
+    ...(dropped > 0 ? [`${String(dropped)} dropped iterations`] : []),
+    ...(failedRequests > 0 ? [`${String(failedRequests)} failed requests`] : []),
+    ...(statsReadFailed ? ['a stats read at an edge of the measured part failed'] : []),
+  ]
+  return reasons.length > 0 ? reasons.join(', ') : undefined
+}
+
+export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined
 
 async function start(lab: Lab, server: Server): Promise<void> {
   if (server === 'bare') {

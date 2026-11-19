@@ -40,7 +40,7 @@ const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 await mkdir(directory, { recursive: true })
 const { session, outcome } = await withLab((lab) =>
-  withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await runUntilQuiet(lab, sampling, cell, rawDir) })),
+  withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await runUntilQuiet(lab, sampling, cell, rawDir, 'kept') })),
 )
 const summary = { session, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }
 await writeFile(`${directory}summary.json`, `${JSON.stringify(summary, null, 2)}\n`)

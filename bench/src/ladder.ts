@@ -1,35 +1,41 @@
+import type { CellResult } from './cell.ts'
+import { generatorCpus } from './lab.ts'
+import { notValidBecause } from './stage.ts'
+
 export interface StepReading {
-  rate: number
-  valid: boolean
+  notValid: string | undefined
   p99Ms: number
+  generatorCores: number
 }
 
-export interface Climb {
-  knee: { rate: number; reason: string } | undefined
-  heldRate: number | undefined
-  contaminatedAt: number | undefined
-}
+export type ClimbOutcome =
+  { kind: 'knee'; rate: number; reason: string; byGenerator: boolean; heldRate: number | undefined } | { kind: 'top' } | { kind: 'contaminated'; rate: number }
 
 const kneeFactor = 3
+const saturatedShare = 0.9
 
-export function kneeReason(step: StepReading, first: StepReading): string | undefined {
-  if (!step.valid) return 'it was not valid'
-  if (step.p99Ms > kneeFactor * first.p99Ms) {
-    return `its p99 of ${step.p99Ms.toFixed(3)} ms is over ${String(kneeFactor)} times the first step's ${first.p99Ms.toFixed(3)} ms`
+export function stepReading({ client, service, generatorCores }: CellResult): StepReading {
+  return { notValid: notValidBecause(client, service === undefined), p99Ms: client.p99Ms, generatorCores }
+}
+
+export function kneeReason(step: StepReading, bestP99Ms: number | undefined): string | undefined {
+  if (step.notValid !== undefined) return `it was not valid: ${step.notValid}`
+  if (bestP99Ms !== undefined && step.p99Ms > kneeFactor * bestP99Ms) {
+    return `its p99 of ${step.p99Ms.toFixed(3)} ms is over ${String(kneeFactor)} times the best p99 below it, ${bestP99Ms.toFixed(3)} ms`
   }
   return undefined
 }
 
-export async function climb(rates: readonly number[], step: (rate: number) => Promise<StepReading | undefined>): Promise<Climb> {
-  let first: StepReading | undefined
+export async function climb(rates: readonly number[], step: (rate: number) => Promise<StepReading | undefined>): Promise<ClimbOutcome> {
+  let bestP99Ms: number | undefined
   let heldRate: number | undefined
   for (const rate of rates) {
     const reading = await step(rate)
-    if (reading === undefined) return { knee: undefined, heldRate, contaminatedAt: rate }
-    first ??= reading
-    const reason = kneeReason(reading, first)
-    if (reason !== undefined) return { knee: { rate, reason }, heldRate, contaminatedAt: undefined }
+    if (reading === undefined) return { kind: 'contaminated', rate }
+    const reason = kneeReason(reading, bestP99Ms)
+    if (reason !== undefined) return { kind: 'knee', rate, reason, byGenerator: reading.generatorCores >= saturatedShare * generatorCpus, heldRate }
     heldRate = rate
+    bestP99Ms = Math.min(bestP99Ms ?? reading.p99Ms, reading.p99Ms)
   }
-  return { knee: undefined, heldRate, contaminatedAt: undefined }
+  return { kind: 'top' }
 }

@@ -76,20 +76,10 @@ export function openingProblems(opening: AnchorOutcome, firstStood: number | und
   ]
 }
 
-export function closingProblems(
-  openingP50Ms: number,
-  closing: AnchorOutcome,
-  contaminatedCells: readonly string[],
-  invalidFloors: readonly string[] = [],
-): string[] {
-  const problems = [
-    ...(contaminatedCells.length > 0 ? [`these cells were contaminated: ${contaminatedCells.join(', ')}`] : []),
-    ...(invalidFloors.length > 0 ? [`these floors weren't valid: ${invalidFloors.join(', ')}`] : []),
-  ]
-  if ('failure' in closing) return [...problems, `the closing anchor ${closing.failure}`]
-  if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return problems
+export function closingProblems(openingP50Ms: number, closing: AnchorOutcome): string[] {
+  if ('failure' in closing) return [`the closing anchor ${closing.failure}`]
+  if (drift(closing.p50Ms, openingP50Ms) <= anchorLimit) return []
   return [
-    ...problems,
     `the closing anchor's client p50 of ${ms(closing.p50Ms)} is ${percent(drift(closing.p50Ms, openingP50Ms))} from the opening one (${ms(openingP50Ms)})`,
   ]
 }

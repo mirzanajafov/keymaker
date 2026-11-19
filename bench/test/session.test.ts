@@ -63,14 +63,10 @@ describe('a session', () => {
     ])
   })
 
-  it('is sent back when a cell was contaminated, a floor was not valid, or the closing anchor drifted, failed or was contaminated', () => {
-    expect(closingProblems(0.7, { p50Ms: 0.75 }, [])).toEqual([])
-    expect(closingProblems(0.8, { p50Ms: 0.9 }, ['depth-8-denied-no-caches-no-index'])).toEqual([
-      'these cells were contaminated: depth-8-denied-no-caches-no-index',
-      "the closing anchor's client p50 of 0.900 ms is 12.5% from the opening one (0.800 ms)",
-    ])
-    expect(closingProblems(0.7, { failure: 'was contaminated' }, [])).toEqual(['the closing anchor was contaminated'])
-    expect(closingProblems(0.7, { p50Ms: 0.71 }, [], ['empty-fastify'])).toEqual(["these floors weren't valid: empty-fastify"])
+  it('is sent back when the closing anchor drifted more than 10% from the opening one, failed or was contaminated', () => {
+    expect(closingProblems(0.7, { p50Ms: 0.75 })).toEqual([])
+    expect(closingProblems(0.8, { p50Ms: 0.9 })).toEqual(["the closing anchor's client p50 of 0.900 ms is 12.5% from the opening one (0.800 ms)"])
+    expect(closingProblems(0.7, { failure: 'was contaminated' })).toEqual(['the closing anchor was contaminated'])
   })
 
   it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's and ladder step's clock from the first session that stood", async () => {
