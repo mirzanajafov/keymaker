@@ -13,6 +13,7 @@
     "pg-copy-streams": "^7.0.0"
   },
   "devDependencies": {
+    "@keymaker/b-prototype": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
     "@types/k6": "~1.7.0",

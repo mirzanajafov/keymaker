@@ -7,11 +7,11 @@ import type { WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
-import { type WriteResult, writesUntilQuiet } from './writes.ts'
+import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
-  '   or: once.ts --writers <n> [--tuples <per write>] [--reads <checks a second>] [--seconds <n>]',
+  '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -22,57 +22,76 @@ function positive(raw: string, what: string): number {
 const { values } = parseArgs({
   options: {
     world: { type: 'string' },
-    subject: { type: 'string', default: 'allowed' },
-    rate: { type: 'string', default: '100' },
+    subject: { type: 'string' },
+    rate: { type: 'string' },
     seconds: { type: 'string', default: '70' },
-    caches: { type: 'boolean', default: true },
-    'group-mode': { type: 'string', default: 'index' },
+    caches: { type: 'boolean' },
+    'group-mode': { type: 'string' },
     writers: { type: 'string' },
-    tuples: { type: 'string', default: '10' },
+    tuples: { type: 'string' },
     reads: { type: 'string' },
+    scheme: { type: 'string' },
   },
   allowNegative: true,
 })
 const seconds = positive(values.seconds, '--seconds')
 if (seconds < shortestRunSeconds) throw new Error(`--seconds must be at least ${String(shortestRunSeconds)}, or the run has too few samples to judge\n${usage}`)
 
+type Option = keyof typeof values
+
+function refuseGiven(options: readonly Option[], why: string): void {
+  const given = options.filter((option) => values[option] !== undefined).map((option) => `--${option}`)
+  if (given.length > 0) throw new Error(`${given.join(', ')}: ${why}\n${usage}`)
+}
+
 function aCell(): Cell {
+  refuseGiven(['tuples', 'scheme', 'reads'], 'only for a write run, with --writers')
   if (values.world === undefined) throw new Error(usage)
-  if (values.subject !== 'allowed' && values.subject !== 'denied') throw new Error(`--subject must be allowed or denied\n${usage}`)
-  const groupMode = groupModes.find((mode) => mode === values['group-mode'])
+  const subject = values.subject ?? 'allowed'
+  if (subject !== 'allowed' && subject !== 'denied') throw new Error(`--subject must be allowed or denied\n${usage}`)
+  const groupMode = groupModes.find((mode) => mode === (values['group-mode'] ?? 'index'))
   if (groupMode === undefined) throw new Error(`--group-mode must be one of ${groupModes.join(', ')}\n${usage}`)
-  return { world: values.world, subject: values.subject, rate: positive(values.rate, '--rate'), seconds, switches: { checkCaches: values.caches, groupMode } }
+  return { world: values.world, subject, rate: positive(values.rate ?? '100', '--rate'), seconds, switches: { checkCaches: values.caches ?? true, groupMode } }
 }
 
 function aWriteLoad(writers: string): WriteLoad {
-  const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples, '--tuples'), seconds }
-  return values.reads === undefined ? load : { ...load, readsRate: positive(values.reads, '--reads') }
+  refuseGiven(['world', 'subject', 'rate', 'caches', 'group-mode'], 'only for a check cell, without --writers')
+  const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples ?? '10', '--tuples'), seconds }
+  if (load.writers > writePoolSize) throw new Error(`--writers can be at most ${String(writePoolSize)}, the pool both servers get in a write run\n${usage}`)
+  const scheme = values.scheme ?? 'a'
+  if (scheme === 'b') {
+    if (values.reads !== undefined) throw new Error(`--reads needs scheme a, since the B prototype answers no checks\n${usage}`)
+    return { ...load, scheme: 'b' }
+  }
+  if (scheme !== 'a') throw new Error(`--scheme must be a or b\n${usage}`)
+  return values.reads === undefined ? { ...load, scheme: 'a' } : { ...load, scheme: 'a', readsRate: positive(values.reads, '--reads') }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
-function measuring(): (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: ServiceStats | undefined }>> {
-  if (values.writers === undefined) {
-    const cell = aCell()
-    return (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept')
-  }
-  const load = aWriteLoad(values.writers)
-  return (lab, sampling) => writesUntilQuiet(lab, sampling, load, rawDir)
+interface Measuring {
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: ServiceStats | undefined }>>
+  bPrototype: boolean
 }
 
-const measure = measuring()
+function measuring(): Measuring {
+  if (values.writers === undefined) {
+    const cell = aCell()
+    return { measure: (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept'), bPrototype: false }
+  }
+  const load = aWriteLoad(values.writers)
+  return { measure: (lab, sampling) => writesUntilQuiet(lab, sampling, load, rawDir), bPrototype: load.scheme === 'b' }
+}
+
+const { measure, bPrototype } = measuring()
 await mkdir(directory, { recursive: true })
-const { session, outcome } = await withLab((lab) =>
-  withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await measure(lab, sampling) })),
+const { session, outcome } = await withLab(
+  (lab) => withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await measure(lab, sampling) })),
+  { bPrototype },
 )
 const summary = { session, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }
 await writeFile(`${directory}summary.json`, `${JSON.stringify(summary, null, 2)}\n`)
-if (outcome.quiet && outcome.counted.stats !== undefined)
-  await writeFile(
-    `${directory}stats.json`,
-    `${JSON.stringify(outcome.counted.stats)}
-`,
-  )
+if (outcome.quiet && outcome.counted.stats !== undefined) await writeFile(`${directory}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
 console.info(JSON.stringify(summary, null, 2))
 if (!outcome.quiet) throw new Error(`every attempt at the run was noisy, so it counts as contaminated`)

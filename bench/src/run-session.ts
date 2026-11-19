@@ -18,6 +18,7 @@ const finished = await keepingTheRecord(
   () =>
     withLab((lab) => withSampling((sampling) => runSession(lab, sampling, chosen, record)), {
       bare: chosen.runs.some((run) => 'empty' in run && run.empty === 'fastify'),
+      bPrototype: chosen.runs.some((run) => 'write' in run && run.write.scheme === 'b'),
     }),
   refuseLeftovers,
 )

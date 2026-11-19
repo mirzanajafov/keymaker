@@ -25,6 +25,10 @@ export function templateName(world: string): string {
   return `${templatePrefix}${world.replaceAll('-', '_')}`
 }
 
+export function bPrototypeTemplateName(world: string): string {
+  return templateName(`b-prototype-${world}`)
+}
+
 export interface BuildTarget {
   name: string
   url: string
@@ -53,7 +57,6 @@ export async function buildTemplate(adminUrl: string, name: string, load: (targe
   await onAdmin(adminUrl, `CREATE DATABASE ${pg.escapeIdentifier(building)}`)
   try {
     const url = databaseUrl(adminUrl, building)
-    await migrate(url)
     await load({ name: building, url })
     await onAdmin(url, 'VACUUM (FREEZE, ANALYZE)')
     await onAdmin(adminUrl, `ALTER DATABASE ${pg.escapeIdentifier(building)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`)
@@ -86,5 +89,6 @@ export async function templates(adminUrl: string): Promise<{ name: string; bytes
 }
 
 export async function loadOrg(databaseUrl: string, seed: number, sizes?: OrgSizes): Promise<void> {
+  await migrate(databaseUrl)
   await copyIntoTuples(databaseUrl, orgWorld(seed, sizes))
 }

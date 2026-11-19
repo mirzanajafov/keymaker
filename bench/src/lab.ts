@@ -14,16 +14,18 @@ export interface CgroupReading {
   memoryBytes: number
 }
 
-export type LabService = 'postgres' | 'keymaker' | 'bare'
+export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype'
 
 export interface Lab {
   commit: string
-  serve(database: string, switches: Switches): Promise<void>
+  serve(database: string, switches: Switches, poolSize?: number): Promise<void>
   stopService(): Promise<void>
   startBare(): Promise<void>
   stopBare(): Promise<void>
+  startBPrototype(database: string, poolSize?: number): Promise<void>
+  stopBPrototype(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
-  clockOffset(service: 'keymaker' | 'bare'): Promise<ClockOffset>
+  clockOffset(service: 'keymaker' | 'bare' | 'bprototype'): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
 }
@@ -31,14 +33,17 @@ export interface Lab {
 export const adminUrl = 'postgresql://keymaker:keymaker@127.0.0.1:5461/postgres'
 export const serviceUrl = 'http://127.0.0.1:3161'
 const bareUrl = 'http://127.0.0.1:3171'
+export const bPrototypeUrl = 'http://127.0.0.1:3174'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const bareUrlInLab = 'http://bare:3170'
+export const bPrototypeUrlInLab = 'http://bprototype:3172'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
 
 const readyWithinMs = 300_000
 const laidOutForCpus = 16
 export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
+const poolSetting = (poolSize: number | undefined) => (poolSize === undefined ? '' : String(poolSize))
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -118,7 +123,7 @@ async function postgresUp(): Promise<void> {
 }
 
 async function labDown(): Promise<void> {
-  await compose(['--profile', 'e0', '--profile', 'sampler', 'down'])
+  await compose(['--profile', 'e0', '--profile', 'e6', '--profile', 'sampler', 'down'])
 }
 
 export async function withPostgres<T>(work: (commit: string) => Promise<T>): Promise<T> {
@@ -130,20 +135,22 @@ export async function withPostgres<T>(work: (commit: string) => Promise<T>): Pro
   }, labDown)
 }
 
-export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false } = {}): Promise<T> {
+export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false, bPrototype = false } = {}): Promise<T> {
   const commit = await committedCode()
   await refuseToShareTheLaptop()
   await buildImage(`keymaker-lab-service:${commit}`, 'apps/keymaker/Dockerfile', commit)
   if (bare) await buildImage(`keymaker-lab-bare:${commit}`, 'bench/bare/Dockerfile', commit)
+  if (bPrototype) await buildImage(`keymaker-lab-b-prototype:${commit}`, 'bench/b-prototype/Dockerfile', commit)
   const lab: Lab = {
     commit,
-    serve: async (database, { checkCaches, groupMode }) => {
+    serve: async (database, { checkCaches, groupMode }, poolSize) => {
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'keymaker'], {
         COMMIT: commit,
         DATABASE: database,
         SERVICE_TOKEN: serviceToken,
         CHECK_CACHES: onOff(checkCaches),
         GROUP_MODE: groupMode,
+        DATABASE_POOL_SIZE: poolSetting(poolSize),
       })
       await waitFor('keymaker', () =>
         fetch(`${serviceUrl}/health`).then(
@@ -166,6 +173,23 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false 
     },
     stopBare: async () => {
       await compose(['rm', '--stop', '--force', 'bare'])
+    },
+    startBPrototype: async (database, poolSize) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'bprototype'], {
+        COMMIT: commit,
+        DATABASE: database,
+        SERVICE_TOKEN: serviceToken,
+        DATABASE_POOL_SIZE: poolSetting(poolSize),
+      })
+      await waitFor('bprototype', () =>
+        fetch(`${bPrototypeUrl}/health`).then(
+          ({ ok }) => ok,
+          () => false,
+        ),
+      )
+    },
+    stopBPrototype: async () => {
+      await compose(['rm', '--stop', '--force', 'bprototype'])
     },
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
     clockOffset: async (service) => {

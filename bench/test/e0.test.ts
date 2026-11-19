@@ -3,7 +3,8 @@ import { createServer } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { summarizePlan } from '../src/explain.ts'
-import { cpuMicrosIn, exactFloor, parseFloorTimes } from '../src/floors.ts'
+import { exactFloor, parseFloorTimes } from '../src/floors.ts'
+import { cpuMicrosIn } from '../src/k6.ts'
 import { runName } from '../src/session-rules.ts'
 
 async function aFreePort(): Promise<number> {
