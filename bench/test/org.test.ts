@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
 import { hotDocumentBursts, hotFolderScenarios } from '../k6/schedules.ts'
 import { hotNotValidBecause, hotServer } from '../src/hot.ts'
-import { e4Runs, experiment } from '../src/experiments.ts'
+import { experiment } from '../src/experiments.ts'
 import { type HotClient, type K6Script, parseHotSummary } from '../src/k6.ts'
 import { cacheGrowthOf } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
@@ -15,8 +15,8 @@ import { aCellResult, aChurnResult, aHotResult, aMeasurer, anOrgResult, aService
 const aSession = () => newSession(experiment('e4l'), { next: 1, firstStood: undefined })
 
 describe("E4's cells", () => {
-  it('measure org at every quantum and fully consistent, with deduplication on, then each hot cell with deduplication on and off', () => {
-    const runs = e4Runs(400)
+  it("measure org at every quantum and fully consistent at half of e4l's held rate, with deduplication on, then each hot cell with deduplication on and off", () => {
+    const { runs } = experiment('e4')
 
     expect(runs.map(runName)).toEqual([
       'org-1-fully-consistent',
@@ -29,11 +29,11 @@ describe("E4's cells", () => {
       'hot-folder',
       'hot-folder-no-dedup',
     ])
-    expect(runs.flatMap((run) => ('org' in run ? [run.org] : [])).every(({ rate, seconds, dedup }) => rate === 400 && seconds === 70 && dedup)).toBe(true)
+    expect(runs.flatMap((run) => ('org' in run ? [run.org] : [])).every(({ rate, seconds, dedup }) => rate === 100 && seconds === 70 && dedup)).toBe(true)
   })
 
   it('draw as many questions as the largest org run asks, warm-up included, and the hot answers only when a hot cell runs', () => {
-    expect(orgNeedsOf(e4Runs(400))).toEqual({ questions: 400 * 72, hot: true })
+    expect(orgNeedsOf(experiment('e4').runs)).toEqual({ questions: 100 * 72, hot: true })
     expect(orgNeedsOf(experiment('e4l').runs)).toEqual({ questions: 3200 * 72, hot: false })
     expect(orgNeedsOf(experiment('e1').runs)).toEqual({ questions: 0, hot: false })
   })
@@ -48,7 +48,7 @@ describe("E4's cells", () => {
       (cell) => aHotResult(cell, { valid: cell.dedup }),
     )
 
-    expect(await measureCells(measurer, record, e4Runs(400), undefined)).toBe(true)
+    expect(await measureCells(measurer, record, experiment('e4').runs, undefined)).toBe(true)
 
     expect(asked).toHaveLength(9)
     expect(record.problems).toEqual([

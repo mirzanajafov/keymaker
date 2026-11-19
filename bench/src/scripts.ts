@@ -1,6 +1,6 @@
 import type { Cell } from './cell.ts'
 import { hotFolderRate, hotFolderSeconds } from '../k6/keys.ts'
-import { anchor, e4Runs, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
+import { anchor, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
 import {
   type ChurnLoad,
   type EmptyTarget,
@@ -125,12 +125,10 @@ export function stepOf(ladder: Ladder, rate: number): { check: Cell } | { org: O
   return 'org' in ladder ? { org: { ...ladder.org, rate } } : { check: { ...ladder.cell, rate } }
 }
 
-export const e4RateToCheck = 400
-
 export function sessionScripts(readsDir: string): K6Script[] {
-  const runs = [...experiments.flatMap(({ runs: planned }) => planned), ...e4Runs(e4RateToCheck)].flatMap((run): MeasuredRun[] =>
-    'ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run],
-  )
+  const runs = experiments
+    .flatMap(({ runs: planned }) => planned)
+    .flatMap((run): MeasuredRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run]))
   const scripts = [{ check: anchor }, ...runs].map((run) => scriptOf(run, readsDir))
   return [...new Map(scripts.map((k6) => [JSON.stringify([k6.script, k6Environment(k6)]), k6])).values()]
 }
