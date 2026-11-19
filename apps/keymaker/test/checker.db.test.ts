@@ -1,12 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Checker, TraceNode } from '../src/check/checker.ts'
 import { GroupIndex } from '../src/groups/group-index.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { aChecker, aCheckerWith, documentsSchema, flatten, question } from './support/checks.ts'
+import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, tuple } from './support/stores.ts'
+import { until } from './support/until.ts'
 
 const company = [
   'group:eng#member@user:alice',
@@ -126,6 +128,32 @@ describe('cycles and depth', () => {
     const head = await aStore(url).write(company.map(create))
 
     await expect(aChecker(url, documentsSchema, 0).check(question('document:roadmap#view@user:bob'), head)).rejects.toMatchObject({ code: 'deadline_exceeded' })
+  })
+
+  it('answers deadline_exceeded at the deadline while a slow read is still running, and leaves the read to stop at its statement timeout', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const { checker, reads, database } = aCheckerWith(url, { deadlineMs: 50, statementTimeoutMs: 1000 })
+    const holding = reads.holding.bind(reads)
+    vi.spyOn(reads, 'holding').mockImplementation(async (...asked) => {
+      await database.query('SELECT pg_sleep(10)')
+      return holding(...asked)
+    })
+    const started = performance.now()
+
+    await expect(checker.check(question('document:roadmap#view@user:bob'), head)).rejects.toMatchObject({ code: 'deadline_exceeded' })
+    expect(performance.now() - started).toBeLessThan(500)
+    await until(
+      async () =>
+        (
+          await queryRows<{ running: string }>(
+            url,
+            "SELECT count(*) AS running FROM pg_stat_activity WHERE datname = current_database() AND state = 'active' AND query = 'SELECT pg_sleep(10)'",
+          )
+        )[0]?.running === '0',
+      'the slow read to stop at its statement timeout',
+      4000,
+    )
   })
 })
 

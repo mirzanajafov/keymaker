@@ -21,11 +21,11 @@ export function aCheckerWith(
     groupMode = 'index',
     statementTimeoutMs = checkDeadlineMs,
   }: { source?: string; deadlineMs?: number; groups?: GroupIndex; groupMode?: GroupMode; statementTimeoutMs?: number } = {},
-): { checker: Checker; reads: CheckReads } {
+): { checker: Checker; reads: CheckReads; database: Database } {
   const database = new Database(url, statementTimeoutMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode }), reads }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode }), reads, database }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {
