@@ -59,15 +59,16 @@ export class CheckReads {
     return rows.map((row) => ({ objectId: row.object_id, subject: { type: row.subject_type, id: row.subject_id, relation: row.subject_relation } }))
   }
 
-  async subjectsOf(objectType: string, objectId: string, relation: string, snapshot: Revision, limit: number): Promise<SubjectRef[]> {
-    const rows = await this.query<{ subject_type: string; subject_id: string; subject_relation: string }>(
-      `SELECT subject_type, subject_id, subject_relation FROM tuples
-       WHERE object_type = $1 AND object_id = $2 AND relation = $3 AND ${visibleAt('$4')}
-       ORDER BY subject_type COLLATE "C", subject_id COLLATE "C", subject_relation COLLATE "C"
+  async subjectsInOrder(objectType: string, objectIds: readonly string[], relation: string, snapshot: Revision, limit: number): Promise<HeldSubject[]> {
+    const rows = await this.query<{ object_id: string; subject_type: string; subject_id: string; subject_relation: string }>(
+      `SELECT asked.object_id, subject_type, subject_id, subject_relation
+       FROM unnest($2::text[]) WITH ORDINALITY AS asked (object_id, ordinal)
+       JOIN tuples ON tuples.object_type = $1 AND tuples.object_id = asked.object_id AND tuples.relation = $3 AND ${visibleAt('$4')}
+       ORDER BY asked.ordinal, subject_type COLLATE "C", subject_id COLLATE "C", subject_relation COLLATE "C"
        LIMIT $5`,
-      [objectType, objectId, relation, snapshot, limit],
+      [objectType, objectIds, relation, snapshot, limit],
     )
-    return rows.map((row) => ({ type: row.subject_type, id: row.subject_id, relation: row.subject_relation }))
+    return rows.map((row) => ({ objectId: row.object_id, subject: { type: row.subject_type, id: row.subject_id, relation: row.subject_relation } }))
   }
 
   async objectsNaming(

@@ -32,8 +32,10 @@ interface Run {
   left: number
   truncated: boolean
   shared: Map<string, ExpandNode>
-  reads: Map<string, Promise<Read>>
+  reads: Map<string, Read>
 }
+
+const readKey = (type: string, id: string, relation: string) => `${type}:${id}#${relation}`
 
 export class Expander {
   private readonly reusesCuts: boolean
@@ -82,7 +84,12 @@ export class Expander {
   private async relation(run: Run, type: string, id: string, relation: string, inside: ReadonlySet<string>): Promise<ExpandNode> {
     const subjects: string[] = []
     const usersets: ExpandNode[] = []
-    const cut = await this.within(run, await this.subjectsOf(run, type, id, relation), async (subject) => {
+    const read = await this.subjectsOf(run, type, id, relation)
+    await this.readAhead(
+      run,
+      read.subjects.filter((subject) => subject.relation !== ''),
+    )
+    const cut = await this.within(run, read, async (subject) => {
       if (subject.relation !== '') {
         usersets.push(await this.member(run, subject.type, subject.id, subject.relation, inside))
         return
@@ -102,6 +109,10 @@ export class Expander {
         const read = await this.subjectsOf(run, type, id, rewrite.tupleset)
         const through: ExpandNode[] = []
         const pointed = { ...read, subjects: read.subjects.filter(({ relation }) => relation === '') }
+        await this.readAhead(
+          run,
+          pointed.subjects.map((subject) => ({ ...subject, relation: rewrite.target })),
+        )
         const cut = await this.within(run, pointed, async (subject) => {
           through.push(await this.member(run, subject.type, subject.id, rewrite.target, inside))
         })
@@ -136,12 +147,60 @@ export class Expander {
   }
 
   private async subjectsOf(run: Run, type: string, id: string, relation: string): Promise<Read> {
-    const key = `${type}:${id}#${relation}`
-    const cached = run.reads.get(key)
-    if (cached) return cached
+    const key = readKey(type, id, relation)
+    const known = run.reads.get(key)
+    if (known && (known.complete || known.subjects.length > run.left)) return known
     const limit = run.left + 1
-    const read = this.reads.subjectsOf(type, id, relation, run.snapshot, limit).then((subjects) => ({ subjects, complete: subjects.length < limit }))
+    const held = await this.reads.subjectsInOrder(type, [id], relation, run.snapshot, limit)
+    const read = { subjects: held.map(({ subject }) => subject), complete: held.length < limit }
     run.reads.set(key, read)
     return read
+  }
+
+  private async readAhead(run: Run, members: readonly SubjectRef[]): Promise<void> {
+    const unread = new Map<string, { type: string; relation: string; ids: Set<string> }>()
+    for (const { type, id, relation: name } of members) {
+      for (const relation of this.ownReads(type, name)) {
+        if (run.reads.has(readKey(type, id, relation))) continue
+        const batch = unread.get(`${type}#${relation}`) ?? { type, relation, ids: new Set<string>() }
+        batch.ids.add(id)
+        unread.set(`${type}#${relation}`, batch)
+      }
+    }
+    await Promise.all([...unread.values()].map(({ type, relation, ids }) => this.readEach(run, type, [...ids], relation)))
+  }
+
+  private async readEach(run: Run, type: string, ids: readonly string[], relation: string): Promise<void> {
+    const limit = run.left + 1
+    const held = await this.reads.subjectsInOrder(type, ids, relation, run.snapshot, limit)
+    const byObject = Map.groupBy(held, ({ objectId }) => objectId)
+    const last = held.at(-1)
+    const whole = held.length < limit
+    const reached = whole || last === undefined ? ids.length : ids.indexOf(last.objectId) + 1
+    for (const [position, id] of ids.slice(0, reached).entries()) {
+      run.reads.set(readKey(type, id, relation), {
+        subjects: byObject.get(id)?.map(({ subject }) => subject) ?? [],
+        complete: whole || position < reached - 1,
+      })
+    }
+  }
+
+  private ownReads(type: string, name: string): Set<string> {
+    const member = memberOf(this.schema, type, name)
+    return new Set(member.kind === 'relation' ? [name] : this.rewriteReads(type, member.rewrite))
+  }
+
+  private rewriteReads(type: string, rewrite: Rewrite): string[] {
+    switch (rewrite.kind) {
+      case 'computed':
+        return [...this.ownReads(type, rewrite.name)]
+      case 'arrow':
+        return [rewrite.tupleset]
+      case 'union':
+      case 'intersection':
+        return rewrite.children.flatMap((child) => this.rewriteReads(type, child))
+      case 'exclusion':
+        return [...this.rewriteReads(type, rewrite.base), ...this.rewriteReads(type, rewrite.subtracted)]
+    }
   }
 }
