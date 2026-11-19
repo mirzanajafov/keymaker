@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { clockReference, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
-import type { VmSample } from '../src/vm.ts'
+import { parseVmReading, type VmSample, vmSamples } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
 const intervalMs = 5000
@@ -194,5 +195,35 @@ describe('the check before a session', () => {
       wait: ['Windows maintenance is running: msmpeng at 1.4%, tiworker at 3.0%'],
       notes: ['still running in the background: msedge'],
     })
+  })
+})
+
+describe('the load outside the lab, on recorded VM samples', () => {
+  const recorded = (name: string) => {
+    const lines = readFileSync(new URL(`./recordings/${name}.txt`, import.meta.url), 'utf8')
+      .trim()
+      .split('\n')
+    const vm = vmSamples(lines.flatMap((line, index) => parseVmReading(line, index * intervalMs) ?? []))
+    return quietDuring(
+      vm.map(({ at }) => aWindowsSample(at)),
+      vm,
+      { startedAt: 0, endedAt: vm.at(-1)?.at ?? 0 },
+      intervalMs,
+    )
+  }
+
+  it('refuses a busy neighbour container, which runs in a cgroup of its own', () => {
+    const quiet = recorded('vm-neighbour')
+
+    expect(noiseDuring(quiet)).toEqual(expect.arrayContaining([expect.stringContaining('the VM outside the lab averaged')]))
+    expect(quiet.othersCoresMax).toBeGreaterThan(0.95)
+  })
+
+  it("lets A's heaviest write run through, counting the kernel's work for its flushes as unattributed rather than outside the lab", () => {
+    const quiet = recorded('vm-write-64x100')
+
+    expect(noiseDuring(quiet)).toEqual([])
+    expect(quiet.othersCoresMean).toBeLessThan(0.05)
+    expect(quiet.unattributedCoresMean).toBeGreaterThan(0.25)
   })
 })
