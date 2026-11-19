@@ -1,0 +1,130 @@
+{
+  "commit": "bbfddd90dc2bbe97dfdfc508e5367f4e9a2acfdd",
+  "start": {
+    "windows": {
+      "pluggedIn": true,
+      "powerMode": "best performance",
+      "maxProcessorState": 100,
+      "maxProcessorStateClass1": 100,
+      "freeDiskCGb": 30.06753158569336,
+      "browsers": ["chrome", "msedge"]
+    },
+    "notes": ["still running in the background: chrome, msedge"]
+  },
+  "statements": [
+    {
+      "statement": "holding: one viewer among 100 documents' viewers",
+      "firstTouch": {
+        "planningMs": 0.384,
+        "executionMs": 0.204,
+        "rows": 1,
+        "sharedHit": 0,
+        "sharedRead": 7,
+        "nodes": ["Index Scan on tuples_by_subject"]
+      },
+      "repeat": {
+        "planningMs": 0.179,
+        "executionMs": 0.138,
+        "rows": 1,
+        "sharedHit": 7,
+        "sharedRead": 0,
+        "nodes": ["Index Scan on tuples_by_subject"]
+      }
+    },
+    {
+      "statement": "subjects: the groups 100 documents are shared with",
+      "firstTouch": {
+        "planningMs": 0.154,
+        "executionMs": 0.098,
+        "rows": 100,
+        "sharedHit": 8,
+        "sharedRead": 0,
+        "nodes": ["Index Only Scan on tuples_usersets"]
+      },
+      "repeat": {
+        "planningMs": 0.137,
+        "executionMs": 0.138,
+        "rows": 100,
+        "sharedHit": 8,
+        "sharedRead": 0,
+        "nodes": ["Index Only Scan on tuples_usersets"]
+      }
+    },
+    {
+      "statement": "subjects: the users 100 documents ban",
+      "firstTouch": {
+        "planningMs": 0.121,
+        "executionMs": 2.354,
+        "rows": 100,
+        "sharedHit": 372,
+        "sharedRead": 100,
+        "nodes": ["Index Scan on tuples_pkey"]
+      },
+      "repeat": {
+        "planningMs": 0.25,
+        "executionMs": 0.629,
+        "rows": 100,
+        "sharedHit": 472,
+        "sharedRead": 0,
+        "nodes": ["Index Scan on tuples_pkey"]
+      }
+    },
+    {
+      "statement": "subjects: the subgroups of the 100 widest groups",
+      "firstTouch": {
+        "planningMs": 0.223,
+        "executionMs": 0.379,
+        "rows": 443,
+        "sharedHit": 65,
+        "sharedRead": 0,
+        "nodes": ["Index Only Scan on tuples_usersets"]
+      },
+      "repeat": {
+        "planningMs": 0.156,
+        "executionMs": 0.297,
+        "rows": 443,
+        "sharedHit": 65,
+        "sharedRead": 0,
+        "nodes": ["Index Only Scan on tuples_usersets"]
+      }
+    },
+    {
+      "statement": "holding: one member among the members of the 100 widest groups",
+      "firstTouch": {
+        "planningMs": 0.289,
+        "executionMs": 0.162,
+        "rows": 1,
+        "sharedHit": 1,
+        "sharedRead": 3,
+        "nodes": ["Index Scan on tuples_by_subject"]
+      },
+      "repeat": {
+        "planningMs": 0.236,
+        "executionMs": 0.079,
+        "rows": 1,
+        "sharedHit": 4,
+        "sharedRead": 0,
+        "nodes": ["Index Scan on tuples_by_subject"]
+      }
+    },
+    {
+      "statement": "subjects: the parents of 100 folders below the top layer",
+      "firstTouch": {
+        "planningMs": 0.15,
+        "executionMs": 0.28,
+        "rows": 100,
+        "sharedHit": 8,
+        "sharedRead": 2,
+        "nodes": ["Index Scan on tuples_pkey"]
+      },
+      "repeat": {
+        "planningMs": 0.13,
+        "executionMs": 0.218,
+        "rows": 100,
+        "sharedHit": 10,
+        "sharedRead": 0,
+        "nodes": ["Index Scan on tuples_pkey"]
+      }
+    }
+  ]
+}

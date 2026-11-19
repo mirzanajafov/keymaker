@@ -1,0 +1,550 @@
+{
+  "experiment": "e0",
+  "session": 6,
+  "dir": "e0/2026-11-19/session-6",
+  "firstStood": {
+    "anchorP50Ms": 0.258423,
+    "clocks": {
+      "direct-allowed-no-caches-no-index": 154.5708055,
+      "empty-nest": 100.37157561538463,
+      "empty-fastify": 98.66405049999999
+    }
+  },
+  "commit": "22b89e6d6a13e5d03a56fbf1da5e02b08d15957c",
+  "startedAt": "2026-11-19T06:09:21.463Z",
+  "stood": true,
+  "problems": [],
+  "start": {
+    "windows": {
+      "pluggedIn": true,
+      "powerMode": "best performance",
+      "maxProcessorState": 100,
+      "maxProcessorStateClass1": 100,
+      "freeDiskCGb": 26.651859283447266,
+      "browsers": [
+        "chrome",
+        "msedge"
+      ]
+    },
+    "notes": [
+      "still running in the background: chrome, msedge"
+    ]
+  },
+  "floors": {
+    "selectOne": {
+      "count": 2000,
+      "p50Ms": 0.072048,
+      "p99Ms": 0.356076,
+      "p999Ms": 0.930989
+    },
+    "idle": {
+      "windowsSamples": 12,
+      "vmSamples": 12,
+      "processorPerformanceMean": 72.36618983333334,
+      "outsideVmMeanPercent": 3.1180515989583326,
+      "outsideVmMaxPercent": 12.139512625,
+      "othersCoresMean": 0.03719708928756043,
+      "othersCoresMax": 0.25942430278882206,
+      "othersIoMBpsMax": 0.07669800796812082,
+      "vmCoresMean": 0.043842262354441434,
+      "vmmemCoresMean": 0.05506515750000001,
+      "memoryPeakBytes": {
+        "sampler": 2752512,
+        "postgres": 78049280,
+        "k6": 622592
+      },
+      "noise": []
+    }
+  },
+  "anchors": {
+    "opening": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 156.2564893076923,
+      "attempts": [
+        {
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "commit": "22b89e6d6a13e5d03a56fbf1da5e02b08d15957c",
+          "startedAt": "2026-11-19T06:11:27.342Z",
+          "clock": {
+            "offsetMs": 95,
+            "uncertaintyMs": 111
+          },
+          "labBusyCores": 0.17754173417586727,
+          "generatorCores": 0.26148018177574583,
+          "valid": true,
+          "client": {
+            "p50Ms": 0.245825,
+            "p99Ms": 0.705017,
+            "p999Ms": 2.9007180000003663,
+            "maxMs": 9.33545,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56001,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.01,
+              "meanMs": 0.003966125069212779
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.025936791093020193,
+              "p99Ms": 0.06727171322029717,
+              "meanMs": 0.04331485256406011
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.05656854249492381,
+              "p99Ms": 0.8299773149766462,
+              "meanMs": 0.1656918438794077
+            },
+            "cache": {
+              "answerHits": 56001,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 11.968253,
+            "memoryBytes": 129298432
+          },
+          "quiet": {
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 156.2564893076923,
+            "outsideVmMeanPercent": 2.221686197115384,
+            "outsideVmMaxPercent": 8.419306749999999,
+            "othersCoresMean": 0.008333807836365888,
+            "othersCoresMax": 0.04378562874252895,
+            "othersIoMBpsMax": 0.06364302788844067,
+            "vmCoresMean": 0.44326853494970764,
+            "vmmemCoresMean": 0.5351534453846154,
+            "memoryPeakBytes": {
+              "sampler": 2707456,
+              "postgres": 97574912,
+              "keymaker": 128835584,
+              "k6": 105123840
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.51307,
+            "memoryBytes": 96976896,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.245825
+      }
+    },
+    "closing": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 151.54217953846154,
+      "attempts": [
+        {
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "commit": "22b89e6d6a13e5d03a56fbf1da5e02b08d15957c",
+          "startedAt": "2026-11-19T06:17:28.746Z",
+          "clock": {
+            "offsetMs": 101.5,
+            "uncertaintyMs": 120.5
+          },
+          "labBusyCores": 0.17782491540032883,
+          "generatorCores": 0.2619467949333736,
+          "valid": true,
+          "client": {
+            "p50Ms": 0.245864,
+            "p99Ms": 0.8844,
+            "p999Ms": 3.9187650000002288,
+            "maxMs": 11.973923,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56001,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.011387886347566916,
+              "meanMs": 0.004066772075529399
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.02483715624146968,
+              "p99Ms": 0.06727171322029717,
+              "meanMs": 0.02606684438786506
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.0766082624558859,
+              "p99Ms": 0.9451687334012796,
+              "meanMs": 0.18805902462418292
+            },
+            "cache": {
+              "answerHits": 56001,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.030764,
+            "memoryBytes": 128438272
+          },
+          "quiet": {
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 151.54217953846154,
+            "outsideVmMeanPercent": 1.8705347067307696,
+            "outsideVmMaxPercent": 7.544075125000001,
+            "othersCoresMean": 0.06118179459567604,
+            "othersCoresMax": 0.9842850299404343,
+            "othersIoMBpsMax": 0.07017051792828076,
+            "vmCoresMean": 0.5031364128419292,
+            "vmmemCoresMean": 0.6398642069230769,
+            "memoryPeakBytes": {
+              "sampler": 2818048,
+              "postgres": 98193408,
+              "k6": 104706048,
+              "keymaker": 127791104
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.469395,
+            "memoryBytes": 99012608,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.245864
+      }
+    }
+  },
+  "cells": [
+    {
+      "name": "empty-fastify",
+      "run": {
+        "empty": "fastify"
+      },
+      "contaminated": false,
+      "clock": 77.68562353846154,
+      "attempts": [
+        {
+          "target": "fastify",
+          "startedAt": "2026-11-19T06:12:58.398Z",
+          "clock": {
+            "offsetMs": 86.5,
+            "uncertaintyMs": 105.5
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.636645,
+            "p99Ms": 1.183529,
+            "p999Ms": 1.4108800000000006,
+            "maxMs": 10.236511,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "cpuSeconds": 2.953618,
+          "cpuPerRequestMs": 0.42188515926296244,
+          "quiet": {
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 77.68562353846154,
+            "outsideVmMeanPercent": 2.0716802211538465,
+            "outsideVmMaxPercent": 13.71198925,
+            "othersCoresMean": 0.03626198201207231,
+            "othersCoresMax": 0.05935199203191038,
+            "othersIoMBpsMax": 0.032702594810389694,
+            "vmCoresMean": 0.19000460617227422,
+            "vmmemCoresMean": 0.24241143538461538,
+            "memoryPeakBytes": {
+              "sampler": 2666496,
+              "bare": 47255552,
+              "postgres": 80633856,
+              "k6": 81154048
+            },
+            "noise": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "empty-nest",
+      "run": {
+        "empty": "nest"
+      },
+      "contaminated": false,
+      "clock": 91.0985833846154,
+      "attempts": [
+        {
+          "target": "nest",
+          "startedAt": "2026-11-19T06:14:28.419Z",
+          "clock": {
+            "offsetMs": 93.5,
+            "uncertaintyMs": 110.5
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.644219,
+            "p99Ms": 1.223275,
+            "p999Ms": 1.41961700000004,
+            "maxMs": 6.547512,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "cpuSeconds": 4.115083,
+          "cpuPerRequestMs": 0.5877850307098985,
+          "quiet": {
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 91.0985833846154,
+            "outsideVmMeanPercent": 2.861493264423077,
+            "outsideVmMaxPercent": 10.928702625,
+            "othersCoresMean": -0.039216150230949945,
+            "othersCoresMax": -0.025088423153682426,
+            "othersIoMBpsMax": 0.06282709163346067,
+            "vmCoresMean": 0.12281596781918581,
+            "vmmemCoresMean": 0.24745048076923076,
+            "memoryPeakBytes": {
+              "sampler": 2809856,
+              "postgres": 96231424,
+              "keymaker": 84320256,
+              "k6": 80879616
+            },
+            "noise": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "direct-allowed-no-caches-no-index",
+      "run": {
+        "check": {
+          "world": "direct",
+          "subject": "allowed",
+          "rate": 100,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": false,
+            "groupMode": "walk"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 151.336,
+      "attempts": [
+        {
+          "cell": {
+            "world": "direct",
+            "subject": "allowed",
+            "rate": 100,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": false,
+              "groupMode": "walk"
+            }
+          },
+          "commit": "22b89e6d6a13e5d03a56fbf1da5e02b08d15957c",
+          "startedAt": "2026-11-19T06:15:58.730Z",
+          "clock": {
+            "offsetMs": 89.5,
+            "uncertaintyMs": 107.5
+          },
+          "labBusyCores": 0.26754610009326196,
+          "generatorCores": 0.057027767478268036,
+          "valid": true,
+          "client": {
+            "p50Ms": 2.432148,
+            "p99Ms": 4.789063,
+            "p999Ms": 10.279830000000603,
+            "maxMs": 15.743166,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 7002,
+            "evaluation": {
+              "p50Ms": 2.0614276248950456,
+              "p99Ms": 3.9480597130443282,
+              "meanMs": 2.2027984670093756
+            },
+            "queriesPerCheck": 7.999857183661811,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02378414230005442,
+              "meanMs": 0.006760310188764376
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.7610925536017414,
+              "meanMs": 0.0778813307176312
+            },
+            "cache": {
+              "answerHits": 0,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 9.074972,
+            "memoryBytes": 126046208
+          },
+          "quiet": {
+            "windowsSamples": 12,
+            "vmSamples": 13,
+            "processorPerformanceMean": 151.336,
+            "outsideVmMeanPercent": 2.3092366562500004,
+            "outsideVmMaxPercent": 14.501397437500001,
+            "othersCoresMean": 0.03598501171117699,
+            "othersCoresMax": 0.10516155378485142,
+            "othersIoMBpsMax": 0.10873612774454573,
+            "vmCoresMean": 0.36160746236610924,
+            "vmmemCoresMean": 0.39213697499999994,
+            "memoryPeakBytes": {
+              "sampler": 2588672,
+              "postgres": 103800832,
+              "keymaker": 126038016,
+              "k6": 93929472
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 10.068633,
+            "memoryBytes": 101404672,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
