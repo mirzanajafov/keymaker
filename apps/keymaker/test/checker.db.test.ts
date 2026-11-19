@@ -396,13 +396,13 @@ describe('deduplication', () => {
       checker.check(question('document:roadmap#view@user:bob'), head),
       checker.check(question('document:roadmap#view@user:bob'), head),
     ])
-    const afterBoth = reads.queries
+    const afterBoth = { queries: reads.queries, answerHits: checker.stats.answerHits }
     await checker.check(question('document:roadmap#view@user:bob'), head)
 
     expect(answers.map(({ allowed }) => allowed)).toEqual([true, true])
-    expect(afterBoth).toBeGreaterThan(alone.reads.queries)
+    expect(afterBoth.queries).toBeGreaterThan(alone.reads.queries)
     expect([checker.stats.joinedAnswers, checker.stats.joinedReads]).toEqual([0, 0])
-    expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth, 1])
+    expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth.queries, afterBoth.answerHits + 1])
   })
 
   it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects', async () => {
