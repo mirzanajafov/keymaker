@@ -2,9 +2,10 @@ import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { IndexEntries } from '@keymaker/service/groups/group-index'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
-import { type ChurnLoad, type ClientResult, type K6Script, type Latencies, runChurn } from './k6.ts'
+import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 
@@ -55,8 +56,7 @@ export function indexSummaryOf({ groupIndex }: Pick<RunStats, 'groupIndex'>): In
 export async function runChurnCell(
   lab: Lab,
   sampling: Sampling,
-  load: ChurnLoad,
-  k6: K6Script,
+  { run: { churn: load }, k6 }: Scripted<{ churn: ChurnLoad }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: ChurnResult }> {
@@ -94,10 +94,9 @@ export async function runChurnCell(
 export function churnUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  load: ChurnLoad,
-  k6: K6Script,
+  load: Scripted<{ churn: ChurnLoad }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: ChurnResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runChurnCell(lab, sampling, load, k6, attemptDir, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runChurnCell(lab, sampling, load, attemptDir, cellClock))
 }

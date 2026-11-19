@@ -2,27 +2,35 @@ import type { Cell } from './cell.ts'
 import { anchor, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
 import { type ChurnLoad, type EmptyTarget, k6Environment, type K6Script, type OrgCell, orgChecksPerWrite, questionSettings, type WriteLoad } from './k6.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab } from './lab.ts'
-import { type SmallWorld, smallWorld } from './worlds.ts'
-import { writeWorld } from './writes.ts'
+import { type SmallWorld, smallWorld, writeWorld } from './worlds.ts'
 
 export type ScriptedRun = MeasuredRun | { org: OrgCell }
 
-const built = new Map<string, SmallWorld>()
+export interface Scripted<R extends ScriptedRun> {
+  run: R
+  k6: K6Script
+}
 
-function worldOf(name: string): SmallWorld {
-  const world = built.get(name) ?? smallWorld(name)
-  built.set(name, world)
-  return world
+type Asking = Pick<SmallWorld, 'asked' | 'churnGroup'>
+
+const asking = new Map<string, Asking>()
+
+function askingIn(world: string): Asking {
+  const known = asking.get(world)
+  if (known !== undefined) return known
+  const { asked, churnGroup } = smallWorld(world)
+  asking.set(world, { asked, churnGroup })
+  return { asked, churnGroup }
 }
 
 export function checksScript(cell: Cell): K6Script {
-  const question = { ...worldOf(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
+  const question = { ...askingIn(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   return { script: 'check.ts', settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) }, seconds: cell.seconds }
 }
 
 export function writesScript(load: WriteLoad): K6Script {
   const settings = {
-    ...questionSettings({ ...worldOf(writeWorld).asked.allowed, allowed: true }),
+    ...questionSettings({ ...askingIn(writeWorld).asked.allowed, allowed: true }),
     SERVICE_URL: load.scheme === 'a' ? serviceUrlInLab : bPrototypeUrlInLab,
     WRITERS: String(load.writers),
     TUPLES: String(load.tuplesPerWrite),
@@ -32,7 +40,7 @@ export function writesScript(load: WriteLoad): K6Script {
 }
 
 export function churnScript(load: ChurnLoad): K6Script {
-  const { asked, churnGroup } = worldOf(load.world)
+  const { asked, churnGroup } = askingIn(load.world)
   if (churnGroup === undefined) throw new Error(`${load.world} has no group to churn`)
   const settings = {
     SERVICE_URL: serviceUrlInLab,
@@ -70,6 +78,10 @@ export function scriptOf(run: ScriptedRun, readsDir: string): K6Script {
   if ('churn' in run) return churnScript(run.churn)
   if ('empty' in run) return emptyScript(run.empty)
   return orgScript(run.org, readsDir)
+}
+
+export function scripted<R extends ScriptedRun>(run: R, readsDir: string): Scripted<R> {
+  return { run, k6: scriptOf(run, readsDir) }
 }
 
 export function stepOf(ladder: Ladder, rate: number): { check: Cell } | { org: OrgCell } {

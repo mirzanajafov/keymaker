@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, type K6Script, type RequestLog, runChecks } from './k6.ts'
+import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches } from './lab.ts'
+import type { Scripted } from './scripts.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
@@ -51,8 +52,7 @@ const noiseRetries = 3
 export async function runCell(
   lab: Lab,
   sampling: Sampling,
-  cell: Cell,
-  k6: K6Script,
+  { run: { check: cell }, k6 }: Scripted<{ check: Cell }>,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
@@ -126,13 +126,12 @@ export async function rerunWhileNoisy<T extends { result: { quiet: { noise: read
 export function runUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: Cell,
-  k6: K6Script,
+  cell: Scripted<{ check: Cell }>,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
 ): Promise<Outcome<{ result: CellResult; stats: RunStats | undefined }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, k6, attemptDir, requests, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, attemptDir, requests, cellClock))
 }
 
 export function rerunInAttempts<T extends { result: { quiet: { noise: readonly string[] } } }>(

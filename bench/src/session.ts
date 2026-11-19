@@ -13,7 +13,7 @@ import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
 import { type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
-import { type ScriptedRun, scriptOf, stepOf } from './scripts.ts'
+import { type ScriptedRun, scripted, stepOf } from './scripts.ts'
 import { settleMs } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { type WriteResult, writesUntilQuiet } from './writes.ts'
@@ -184,20 +184,22 @@ async function keepStats(outcome: Outcome<{ stats: RunStats | undefined }>, dir:
 
 function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questionCount: number): Measurer {
   let questions: Promise<OrgQuestions> | undefined
-  const scripted = (run: ScriptedRun) => scriptOf(run, `/raw/${questionsDir}`)
+  const readsDir = `/raw/${questionsDir}`
   return {
     cell: async (cell, name, dir, clock, requests) => {
-      const outcome = await runUntilQuiet(lab, sampling, cell, scripted({ check: cell }), dir, requests, clock)
+      const outcome = await runUntilQuiet(lab, sampling, cell, scripted({ check: cell }, readsDir), dir, requests, clock)
       await keepStats(outcome, dir)
       return recordOf({ check: cell }, name, outcome)
     },
-    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, scripted({ empty: target }), dir)),
+    empty: async (target, name, dir) =>
+      recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, scripted({ empty: target }, readsDir), dir)),
     write: async (load, name, dir, clock) =>
-      recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, scripted({ write: load }), dir, clock)),
-    churn: async (load, name, dir, clock) => recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, scripted({ churn: load }), dir, clock)),
+      recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, scripted({ write: load }, readsDir), dir, clock)),
+    churn: async (load, name, dir, clock) =>
+      recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, scripted({ churn: load }, readsDir), dir, clock)),
     org: async (cell, name, dir, clock) => {
       questions ??= orgQuestionsIn(lab, questionsDir, questionCount)
-      const outcome = await orgUntilQuiet(lab, sampling, cell, await questions, scripted({ org: cell }), dir, clock)
+      const outcome = await orgUntilQuiet(lab, sampling, scripted({ org: cell }, readsDir), await questions, dir, clock)
       await keepStats(outcome, dir)
       return recordOf({ org: cell }, name, outcome)
     },

@@ -1,12 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type Outcome, rerunInAttempts } from './cell.ts'
-import { type ClientResult, type K6Script, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
+import { type ClientResult, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
 import { adminUrl, type Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, databaseOf, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, statsDuring } from './stats.ts'
 import { onAdmin } from './templates.ts'
+import { writeWorld } from './worlds.ts'
 
 export interface WalCounters {
   bytes: number
@@ -33,7 +35,6 @@ export interface WriteResult {
   postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
-export const writeWorld = 'depth-8'
 export const writePoolSize = 64
 const auxiliaryReportMs = 1500
 const backendsGoneMs = 5000
@@ -71,8 +72,7 @@ export function serviceDuring(edges: WriteEdges): WriteService | undefined {
 export async function runWriteCell(
   lab: Lab,
   sampling: Sampling,
-  cell: WriteLoad,
-  k6: K6Script,
+  { run: { write: cell }, k6 }: Scripted<{ write: WriteLoad }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: WriteResult }> {
@@ -128,10 +128,9 @@ export async function runWriteCell(
 export function writesUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: WriteLoad,
-  k6: K6Script,
+  load: Scripted<{ write: WriteLoad }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: WriteResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, cell, k6, attemptDir, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, load, attemptDir, cellClock))
 }

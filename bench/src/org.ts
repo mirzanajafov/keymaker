@@ -3,11 +3,12 @@ import { oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type K6Script, type OrgCell, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type OrgCell, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { orgReads, orgWorldName } from './worlds.ts'
@@ -90,9 +91,8 @@ export function orgStepReading({ writes, checks, service, generatorCores }: OrgR
 export async function runOrgCell(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  { run: { org: cell }, k6 }: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
-  k6: K6Script,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
@@ -127,11 +127,10 @@ export async function runOrgCell(
 export function orgUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  cell: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
-  k6: K6Script,
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: OrgResult; stats: RunStats | undefined }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runOrgCell(lab, sampling, cell, questions, k6, attemptDir, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runOrgCell(lab, sampling, cell, questions, attemptDir, cellClock))
 }

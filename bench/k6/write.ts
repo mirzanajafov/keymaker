@@ -1,10 +1,10 @@
 import { writeUpdates } from './keys.ts'
-import { numberSetting, summarizeWrites, writeOptions } from './measured.ts'
+import { countSetting, summarizeWrites, writeOptions } from './measured.ts'
 import { askerFor, questionFrom, toggledWriter } from './service.ts'
 
 export { edgeAfter, edgeBefore } from './service.ts'
 
-const tuples = numberSetting('TUPLES')
+const tuples = countSetting('TUPLES')
 
 export const options = writeOptions()
 export const handleSummary = summarizeWrites
