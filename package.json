@@ -22,6 +22,7 @@
     "bench:quiet": "node --experimental-transform-types --no-warnings bench/src/quiet-check.ts",
     "bench:session": "node --experimental-transform-types --no-warnings bench/src/run-session.ts",
     "bench:explain": "node --experimental-transform-types --no-warnings bench/src/run-explain.ts",
+    "bench:k6-inits": "node --experimental-transform-types --no-warnings bench/src/k6-inits.ts",
     "bench:cache-bytes": "node --expose-gc --experimental-transform-types --no-warnings bench/src/cache-bytes.ts"
   },
   "devDependencies": {

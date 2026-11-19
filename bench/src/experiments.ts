@@ -61,7 +61,7 @@ export const e4Runs = (rate: number): Run[] => [
   ...hotTargets.flatMap((target) => [true, false].map((dedup) => ({ hot: { target, dedup } }))),
 ]
 
-const experiments: Experiment[] = [
+export const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
     name: 'e0',

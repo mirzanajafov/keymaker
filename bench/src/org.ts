@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { hotDocuments, hotFolder, hotSubjects, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
@@ -8,9 +9,10 @@ import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import { type CacheOccupancy, cachedAnswers, cachedSubjects } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
-import { orgReads, orgWorldName } from './worlds.ts'
+import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'
 
 export interface OrgQuestions {
   dir: string
@@ -81,25 +83,51 @@ const userAt = (index: number) => `u_${String(index)}`
 const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => userAt(sample * oracleEvery))
 const hotFolderUsers = Array.from({ length: hotFolderRate * hotFolderSeconds }, (_, batch) => userAt(batch))
 
-export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Promise<OrgQuestions> {
-  const { questions, writerFolders } = needs.questions > 0 ? orgReads(needs.questions) : { questions: [], writerFolders: [] }
-  const pairs = questions.map(({ document, user }): OrgPair => [document, user])
+export interface OrgReadsPlan {
+  pairs: OrgPair[]
+  writerFolders: string[]
+  hot: boolean
+}
+
+export function orgReadsPlan(needs: OrgNeeds, sizes?: OrgSizes): OrgReadsPlan {
+  const { questions, writerFolders } = needs.questions > 0 ? orgReads(needs.questions, sizes) : { questions: [], writerFolders: [] }
+  return { pairs: questions.map(({ document, user }): OrgPair => [document, user]), writerFolders, hot: needs.hot }
+}
+
+export function oracleQuestionsOf({ pairs, hot }: OrgReadsPlan): Asked[] {
   const sampled = pairs.filter((_, index) => index % oracleEvery === 0).map(orgCheck)
-  const ofHotDocuments = needs.hot ? hotDocuments.flatMap((document) => sampledHotUsers.map((user) => orgCheck([document, user]))) : []
-  const inHotFolder = needs.hot ? hotFolderUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })) : []
-  const answers = await onServer(lab, oracleServer, () => oracleAnswers([...sampled, ...ofHotDocuments, ...inHotFolder]))
-  const expected = answers.slice(0, sampled.length)
-  const documentAnswers = answers.slice(sampled.length, sampled.length + ofHotDocuments.length)
-  const hot = needs.hot
+  if (!hot) return sampled
+  return [
+    ...sampled,
+    ...hotDocuments.flatMap((document) => sampledHotUsers.map((user) => orgCheck([document, user]))),
+    ...hotFolderUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })),
+  ]
+}
+
+export function readsFilesOf({ pairs, writerFolders, hot }: OrgReadsPlan, answers: readonly boolean[]) {
+  const sampled = Math.ceil(pairs.length / oracleEvery)
+  const perDocument = sampledHotUsers.length
+  const expected = answers.slice(0, sampled)
+  const hotFiles = hot
     ? {
-        'hot-document': hotDocuments.map((_, index) => documentAnswers.slice(index * sampledHotUsers.length, (index + 1) * sampledHotUsers.length)),
-        'hot-folder': answers.slice(sampled.length + ofHotDocuments.length),
+        'hot-document': hotDocuments.map((_, index) => answers.slice(sampled + index * perDocument, sampled + (index + 1) * perDocument)),
+        'hot-folder': answers.slice(sampled + hotDocuments.length * perDocument),
       }
     : {}
-  await mkdir(rawPath(dir), { recursive: true })
-  const files = { questions: pairs, expected, folders: writerFolders, ...hot }
-  await Promise.all(Object.entries(files).map(([name, list]) => writeFile(`${rawPath(dir)}${name}.json`, JSON.stringify(list))))
-  return { dir, expected }
+  return { questions: pairs, expected, folders: writerFolders, ...hotFiles }
+}
+
+export async function writeReadsFiles(directory: string, files: ReturnType<typeof readsFilesOf>): Promise<void> {
+  await mkdir(directory, { recursive: true })
+  await Promise.all(Object.entries(files).map(([name, list]) => writeFile(join(directory, `${name}.json`), JSON.stringify(list))))
+}
+
+export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Promise<OrgQuestions> {
+  const plan = orgReadsPlan(needs)
+  const answers = await onServer(lab, oracleServer, () => oracleAnswers(oracleQuestionsOf(plan)))
+  const files = readsFilesOf(plan, answers)
+  await writeReadsFiles(rawPath(dir), files)
+  return { dir, expected: files.expected }
 }
 
 export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth {
@@ -127,14 +155,14 @@ export function orgStepReading({ writes, checks, service, generatorCores }: OrgR
 export async function runOrgCell(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  { run: { org: cell }, k6 }: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, cell, questions.dir, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = served.measured
   if (client.reads !== undefined && client.reads.wrongAnswers > 0) {
     throw new Error(`the service answered ${String(client.reads.wrongAnswers)} of org's sampled checks unlike the oracle`)
@@ -156,7 +184,7 @@ export async function runOrgCell(
 export function orgUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  cell: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
   rawDir: string,
   cellClock?: number,

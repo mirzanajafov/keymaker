@@ -1,8 +1,7 @@
 import { parseArgs } from 'node:util'
 import { adminUrl, bPrototypeUrl, serviceToken, serviceUrl, withLab } from './lab.ts'
 import { bPrototypeTemplateName, buildTemplate, loadOrg, loadThroughService, type ServiceForLoading, templateName, templates } from './templates.ts'
-import { orgSeed, orgWorldName, smallWorld, smallWorldNames } from './worlds.ts'
-import { writeWorld } from './writes.ts'
+import { orgSeed, orgWorldName, smallWorld, smallWorldNames, writeWorld } from './worlds.ts'
 
 const { values } = parseArgs({ options: { org: { type: 'boolean', default: false } } })
 

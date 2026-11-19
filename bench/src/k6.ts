@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import { type ChurnMode, hotDocumentSeconds, type HotTarget } from '../k6/keys.ts'
+import type { ChurnMode, HotTarget } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import { type Lab, serviceToken } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
 import { parseStats, type RunStats, statsDuring } from './stats.ts'
-import type { Asked, Question } from './worlds.ts'
+import type { Question } from './worlds.ts'
 
 export interface ExpectedAnswer extends Question {
   allowed: boolean
@@ -202,16 +202,17 @@ export function edgeLogged(consoleText: string, edge: 'before' | 'after'): EdgeR
   return { at: Number(at), payload: Buffer.from(encoded, 'base64').toString('utf8') }
 }
 
-async function runK6<C>(
-  lab: Lab,
-  script: string,
-  settings: Record<string, string>,
-  seconds: number,
-  rawDir: string,
-  requests: RequestLog,
-  parse: (summary: string) => C,
-): Promise<Measured<C>> {
-  const all = { ...settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
+export interface K6Script {
+  script: string
+  settings: Record<string, string>
+  seconds: number
+}
+
+export function k6Environment({ settings, seconds }: K6Script): Record<string, string> {
+  return { ...settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
+}
+
+async function runK6<C>(lab: Lab, k6: K6Script, rawDir: string, requests: RequestLog, parse: (summary: string) => C): Promise<Measured<C>> {
   const startedAt = Date.now()
   const output = await lab.k6([
     'run',
@@ -219,14 +220,14 @@ async function runK6<C>(
     ...(requests === 'kept' ? ['--out', `json=/raw/${rawDir}/requests.json.gz`] : []),
     '--console-output',
     `/raw/${rawDir}/k6-console.log`,
-    ...Object.entries(all).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
-    `/scripts/${script}`,
+    ...Object.entries(k6Environment(k6)).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
+    `/scripts/${k6.script}`,
   ])
   const consoleText = await readFile(`${rawPath(rawDir)}k6-console.log`, 'utf8')
   return { client: parse(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
 }
 
-function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
+export function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
   return { [`${prefix}RESOURCE`]: resource, [`${prefix}PERMISSION`]: permission, [`${prefix}SUBJECT`]: subject, [`${prefix}ALLOWED`]: String(allowed) }
 }
 
@@ -238,9 +239,8 @@ function withStats<C>({ before, after, ...run }: Measured<C>): ServiceRun<C> {
   return { ...run, ...edges, stats, serverCpuMicros: stats?.cpuMicros }
 }
 
-export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
-  const settings = { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(rate) }
-  return withStats(await runK6(lab, 'check.ts', settings, seconds, rawDir, requests, parseK6Summary))
+export async function runChecks(lab: Lab, k6: K6Script, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
+  return withStats(await runK6(lab, k6, rawDir, requests, parseK6Summary))
 }
 
 export function cpuMicrosIn(payload: string): number {
@@ -256,63 +256,29 @@ export function writeEdges(scheme: WriteLoad['scheme'], before: EdgeRead, after:
   return scheme === 'a' ? { scheme, before: statsRead(before), after: statsRead(after) } : { scheme, before: cpuRead(before), after: cpuRead(after) }
 }
 
-export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAnswer, rawDir: string): Promise<WriteRun> {
-  const settings = {
-    ...questionSettings(question),
-    SERVICE_URL: load.scheme === 'a' ? serviceUrlInLab : bPrototypeUrlInLab,
-    WRITERS: String(load.writers),
-    TUPLES: String(load.tuplesPerWrite),
-    READS_RATE: String(load.readsRate ?? 0),
-  }
-  const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
-  return { ...run, ...writeEdges(load.scheme, before, after) }
+export async function runWrites(lab: Lab, scheme: WriteLoad['scheme'], k6: K6Script, rawDir: string): Promise<WriteRun> {
+  const { before, after, ...run } = await runK6(lab, k6, rawDir, 'dropped', parseWriteSummary)
+  return { ...run, ...writeEdges(scheme, before, after) }
 }
 
-export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGroup: string, rawDir: string): Promise<ChurnRun> {
-  const settings = {
-    SERVICE_URL: serviceUrlInLab,
-    ...questionSettings({ ...asked.allowed, allowed: true }),
-    ...questionSettings({ ...asked.denied, allowed: false }, 'DENIED_'),
-    CHURN: load.mode,
-    CHURN_GROUP: churnGroup,
-    WRITES_RATE: String(load.writesRate),
-    QUESTION_RATE: String(load.questionRate),
-  }
-  return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
+export async function runChurn(lab: Lab, k6: K6Script, rawDir: string): Promise<ChurnRun> {
+  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseChurnSummary))
 }
 
 export function questionsFor({ rate, seconds }: Pick<OrgCell, 'rate' | 'seconds'>): number {
   return rate * (warmUpSeconds + seconds)
 }
 
-export async function runOrg(lab: Lab, { rate, seconds, freshness }: OrgCell, readsDir: string, rawDir: string): Promise<OrgRun> {
-  if (rate % orgChecksPerWrite !== 0) {
-    throw new Error(
-      `an org run's rate must be a multiple of ${String(orgChecksPerWrite)}, so its writes come to a whole number a second, and ${String(rate)} isn't`,
-    )
-  }
-  const settings = {
-    SERVICE_URL: serviceUrlInLab,
-    READS_DIR: `/raw/${readsDir}`,
-    RATE: String(rate),
-    WRITES_RATE: String(rate / orgChecksPerWrite),
-    CONSISTENCY: freshness === 'fully_consistent' ? 'fully_consistent' : 'minimize_latency',
-  }
-  return withStats(await runK6(lab, 'org.ts', settings, seconds, rawDir, 'dropped', parseWriteSummary))
+export async function runOrg(lab: Lab, k6: K6Script, rawDir: string): Promise<OrgRun> {
+  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseWriteSummary))
 }
 
-export async function runHot(lab: Lab, { target }: HotCell, readsDir: string, rawDir: string): Promise<HotRun> {
-  const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: `/raw/${readsDir}`, HOT: target, RATE: String(hotFolderRate) }
-  const seconds = target === 'document' ? hotDocumentSeconds : hotFolderSeconds
-  return withStats(await runK6(lab, 'hot.ts', settings, seconds, rawDir, 'dropped', parseHotSummary))
+export async function runHot(lab: Lab, k6: K6Script, rawDir: string): Promise<HotRun> {
+  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseHotSummary))
 }
 
-export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {
-  const urls =
-    target === 'nest'
-      ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
-      : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
-  return runK6(lab, 'empty.ts', { ...urls, RATE: String(rate) }, seconds, rawDir, 'kept', parseK6Summary)
+export function runEmpty(lab: Lab, k6: K6Script, rawDir: string): Promise<Measured<ClientResult>> {
+  return runK6(lab, k6, rawDir, 'kept', parseK6Summary)
 }
 
 export function measuredWindow(

@@ -7,6 +7,7 @@ import { adminUrl, type Lab, serviceToken, serviceUrl } from './lab.ts'
 import { loadThroughWrite } from './load.ts'
 import { orgServer } from './org.ts'
 import type { Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, databaseOf, joinedReasons, measuredOn, notValidBecause, type Server } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { databaseUrl, onAdmin } from './templates.ts'
@@ -51,8 +52,7 @@ async function placeHotDocuments(server: Exclude<Server, 'bare'>): Promise<void>
 export async function runHotCell(
   lab: Lab,
   sampling: Sampling,
-  cell: HotCell,
-  readsDir: string,
+  { run: { hot: cell }, k6 }: Scripted<{ hot: HotCell }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: HotResult; stats: RunStats | undefined }> {
@@ -60,7 +60,7 @@ export async function runHotCell(
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, async () => {
     if (cell.target === 'folder') await placeHotDocuments(server)
-    return accounted(lab, server, () => runHot(lab, cell, readsDir, rawDir), cellClock)
+    return accounted(lab, server, () => runHot(lab, k6, rawDir), cellClock)
   })
   const { client, stats } = served.measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} of the hot ${cell.target}'s checks unlike the oracle`)
@@ -77,10 +77,9 @@ export async function runHotCell(
 export function hotUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: HotCell,
-  readsDir: string,
+  cell: Scripted<{ hot: HotCell }>,
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: HotResult; stats: RunStats | undefined }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runHotCell(lab, sampling, cell, readsDir, attemptDir, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runHotCell(lab, sampling, cell, attemptDir, cellClock))
 }

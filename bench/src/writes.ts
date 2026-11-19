@@ -4,10 +4,11 @@ import { type Outcome, rerunInAttempts } from './cell.ts'
 import { type ClientResult, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
 import { adminUrl, type Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, databaseOf, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, statsDuring } from './stats.ts'
 import { onAdmin } from './templates.ts'
-import { smallWorld } from './worlds.ts'
+import { writeWorld } from './worlds.ts'
 
 export interface WalCounters {
   bytes: number
@@ -34,7 +35,6 @@ export interface WriteResult {
   postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
-export const writeWorld = 'depth-8'
 export const writePoolSize = 64
 const auxiliaryReportMs = 1500
 const backendsGoneMs = 5000
@@ -69,8 +69,13 @@ export function serviceDuring(edges: WriteEdges): WriteService | undefined {
   return during === undefined ? undefined : { scheme: 'a', cpuSeconds: during.cpuMicros / 1e6, poolWait: latencyOf(during.database.poolWait) }
 }
 
-export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<{ result: WriteResult }> {
-  const question = { ...smallWorld(writeWorld).asked.allowed, allowed: true }
+export async function runWriteCell(
+  lab: Lab,
+  sampling: Sampling,
+  { run: { write: cell }, k6 }: Scripted<{ write: WriteLoad }>,
+  rawDir: string,
+  cellClock?: number,
+): Promise<{ result: WriteResult }> {
   const server: Exclude<Server, 'bare'> =
     cell.scheme === 'a'
       ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' }, poolSize: writePoolSize } }
@@ -82,7 +87,7 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       lab,
       server,
       async () => {
-        const run = await runWrites(lab, cell, question, rawDir)
+        const run = await runWrites(lab, cell.scheme, k6, rawDir)
         const service = serviceDuring(run)
         return { ...run, service, serverCpuMicros: service === undefined ? undefined : service.cpuSeconds * 1e6 }
       },
@@ -120,6 +125,12 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
   }
 }
 
-export function writesUntilQuiet(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<Outcome<{ result: WriteResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, cell, attemptDir, cellClock))
+export function writesUntilQuiet(
+  lab: Lab,
+  sampling: Sampling,
+  load: Scripted<{ write: WriteLoad }>,
+  rawDir: string,
+  cellClock?: number,
+): Promise<Outcome<{ result: WriteResult }>> {
+  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, load, attemptDir, cellClock))
 }

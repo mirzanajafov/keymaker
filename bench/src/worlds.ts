@@ -28,6 +28,8 @@ export interface OrgSizes {
 
 export const orgSizes: OrgSizes = { users: 100_000, groups: 10_000, folders: 50_000, documents: 1_000_000 }
 
+export const writeWorld = 'depth-8'
+
 export const orgSeed = 1
 
 export const orgWorldName = `org-${String(orgSeed)}`
