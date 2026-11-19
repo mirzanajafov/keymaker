@@ -47,6 +47,13 @@ describe('the write load', () => {
       const stats: ServiceStats = {
         checks: { evaluation: empty, cache: {} },
         database: { checkQueries: 0, poolWait: histogramOf(waitsMs) },
+        groupIndex: {
+          apply: { member: empty, nest: empty, unnest: empty },
+          lag: empty,
+          lagsBelowZero: 0,
+          entries: { memberships: 0, descendantPairs: 0, history: 0 },
+          builtInMs: 0,
+        },
         eventLoopDelay: empty,
         cpuMicros,
       }
