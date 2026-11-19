@@ -139,6 +139,7 @@ export class Expander {
     const key = `${type}:${id}#${relation}`
     const cached = run.reads.get(key)
     if (cached) return cached
+    if (run.left < 0) return { subjects: [], complete: false }
     const limit = run.left + 1
     const read = this.reads.subjectsOf(type, id, relation, run.snapshot, limit).then((subjects) => ({ subjects, complete: subjects.length < limit }))
     run.reads.set(key, read)
