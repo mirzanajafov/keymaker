@@ -1,13 +1,12 @@
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { IndexEntries } from '@keymaker/service/groups/group-index'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
 import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
-import { type Latency, latencyOf } from './stats.ts'
+import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 
 export type CountedLatency = Latency & { count: number }
@@ -43,7 +42,7 @@ function countedLatencyOf(histogram: HistogramSnapshot): CountedLatency | undefi
   return histogram.count === 0 ? undefined : { ...latencyOf(histogram), count: histogram.count }
 }
 
-export function indexSummaryOf({ groupIndex }: ServiceStats): IndexSummary {
+export function indexSummaryOf({ groupIndex }: Pick<RunStats, 'groupIndex'>): IndexSummary {
   const { apply, lag, lagsBelowZero, entries, builtInMs } = groupIndex
   return {
     apply: { member: countedLatencyOf(apply.member), nest: countedLatencyOf(apply.nest), unnest: countedLatencyOf(apply.unnest) },

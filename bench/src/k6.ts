@@ -6,7 +6,7 @@ import { fieldsOf } from './json.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
-import { parseStats, statsDuring } from './stats.ts'
+import { parseStats, type RunStats, statsDuring } from './stats.ts'
 import type { Asked, Question } from './worlds.ts'
 
 export interface ExpectedAnswer extends Question {
@@ -38,7 +38,7 @@ export interface ServiceRun<C> {
   after: StatsRead
   startedAt: number
   endedAt: number
-  stats: ServiceStats | undefined
+  stats: RunStats | undefined
   serverCpuMicros: number | undefined
 }
 

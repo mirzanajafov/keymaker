@@ -25,6 +25,18 @@ const company = [
   'document:notes#banned@user:dana',
 ]
 
+const viewersThroughGroups = `definition user {}
+
+definition group {
+  relation member: user | group#member
+}
+
+definition document {
+  relation viewer: user | group#member
+  permission view = viewer
+}
+`
+
 async function aWorld(tuples: readonly string[], source?: string): Promise<{ checker: Checker; head: Revision }> {
   const url = await aMigratedDatabase()
   const head = await aStore(url).write(tuples.map(create))
@@ -371,6 +383,38 @@ describe('deduplication', () => {
     expect(answers.map(({ allowed }) => allowed)).toEqual([true, true])
     expect(reads.queries).toBe(alone.reads.queries)
     expect(checker.stats.joinedAnswers).toBe(1)
+  })
+
+  it('lets identical checks that arrive together each run their own queries when deduplication is off, and still caches their answers', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const alone = aCheckerWith(url)
+    await alone.checker.check(question('document:roadmap#view@user:bob'), head)
+    const { checker, reads } = aCheckerWith(url, { dedup: false })
+
+    const answers = await Promise.all([
+      checker.check(question('document:roadmap#view@user:bob'), head),
+      checker.check(question('document:roadmap#view@user:bob'), head),
+    ])
+    const afterBoth = { queries: reads.queries, answerHits: checker.stats.answerHits }
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    expect(answers.map(({ allowed }) => allowed)).toEqual([true, true])
+    expect(afterBoth.queries).toBeGreaterThan(alone.reads.queries)
+    expect([checker.stats.joinedAnswers, checker.stats.joinedReads]).toEqual([0, 0])
+    expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth.queries, afterBoth.answerHits + 1])
+  })
+
+  it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
+    const { checker } = aCheckerWith(url, { source: viewersThroughGroups })
+
+    expect(checker.occupancy()).toEqual({ answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0 })
+    await checker.check(question('document:plan#view@user:bob'), head)
+    await checker.check(question('document:plan#view@user:carol'), head)
+
+    expect(checker.occupancy()).toEqual({ answerEntries: 6, sharedReadEntries: 2, sharedReadSubjects: 1, sharedReadWeight: 2 })
   })
 
   it('walks a traced check itself while the same question is in flight', async () => {

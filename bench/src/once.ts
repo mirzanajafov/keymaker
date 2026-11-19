@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { churnModeOf, churnModes } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
@@ -10,6 +9,7 @@ import type { ChurnLoad, WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
+import type { RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
@@ -89,7 +89,7 @@ const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
 interface Measuring {
-  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult; stats?: ServiceStats | undefined }>>
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult; stats?: RunStats | undefined }>>
   bPrototype: boolean
 }
 

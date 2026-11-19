@@ -1,3 +1,4 @@
+import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { fieldsOf } from './json.ts'
@@ -22,17 +23,28 @@ function isGroupIndexStats(value: unknown): value is ServiceStats['groupIndex'] 
   return [member, nest, unnest, lag].every(isHistogram) && [lagsBelowZero, memberships, descendantPairs, history, builtInMs].every(isNumber)
 }
 
+type Choices = ServiceStats['checkSnapshots']['minimize_latency']
+
+const consistencyModes = ['minimize_latency', 'fully_consistent', 'at_least_as_fresh', 'at_exact_snapshot'] as const
+
+function isChoices(value: unknown): value is Choices {
+  const { window, head, zookie, exact, horizon } = fieldsOf(value)
+  return [window, head, zookie, exact, horizon].every(isNumber)
+}
+
 function isServiceStats(value: unknown): value is ServiceStats {
-  const { checks, database, groupIndex, eventLoopDelay, cpuMicros } = fieldsOf(value)
-  const { evaluation, cache } = fieldsOf(checks)
+  const { checks, database, groupIndex, checkSnapshots, eventLoopDelay, cpuMicros, heapUsedBytes } = fieldsOf(value)
+  const { evaluation, cache, occupancy } = fieldsOf(checks)
+  const { answerEntries, sharedReadEntries, sharedReadSubjects, sharedReadWeight } = fieldsOf(occupancy)
+  const byMode = fieldsOf(checkSnapshots)
   const { checkQueries, poolWait } = fieldsOf(database)
   return (
     isHistogram(evaluation) &&
     isHistogram(poolWait) &&
     isGroupIndexStats(groupIndex) &&
     isHistogram(eventLoopDelay) &&
-    isNumber(checkQueries) &&
-    isNumber(cpuMicros) &&
+    [checkQueries, cpuMicros, heapUsedBytes, answerEntries, sharedReadEntries, sharedReadSubjects, sharedReadWeight].every(isNumber) &&
+    consistencyModes.every((mode) => isChoices(byMode[mode])) &&
     Object.values(fieldsOf(cache)).every(isNumber)
   )
 }
@@ -52,11 +64,41 @@ function histogramSince(before: HistogramSnapshot, after: HistogramSnapshot): Hi
   }
 }
 
-export function statsSince(before: ServiceStats, after: ServiceStats): ServiceStats {
+export interface Level<T> {
+  after: T
+  change: T
+}
+
+export type RunStats = Omit<ServiceStats, 'checks' | 'heapUsedBytes'> & {
+  checks: Omit<ServiceStats['checks'], 'occupancy'> & { occupancy: Level<CacheOccupancy> }
+  heapUsedBytes: Level<number>
+}
+
+function occupancySince(before: CacheOccupancy, after: CacheOccupancy): CacheOccupancy {
+  return {
+    answerEntries: after.answerEntries - before.answerEntries,
+    sharedReadEntries: after.sharedReadEntries - before.sharedReadEntries,
+    sharedReadSubjects: after.sharedReadSubjects - before.sharedReadSubjects,
+    sharedReadWeight: after.sharedReadWeight - before.sharedReadWeight,
+  }
+}
+
+function choicesSince(before: Choices, after: Choices): Choices {
+  return {
+    window: after.window - before.window,
+    head: after.head - before.head,
+    zookie: after.zookie - before.zookie,
+    exact: after.exact - before.exact,
+    horizon: after.horizon - before.horizon,
+  }
+}
+
+export function statsSince(before: ServiceStats, after: ServiceStats): RunStats {
   return {
     checks: {
       evaluation: histogramSince(before.checks.evaluation, after.checks.evaluation),
       cache: Object.fromEntries(Object.entries(after.checks.cache).map(([name, count]) => [name, count - (before.checks.cache[name] ?? 0)])),
+      occupancy: { after: after.checks.occupancy, change: occupancySince(before.checks.occupancy, after.checks.occupancy) },
     },
     database: {
       checkQueries: after.database.checkQueries - before.database.checkQueries,
@@ -73,8 +115,15 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
       entries: after.groupIndex.entries,
       builtInMs: after.groupIndex.builtInMs,
     },
+    checkSnapshots: {
+      minimize_latency: choicesSince(before.checkSnapshots.minimize_latency, after.checkSnapshots.minimize_latency),
+      fully_consistent: choicesSince(before.checkSnapshots.fully_consistent, after.checkSnapshots.fully_consistent),
+      at_least_as_fresh: choicesSince(before.checkSnapshots.at_least_as_fresh, after.checkSnapshots.at_least_as_fresh),
+      at_exact_snapshot: choicesSince(before.checkSnapshots.at_exact_snapshot, after.checkSnapshots.at_exact_snapshot),
+    },
     eventLoopDelay: histogramSince(before.eventLoopDelay, after.eventLoopDelay),
     cpuMicros: after.cpuMicros - before.cpuMicros,
+    heapUsedBytes: { after: after.heapUsedBytes, change: after.heapUsedBytes - before.heapUsedBytes },
   }
 }
 
@@ -84,7 +133,7 @@ export function statsDuring({
 }: {
   before: { stats: ServiceStats | undefined }
   after: { stats: ServiceStats | undefined }
-}): ServiceStats | undefined {
+}): RunStats | undefined {
   return before.stats === undefined || after.stats === undefined ? undefined : statsSince(before.stats, after.stats)
 }
 

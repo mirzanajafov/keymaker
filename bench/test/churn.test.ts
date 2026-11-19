@@ -4,7 +4,6 @@ import { parseTuple } from '@keymaker/service/api/requests'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram } from '@keymaker/service/stats/histogram'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { formatTuple, type Tuple } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
 import { churnModeOf, churnModes, churnUpdates } from '../k6/keys.ts'
@@ -13,7 +12,7 @@ import { experiment } from '../src/experiments.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
 import { type Question, smallWorld } from '../src/worlds.ts'
-import { aCellResult, aChurnResult, aMeasurer } from './builders.ts'
+import { aCellResult, aChurnResult, aMeasurer, aServiceStats } from './builders.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const loads = experiment('e3w').runs.flatMap((run) => ('churn' in run ? [run.churn] : []))
@@ -85,20 +84,13 @@ describe('the churn load', () => {
   })
 
   it("reports each apply kind's mean beside its p50 and p99 with its count, and leaves out a kind that never applied", () => {
-    const empty = histogramOf([])
-    const stats: ServiceStats = {
-      checks: { evaluation: empty, cache: {} },
-      database: { checkQueries: 0, poolWait: empty },
+    const stats = aServiceStats({
       groupIndex: {
-        apply: { member: histogramOf([0.002, 0.003, 0.004]), nest: empty, unnest: histogramOf([1.5]) },
+        apply: { member: histogramOf([0.002, 0.003, 0.004]), nest: histogramOf([]), unnest: histogramOf([1.5]) },
         lag: histogramOf([4, 6]),
         lagsBelowZero: 1,
-        entries: { memberships: 2, descendantPairs: 28, history: 7 },
-        builtInMs: 15,
       },
-      eventLoopDelay: empty,
-      cpuMicros: 0,
-    }
+    })
 
     const { apply, lag, lagsBelowZero } = indexSummaryOf(stats)
     expect([apply.member?.p50Ms, apply.member?.p99Ms, apply.member?.count]).toEqual([0.01, 0.01, 3])

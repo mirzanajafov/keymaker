@@ -1,5 +1,4 @@
 import { Histogram } from '@keymaker/service/stats/histogram'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { writeUpdates } from '../k6/keys.ts'
 import { experiment } from '../src/experiments.ts'
@@ -8,7 +7,7 @@ import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
 import { latencyOf } from '../src/stats.ts'
 import { serviceDuring, writePoolSize } from '../src/writes.ts'
-import { aCellResult, aMeasurer, aWriteResult } from './builders.ts'
+import { aCellResult, aMeasurer, aServiceStats, aWriteResult } from './builders.ts'
 
 const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
 
@@ -42,23 +41,10 @@ describe('the write load', () => {
       for (const ms of waitsMs) histogram.record(ms)
       return histogram.snapshot()
     }
-    const edge = (at: number, cpuMicros: number, waitsMs: number[]) => {
-      const empty = histogramOf([])
-      const stats: ServiceStats = {
-        checks: { evaluation: empty, cache: {} },
-        database: { checkQueries: 0, poolWait: histogramOf(waitsMs) },
-        groupIndex: {
-          apply: { member: empty, nest: empty, unnest: empty },
-          lag: empty,
-          lagsBelowZero: 0,
-          entries: { memberships: 0, descendantPairs: 0, history: 0 },
-          builtInMs: 0,
-        },
-        eventLoopDelay: empty,
-        cpuMicros,
-      }
-      return { at, payload: JSON.stringify(stats) }
-    }
+    const edge = (at: number, cpuMicros: number, waitsMs: number[]) => ({
+      at,
+      payload: JSON.stringify(aServiceStats({ database: { poolWait: histogramOf(waitsMs) }, cpuMicros })),
+    })
     const before = edge(1, 1000, [0.02, 0.02, 0.02])
     const after = edge(2, 9000, [0.02, 0.02, 0.02, 4, 4, 4, 4])
 
