@@ -23,14 +23,20 @@ export interface SessionStart {
   windows: Omit<WindowsState, 'busy'>
   notes: string[]
   waitedMs: number
-  looks: StartLook[]
+  looks: number
+}
+
+export interface StartJudged {
+  verdict: SessionVerdict
+  windows: Omit<WindowsState, 'busy'>
 }
 
 export interface Waiting {
   now: () => number
   pause: (ms: number) => Promise<void>
-  look: (since: number) => Promise<{ verdict: SessionVerdict; windows: Omit<WindowsState, 'busy'> }>
+  look: (since: number) => Promise<StartJudged>
   record: (looks: readonly StartLook[]) => Promise<void>
+  say: (line: string) => void
 }
 
 export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak'> {
@@ -72,7 +78,7 @@ export async function withSampling<T>(work: (sampling: Sampling) => Promise<T>):
   )
 }
 
-export async function waitForQuiet({ now, pause, look, record }: Waiting): Promise<SessionStart> {
+export async function waitForQuiet({ now, pause, look, record, say }: Waiting): Promise<SessionStart> {
   const startedAt = now()
   const looks: StartLook[] = []
   let noisySince: number | undefined
@@ -83,16 +89,28 @@ export async function waitForQuiet({ now, pause, look, record }: Waiting): Promi
     looks.push({ at: new Date(lookedAt).toISOString(), noise, wait })
     await record(looks)
     if (setup.length > 0) throw new Error(['the laptop is not set up for a session:', ...setup].join('\n- '))
-    if (noise.length === 0 && wait.length === 0) return { windows, notes, waitedMs: lookedAt - startedAt, looks }
-    noisySince = noise.length === 0 ? undefined : (noisySince ?? lookedAt)
-    if (noisySince !== undefined && lookedAt - noisySince >= noiseWaitMs) {
-      throw new Error([`the laptop stayed too busy for a session for ${String((lookedAt - noisySince) / 1000)} s:`, ...noise].join('\n- '))
+    if (noise.length === 0 && wait.length === 0) return { windows, notes, waitedMs: lookedAt - startedAt, looks: looks.length }
+    if (noise.length > 0) noisySince ??= lookedAt
+    if (noisySince !== undefined && wait.length === 0 && lookedAt - noisySince >= noiseWaitMs) {
+      throw new Error([`the laptop stayed too busy for a session for ${String(noiseWaitMs / 60_000)} minutes:`, ...noise].join('\n- '))
     }
-    if (lookedAt - startedAt >= maintenanceWaitMs) throw new Error(`still waiting after ${String(maintenanceWaitMs / 60_000)} minutes: ${wait.join(', ')}`)
+    const busy = [...noise, ...wait]
+    if (lookedAt - startedAt >= maintenanceWaitMs)
+      throw new Error([`the laptop was still busy after ${String(maintenanceWaitMs / 60_000)} minutes:`, ...busy].join('\n- '))
     const pauseMs = noise.length > 0 ? noiseLookMs : maintenanceRecheckMs
-    console.info(`waiting ${String(pauseMs / 1000)} s: ${[...noise, ...wait].join(', ')}`)
+    say(`waiting ${String(pauseMs / 1000)} s: ${busy.join(', ')}`)
     await pause(pauseMs)
   }
+}
+
+export async function judgedStart(sampling: Sampling, since: number, { busy, ...windows }: WindowsState, waitMs = lateSampleWaitMs): Promise<StartJudged> {
+  await sampledPast(sampling, since, waitMs)
+  failed(sampling)
+  const latestWindows = sampling.windows.samples.at(-1)
+  const latestVm = vmSamples(sampling.vm.samples).at(-1)
+  if (latestWindows === undefined || latestVm === undefined)
+    throw new Error(`the samplers had nothing from after ${new Date(since).toISOString()} to judge the start by`)
+  return { verdict: sessionVerdict({ ...windows, busy }, latestWindows, latestVm, expectedHere), windows }
 }
 
 export async function waitUntilQuiet(sampling: Sampling, lookFile: string): Promise<SessionStart> {
@@ -101,17 +119,11 @@ export async function waitUntilQuiet(sampling: Sampling, lookFile: string): Prom
   return waitForQuiet({
     now: () => Date.now(),
     pause: (ms) => sleep(ms),
-    look: async (since) => {
-      const { busy, ...windows } = await readWindowsState()
-      await sampledPast(sampling, since)
-      const latestWindows = sampling.windows.samples.at(-1)
-      const latestVm = vmSamples(sampling.vm.samples).at(-1)
-      if (latestWindows === undefined || latestVm === undefined || latestVm.at < since) {
-        throw new Error(`the samplers had nothing from after ${new Date(since).toISOString()} to judge the start by`)
-      }
-      return { verdict: sessionVerdict({ ...windows, busy }, latestWindows, latestVm, expectedHere), windows }
-    },
+    look: async (since) => judgedStart(sampling, since, await readWindowsState()),
     record: (looks) => writeFile(lookFile, `${JSON.stringify(looks, null, 2)}\n`),
+    say: (line) => {
+      console.info(line)
+    },
   })
 }
 
