@@ -187,16 +187,15 @@ function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questio
   const readsDir = `/raw/${questionsDir}`
   return {
     cell: async (cell, name, dir, clock, requests) => {
-      const outcome = await runUntilQuiet(lab, sampling, cell, scripted({ check: cell }, readsDir), dir, requests, clock)
+      const outcome = await runUntilQuiet(lab, sampling, scripted({ check: cell }, readsDir), dir, requests, clock)
       await keepStats(outcome, dir)
       return recordOf({ check: cell }, name, outcome)
     },
-    empty: async (target, name, dir) =>
-      recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, scripted({ empty: target }, readsDir), dir)),
+    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, scripted({ empty: target }, readsDir), dir)),
     write: async (load, name, dir, clock) =>
-      recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, scripted({ write: load }, readsDir), dir, clock)),
+      recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, scripted({ write: load }, readsDir), dir, clock)),
     churn: async (load, name, dir, clock) =>
-      recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, scripted({ churn: load }, readsDir), dir, clock)),
+      recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, scripted({ churn: load }, readsDir), dir, clock)),
     org: async (cell, name, dir, clock) => {
       questions ??= orgQuestionsIn(lab, questionsDir, questionCount)
       const outcome = await orgUntilQuiet(lab, sampling, scripted({ org: cell }, readsDir), await questions, dir, clock)
