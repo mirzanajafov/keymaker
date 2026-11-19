@@ -63,6 +63,8 @@ describe('reading the lab', () => {
       after: { at: afterAt, stats: someStats(0) },
       startedAt: 10_000,
       endedAt: 90_000,
+      stats: undefined,
+      serverCpuMicros: undefined,
     })
 
     expect(vmAhead).toEqual({ offsetMs: 5000, uncertaintyMs: 100 })

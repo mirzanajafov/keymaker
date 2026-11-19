@@ -1,8 +1,9 @@
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { Cell, CellResult } from '../src/cell.ts'
+import type { ChurnResult } from '../src/churn.ts'
 import type { EmptyResult } from '../src/floors.ts'
-import type { EmptyTarget, RequestLog, WriteLoad } from '../src/k6.ts'
+import type { ChurnLoad, EmptyTarget, RequestLog, WriteLoad } from '../src/k6.ts'
 import type { Measurer } from '../src/session.ts'
 import type { WriteResult } from '../src/writes.ts'
 
@@ -98,8 +99,37 @@ export function aWriteResult(cell: WriteLoad): WriteResult {
     reads: undefined,
     wal: { bytes: 4e7, flushes: 20_000, flushesPerWrite: 0.7 },
     service: cell.scheme === 'a' ? { scheme: 'a', cpuSeconds: 30, poolWait: { p50Ms: 0.03, p99Ms: 0.2, meanMs: 0.05 } } : { scheme: 'b', cpuSeconds: 30 },
+    serverMemoryBytes: 1.3e8,
     quiet,
-    postgres: { cpuSecondsWholeRun: 40 },
+    postgres: { cpuSecondsWholeRun: 40, memoryBytes: 1.1e8 },
+  }
+}
+
+export function aChurnResult(load: ChurnLoad, overrides: Partial<ChurnResult> = {}): ChurnResult {
+  const { commit, startedAt, clock, quiet, client, service } = aCellResult(aCell(load.world, 'allowed'))
+  const latency = { p50Ms: 0.05, p99Ms: 0.4, meanMs: 0.08, count: 350 }
+  return {
+    load,
+    commit,
+    startedAt,
+    clock,
+    labBusyCores: 0.4,
+    generatorCores: 0.2,
+    clockReference: undefined,
+    valid: true,
+    writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 10, requests: 700, failedRequests: 0, dropped: 0 },
+    checks: { allowed: client, denied: client },
+    service,
+    index: {
+      apply: { member: latency, nest: latency, unnest: latency },
+      lag: latency,
+      lagsBelowZero: 0,
+      entries: { memberships: 1, descendantPairs: 28, history: 40 },
+      builtInMs: 12,
+    },
+    quiet,
+    postgres: { cpuSecondsWholeRun: 9 },
+    ...overrides,
   }
 }
 
@@ -109,7 +139,11 @@ export interface Asked {
   requests: RequestLog
 }
 
-export function aMeasurer(answer: (cell: Cell) => CellResult | undefined, written: (load: WriteLoad) => WriteResult | undefined = aWriteResult) {
+export function aMeasurer(
+  answer: (cell: Cell) => CellResult | undefined,
+  written: (load: WriteLoad) => WriteResult | undefined = aWriteResult,
+  churned: (load: ChurnLoad) => ChurnResult | undefined = (load) => aChurnResult(load),
+) {
   const asked: Asked[] = []
   const measurer: Measurer = {
     cell: (cell, name, _dir, clock, requests) => {
@@ -138,6 +172,20 @@ export function aMeasurer(answer: (cell: Cell) => CellResult | undefined, writte
         record: {
           name,
           run: { write: load },
+          contaminated: counted === undefined,
+          clock: counted?.quiet.processorPerformanceMean,
+          attempts: counted === undefined ? [] : [counted],
+        },
+        counted,
+      })
+    },
+    churn: (load, name, _dir, clock) => {
+      asked.push({ name, clock, requests: 'dropped' })
+      const counted = churned(load)
+      return Promise.resolve({
+        record: {
+          name,
+          run: { churn: load },
           contaminated: counted === undefined,
           clock: counted?.quiet.processorPerformanceMean,
           attempts: counted === undefined ? [] : [counted],

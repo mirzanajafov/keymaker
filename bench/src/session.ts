@@ -2,9 +2,10 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
+import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { anchor, type Experiment, floor, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import type { ClientResult, EmptyTarget, RequestLog, WriteLoad } from './k6.ts'
+import type { ChurnLoad, ClientResult, EmptyTarget, RequestLog, WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
@@ -31,7 +32,7 @@ export interface RunRecord {
   run: MeasuredRun
   contaminated: boolean
   clock: number | undefined
-  attempts: (CellResult | EmptyResult | WriteResult)[]
+  attempts: (CellResult | EmptyResult | WriteResult | ChurnResult)[]
 }
 
 export interface AnchorRecord extends RunRecord {
@@ -158,9 +159,14 @@ export interface Measurer {
   cell(cell: Cell, name: string, dir: string, clock: number | undefined, requests: RequestLog): Promise<Measured<CellResult>>
   empty(target: EmptyTarget, name: string, dir: string): Promise<Measured<EmptyResult>>
   write(load: WriteLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<WriteResult>>
+  churn(load: ChurnLoad, name: string, dir: string, clock: number | undefined): Promise<Measured<ChurnResult>>
 }
 
-function recordOf<R extends CellResult | EmptyResult | WriteResult>(run: MeasuredRun, name: string, outcome: Outcome<{ result: R }>): Measured<R> {
+function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult>(
+  run: MeasuredRun,
+  name: string,
+  outcome: Outcome<{ result: R }>,
+): Measured<R> {
   const counted = outcome.quiet ? outcome.counted.result : undefined
   return {
     record: { name, run, contaminated: !outcome.quiet, clock: counted?.quiet.processorPerformanceMean, attempts: outcome.attempts.map(({ result }) => result) },
@@ -172,16 +178,12 @@ function labMeasurer(lab: Lab, sampling: Sampling): Measurer {
   return {
     cell: async (cell, name, dir, clock, requests) => {
       const outcome = await runUntilQuiet(lab, sampling, cell, dir, requests, clock)
-      if (outcome.quiet && outcome.counted.stats !== undefined)
-        await writeFile(
-          `${rawPath(dir)}stats.json`,
-          `${JSON.stringify(outcome.counted.stats)}
-`,
-        )
+      if (outcome.quiet && outcome.counted.stats !== undefined) await writeFile(`${rawPath(dir)}stats.json`, `${JSON.stringify(outcome.counted.stats)}\n`)
       return recordOf({ check: cell }, name, outcome)
     },
     empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, floor.rate, floor.seconds, dir)),
     write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
+    churn: async (load, name, dir, clock) => recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, dir, clock)),
   }
 }
 
@@ -201,10 +203,24 @@ function stopped(record: SessionRecord, what: string): false {
   return false
 }
 
+const runKinds = [
+  ['floor', 'floors'],
+  ['write', 'write runs'],
+  ['churn', 'churn runs'],
+] as const
+
+type RunKind = (typeof runKinds)[number][0]
+
 export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
   const counted: CountedCell[] = []
-  const invalidFloors: string[] = []
-  const invalidWrites: string[] = []
+  const invalid: Record<RunKind, string[]> = { floor: [], write: [], churn: [] }
+  const kept = async (kind: RunKind, name: string, measuring: Promise<Measured<{ valid: boolean }>>): Promise<boolean> => {
+    const measured = await measuring
+    record.cells.push(measured.record)
+    if (measured.counted === undefined) return false
+    if (!measured.counted.valid) invalid[kind].push(name)
+    return true
+  }
   for (const run of runs) {
     const name = runName(run)
     const dir = `${record.dir}/${name}`
@@ -214,18 +230,16 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
       if (ladder.outcome.kind === 'contaminated') return stopped(record, `${name} at ${String(ladder.outcome.rate)} a second`)
       continue
     }
+    if ('churn' in run) {
+      if (!(await kept('churn', name, measure.churn(run.churn, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
+      continue
+    }
     if ('write' in run) {
-      const written = await measure.write(run.write, name, dir, record.firstStood?.clocks[name])
-      record.cells.push(written.record)
-      if (written.counted === undefined) return stopped(record, name)
-      if (!written.counted.valid) invalidWrites.push(name)
+      if (!(await kept('write', name, measure.write(run.write, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
       continue
     }
     if ('empty' in run) {
-      const floor = await measure.empty(run.empty, name, dir)
-      record.cells.push(floor.record)
-      if (floor.counted === undefined) return stopped(record, name)
-      if (!floor.counted.valid) invalidFloors.push(name)
+      if (!(await kept('floor', name, measure.empty(run.empty, name, dir)))) return stopped(record, name)
       continue
     }
     const cell = await measure.cell(run.check, name, dir, record.firstStood?.clocks[name], 'kept')
@@ -233,8 +247,9 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
     if (cell.counted === undefined) return stopped(record, name)
     if (cell.counted.valid) counted.push({ name, cell: run.check, p50Ms: cell.counted.client.p50Ms, p99Ms: cell.counted.client.p99Ms })
   }
-  if (invalidFloors.length > 0) record.problems.push(`these floors weren't valid: ${invalidFloors.join(', ')}`)
-  if (invalidWrites.length > 0) record.problems.push(`these write runs weren't valid: ${invalidWrites.join(', ')}`)
+  for (const [kind, label] of runKinds) {
+    if (invalid[kind].length > 0) record.problems.push(`these ${label} weren't valid: ${invalid[kind].join(', ')}`)
+  }
   if (reference !== undefined) record.relative = relativeTo(reference, counted)
   return true
 }

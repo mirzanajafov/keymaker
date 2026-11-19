@@ -1,21 +1,44 @@
 import { check } from 'k6'
 import http from 'k6/http'
+import type { WriteUpdate } from './keys.ts'
 import { logEdge, setting } from './measured.ts'
 
 export const serviceUrl = setting('SERVICE_URL')
 const authorization = `Bearer ${setting('SERVICE_TOKEN')}`
 export const headers = { 'content-type': 'application/json', authorization }
-const allowed = setting('ALLOWED') === 'true'
-const question = JSON.stringify({ resource: setting('RESOURCE'), permission: setting('PERMISSION'), subject: setting('SUBJECT') })
 
 function statsAt(edge: 'before' | 'after'): void {
   const response = http.get(`${serviceUrl}/internal/stats`, { headers: { authorization } })
   logEdge(edge, response.status === 200 && typeof response.body === 'string' ? response.body : '')
 }
 
-export function ask(): void {
-  const response = http.post(`${serviceUrl}/v1/check`, question, { headers })
-  check(response, { 'answered as the world says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
+export interface Question {
+  body: string
+  allowed: boolean
+}
+
+export function questionFrom(prefix: '' | 'DENIED_'): Question {
+  return {
+    body: JSON.stringify({ resource: setting(`${prefix}RESOURCE`), permission: setting(`${prefix}PERMISSION`), subject: setting(`${prefix}SUBJECT`) }),
+    allowed: setting(`${prefix}ALLOWED`) === 'true',
+  }
+}
+
+export function askerFor({ body, allowed }: Question): () => void {
+  return () => {
+    const response = http.post(`${serviceUrl}/v1/check`, body, { headers })
+    check(response, { 'answered as the world says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
+  }
+}
+
+export const ask = askerFor(questionFrom(''))
+
+export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[]): () => void {
+  let present = false
+  return () => {
+    const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates: updatesFor(present) }), { headers, tags: { kind: 'write' } })
+    if (response.status === 200) present = !present
+  }
 }
 
 export function edgeBefore(): void {

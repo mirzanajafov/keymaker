@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import type { ChurnMode } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
-import { parseStats } from './stats.ts'
-import type { Question } from './worlds.ts'
+import { parseStats, type RunStats, statsDuring } from './stats.ts'
+import type { Asked, Question } from './worlds.ts'
 
 export interface ExpectedAnswer extends Question {
   allowed: boolean
@@ -37,12 +38,14 @@ export interface ServiceRun<C> {
   after: StatsRead
   startedAt: number
   endedAt: number
+  stats: RunStats | undefined
+  serverCpuMicros: number | undefined
 }
 
 export type ChecksRun = ServiceRun<ClientResult>
 
 export interface WriteClient {
-  writes: Latencies & { requests: number; failedRequests: number; succeededWholeRun: number }
+  writes: Latencies & { requests: number; failedRequests: number; dropped: number; succeededWholeRun: number }
   reads: ClientResult | undefined
 }
 
@@ -62,6 +65,22 @@ export interface CpuRead {
 export type WriteEdges = { scheme: 'a'; before: StatsRead; after: StatsRead } | { scheme: 'b'; before: CpuRead; after: CpuRead }
 
 export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number }
+
+export interface ChurnLoad {
+  world: string
+  mode: ChurnMode
+  writesRate: number
+  questionRate: number
+  seconds: number
+}
+
+export interface ChurnClient {
+  writes: WriteClient['writes']
+  allowed: ClientResult
+  denied: ClientResult
+}
+
+export type ChurnRun = ServiceRun<ChurnClient>
 
 const warmUpSeconds = 2
 
@@ -91,20 +110,27 @@ export function parseK6Summary(text: string): ClientResult {
   return clientIn(fieldsOf(parsed))
 }
 
+function writesIn(fields: Record<string, unknown>): WriteClient['writes'] {
+  return {
+    ...latenciesIn(fields),
+    requests: number(fields, 'requests'),
+    failedRequests: number(fields, 'failedRequests'),
+    dropped: number(fields, 'dropped'),
+    succeededWholeRun: number(fields, 'succeededWholeRun'),
+  }
+}
+
 export function parseWriteSummary(text: string): WriteClient {
   const parsed: unknown = JSON.parse(text)
   const { writes, reads } = fieldsOf(parsed)
-  const written = fieldsOf(writes)
   const asked = fieldsOf(reads)
-  return {
-    writes: {
-      ...latenciesIn(written),
-      requests: number(written, 'requests'),
-      failedRequests: number(written, 'failedRequests'),
-      succeededWholeRun: number(written, 'succeededWholeRun'),
-    },
-    reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked),
-  }
+  return { writes: writesIn(fieldsOf(writes)), reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked) }
+}
+
+export function parseChurnSummary(text: string): ChurnClient {
+  const parsed: unknown = JSON.parse(text)
+  const { writes, allowed, denied } = fieldsOf(parsed)
+  return { writes: writesIn(fieldsOf(writes)), allowed: clientIn(fieldsOf(allowed)), denied: clientIn(fieldsOf(denied)) }
 }
 
 export interface EdgeRead {
@@ -154,24 +180,21 @@ async function runK6<C>(
   return { client: parse(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
 }
 
-function questionSettings(question: ExpectedAnswer): Record<string, string> {
-  return {
-    SERVICE_URL: serviceUrlInLab,
-    RESOURCE: question.resource,
-    PERMISSION: question.permission,
-    SUBJECT: question.subject,
-    ALLOWED: String(question.allowed),
-  }
+function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
+  return { [`${prefix}RESOURCE`]: resource, [`${prefix}PERMISSION`]: permission, [`${prefix}SUBJECT`]: subject, [`${prefix}ALLOWED`]: String(allowed) }
 }
 
 const statsRead = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
 
 function withStats<C>({ before, after, ...run }: Measured<C>): ServiceRun<C> {
-  return { ...run, before: statsRead(before), after: statsRead(after) }
+  const edges = { before: statsRead(before), after: statsRead(after) }
+  const stats = statsDuring(edges)
+  return { ...run, ...edges, stats, serverCpuMicros: stats?.cpuMicros }
 }
 
 export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
-  return withStats(await runK6(lab, 'check.ts', { ...questionSettings(question), RATE: String(rate) }, seconds, rawDir, requests, parseK6Summary))
+  const settings = { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(rate) }
+  return withStats(await runK6(lab, 'check.ts', settings, seconds, rawDir, requests, parseK6Summary))
 }
 
 export function cpuMicrosIn(payload: string): number {
@@ -197,6 +220,19 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
   }
   const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
   return { ...run, ...writeEdges(load.scheme, before, after) }
+}
+
+export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGroup: string, rawDir: string): Promise<ChurnRun> {
+  const settings = {
+    SERVICE_URL: serviceUrlInLab,
+    ...questionSettings({ ...asked.allowed, allowed: true }),
+    ...questionSettings({ ...asked.denied, allowed: false }, 'DENIED_'),
+    CHURN: load.mode,
+    CHURN_GROUP: churnGroup,
+    WRITES_RATE: String(load.writesRate),
+    QUESTION_RATE: String(load.questionRate),
+  }
+  return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

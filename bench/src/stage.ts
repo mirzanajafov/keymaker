@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
+import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
 import { bPrototypeTemplateName, cloneWorld, onAdmin, templateName } from './templates.ts'
 
@@ -12,6 +13,15 @@ export interface Measurement {
   after: { at: number }
   startedAt: number
   endedAt: number
+}
+
+export interface Accounting {
+  postgresCpuUsec: number
+  postgresMemoryBytes: number
+  serverMemoryBytes: number
+  generatorCores: number
+  busyCores: number | undefined
+  reference: number | undefined
 }
 
 export const settleMs = 10_000
@@ -60,6 +70,34 @@ async function stop(lab: Lab, server: Server): Promise<void> {
   }
   await ('bprototype' in server ? lab.stopBPrototype() : lab.stopService())
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${databaseOf(server)} WITH (FORCE)`)
+}
+
+export async function accounted<R extends Measurement & { serverCpuMicros: number | undefined }>(
+  lab: Lab,
+  server: Server,
+  run: () => Promise<R>,
+  cellClock: number | undefined,
+): Promise<{ measured: R & Accounting; clockReference: number | undefined }> {
+  const [postgresBefore, generatorBefore] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6')])
+  const measured = await run()
+  const [postgresAfter, serverAfter, generatorAfter] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf(servedBy(server)), lab.cgroupOf('k6')])
+  const runMs = measured.endedAt - measured.startedAt
+  const postgresCpuUsec = postgresAfter.cpuUsec - postgresBefore.cpuUsec
+  const { serverCpuMicros } = measured
+  const busyCores = serverCpuMicros === undefined ? undefined : labBusyCores(serverCpuMicros, measured.after.at - measured.before.at, postgresCpuUsec, runMs)
+  const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
+  return {
+    measured: {
+      ...measured,
+      postgresCpuUsec,
+      postgresMemoryBytes: postgresAfter.memoryBytes,
+      serverMemoryBytes: serverAfter.memoryBytes,
+      generatorCores: (generatorAfter.cpuUsec - generatorBefore.cpuUsec) / 1000 / runMs,
+      busyCores,
+      reference,
+    },
+    clockReference: reference,
+  }
 }
 
 export async function measuredOn<M extends Measurement>(

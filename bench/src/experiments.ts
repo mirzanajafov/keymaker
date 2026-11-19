@@ -1,13 +1,14 @@
 import { groupModes } from '@keymaker/service/config'
+import { type ChurnMode, churnModes } from '../k6/keys.ts'
 import type { Cell } from './cell.ts'
-import type { EmptyTarget, WriteLoad } from './k6.ts'
+import type { ChurnLoad, EmptyTarget, WriteLoad } from './k6.ts'
 
 export interface Ladder {
   cell: Omit<Cell, 'rate'>
   rates: number[]
 }
 
-export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad }
+export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad }
 
 export type Run = MeasuredRun | { ladder: Ladder }
 
@@ -49,6 +50,13 @@ const writeLadder = (): Run[] => [
   ...writerCounts.map((writers) => ({ write: { scheme: 'a' as const, writers, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })),
 ]
 
+const churnRate = 10
+
+export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world, mode, writesRate: churnRate, questionRate: latencyRate, seconds: 70 })
+
+const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[]): Run[] =>
+  worlds.flatMap(([world, modes]) => modes.map((mode) => ({ churn: churnLoad(world, mode) })))
+
 const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
@@ -76,6 +84,17 @@ const experiments: Experiment[] = [
     runs: threeWays(['depth-1', 'depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000']),
     idleWindow: false,
     relativeTo: 'depth-1',
+  },
+  {
+    name: 'e3w',
+    runs: churnRuns([
+      ['depth-8', churnModes],
+      ['depth-32', churnModes],
+      ['width-1000', churnModes],
+      ['fan-in-1000', ['members']],
+      ['members-100000', ['members']],
+    ]),
+    idleWindow: false,
   },
   { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]

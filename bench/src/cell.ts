@@ -3,10 +3,9 @@ import type { ClockOffset } from './clock.ts'
 import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches } from './lab.ts'
 import { rawPath } from './paths.ts'
-import { clockReference, labBusyCores } from './quiet.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { measuredOn, notValidBecause } from './stage.ts'
-import { type Latency, latencyOf, type RunStats, statsSince } from './stats.ts'
+import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -59,26 +58,15 @@ export async function runCell(
   cellClock?: number,
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
   const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
+  const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, { service: { world: cell.world, switches: cell.switches } }, async () => {
-    const [postgresBefore, generatorBefore] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6')])
-    const checks = await runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests)
-    const [postgresAfter, keymaker, generatorAfter] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('keymaker'), lab.cgroupOf('k6')])
-    const { before, after } = checks
-    const runMs = checks.endedAt - checks.startedAt
-    const stats = before.stats === undefined || after.stats === undefined ? undefined : statsSince(before.stats, after.stats)
-    const busyCores =
-      stats === undefined ? undefined : labBusyCores(stats.cpuMicros, after.at - before.at, postgresAfter.cpuUsec - postgresBefore.cpuUsec, runMs)
-    const generatorCores = (generatorAfter.cpuUsec - generatorBefore.cpuUsec) / 1000 / runMs
+  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
+    const counted = await accounted(lab, server, () => runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
     )
-    const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
-    return {
-      measured: { ...checks, stats, postgresBefore, postgresAfter, keymaker, settings, busyCores, generatorCores, reference },
-      clockReference: reference,
-    }
+    return { measured: { ...counted.measured, settings }, clockReference: counted.clockReference }
   })
   const { client } = measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
@@ -95,11 +83,11 @@ export async function runCell(
       clockReference: measured.reference,
       valid: notValidBecause(client, stats === undefined) === undefined,
       client,
-      service: stats === undefined ? undefined : summaryOf(stats, measured.keymaker.memoryBytes),
+      service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),
       quiet,
       postgres: {
-        cpuSecondsWholeRun: (measured.postgresAfter.cpuUsec - measured.postgresBefore.cpuUsec) / 1e6,
-        memoryBytes: measured.postgresAfter.memoryBytes,
+        cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6,
+        memoryBytes: measured.postgresMemoryBytes,
         settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])),
       },
     },
@@ -107,7 +95,7 @@ export async function runCell(
   }
 }
 
-function summaryOf(stats: RunStats, memoryBytes: number): ServiceSummary {
+export function summaryOf(stats: RunStats, memoryBytes: number): ServiceSummary {
   const checks = stats.checks.evaluation.count
   return {
     checks,

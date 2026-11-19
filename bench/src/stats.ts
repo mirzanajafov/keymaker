@@ -127,6 +127,16 @@ export function statsSince(before: ServiceStats, after: ServiceStats): RunStats 
   }
 }
 
+export function statsDuring({
+  before,
+  after,
+}: {
+  before: { stats: ServiceStats | undefined }
+  after: { stats: ServiceStats | undefined }
+}): RunStats | undefined {
+  return before.stats === undefined || after.stats === undefined ? undefined : statsSince(before.stats, after.stats)
+}
+
 export function percentileMs({ boundsMs, counts, count }: HistogramSnapshot, quantile: number): number {
   if (count === 0) return Number.NaN
   const rank = Math.ceil(quantile * count)

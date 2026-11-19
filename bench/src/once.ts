@@ -1,17 +1,22 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
+import { churnModeOf, churnModes } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
-import type { WriteLoad } from './k6.ts'
+import { type ChurnResult, churnUntilQuiet } from './churn.ts'
+import { churnLoad } from './experiments.ts'
+import type { ChurnLoad, WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
 import type { RunStats } from './stats.ts'
+import { smallWorld } from './worlds.ts'
 import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
+  '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -31,6 +36,7 @@ const { values } = parseArgs({
     tuples: { type: 'string' },
     reads: { type: 'string' },
     scheme: { type: 'string' },
+    churn: { type: 'string' },
   },
   allowNegative: true,
 })
@@ -67,15 +73,31 @@ function aWriteLoad(writers: string): WriteLoad {
   return values.reads === undefined ? { ...load, scheme: 'a' } : { ...load, scheme: 'a', readsRate: positive(values.reads, '--reads') }
 }
 
+function aChurnLoad(churn: string): ChurnLoad {
+  refuseGiven(
+    ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads'],
+    'not for a churn run, which takes only --world and --seconds',
+  )
+  const mode = churnModeOf(churn)
+  if (mode === undefined) throw new Error(`--churn must be one of ${churnModes.join(', ')}\n${usage}`)
+  if (values.world === undefined) throw new Error(usage)
+  if (smallWorld(values.world).churnGroup === undefined) throw new Error(`${values.world} has no group to churn\n${usage}`)
+  return { ...churnLoad(values.world, mode), seconds }
+}
+
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
 interface Measuring {
-  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: RunStats | undefined }>>
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult; stats?: RunStats | undefined }>>
   bPrototype: boolean
 }
 
 function measuring(): Measuring {
+  if (values.churn !== undefined) {
+    const load = aChurnLoad(values.churn)
+    return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, load, rawDir), bPrototype: false }
+  }
   if (values.writers === undefined) {
     const cell = aCell()
     return { measure: (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept'), bPrototype: false }

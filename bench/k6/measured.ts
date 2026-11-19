@@ -12,6 +12,8 @@ interface Schedule {
 
 const warmUpVus = 50
 const measuredVus = 200
+const churnVus = 10
+const questionVuSeconds = { warmUp: 0.5, measured: 2 }
 const settledAfterMs = 200
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
@@ -68,6 +70,7 @@ export function measuredOptions(exec: string): Options {
 export function writeOptions(): Options {
   const writers = Number(setting('WRITERS'))
   const readsRate = Number(setting('READS_RATE'))
+  const asks = readsRate > 0
   const times = schedule()
   const writing = (startMs: number, durationMs: number, gracefulStop: string): ConstantVUsScenario => ({
     executor: 'constant-vus',
@@ -77,22 +80,61 @@ export function writeOptions(): Options {
     duration: at(durationMs),
     gracefulStop,
   })
-  const reading =
-    readsRate > 0
-      ? {
-          readsWarmUp: arrivals('ask', readsRate, 0, times.warmUpMs, warmUpVus),
-          reads: arrivals('ask', readsRate, times.warmUpMs, times.measuredMs, measuredVus),
-        }
-      : {}
   return {
-    scenarios: { warmUp: writing(0, times.warmUpMs, '0s'), measured: writing(times.warmUpMs, times.measuredMs, '30s'), ...edges(times), ...reading },
-    thresholds: {
-      ...counted('measured'),
-      ...(readsRate > 0 ? counted('reads') : {}),
-      'http_reqs{kind:write}': ['count>=0'],
-      'http_req_failed{kind:write}': ['rate>=0'],
+    scenarios: {
+      warmUp: writing(0, times.warmUpMs, '0s'),
+      measured: writing(times.warmUpMs, times.measuredMs, '30s'),
+      ...edges(times),
+      ...(asks ? asking('ask', 'reads', readsRate, times, { warmUp: warmUpVus, measured: measuredVus }) : {}),
     },
+    thresholds: writeThresholds(asks ? ['reads'] : []),
     summaryTrendStats,
+  }
+}
+
+export function churnOptions(): Options {
+  const writesRate = Number(setting('WRITES_RATE'))
+  const questionRate = Number(setting('QUESTION_RATE'))
+  const questionVus = { warmUp: Math.ceil(questionRate * questionVuSeconds.warmUp), measured: Math.ceil(questionRate * questionVuSeconds.measured) }
+  const times = schedule()
+  return {
+    scenarios: {
+      warmUp: { ...arrivals('write', writesRate, 0, times.warmUpMs, churnVus), gracefulStop: '0s' },
+      measured: arrivals('write', writesRate, times.warmUpMs, times.measuredMs, churnVus),
+      ...edges(times),
+      ...asking('ask', 'reads', questionRate, times, questionVus),
+      ...asking('askDenied', 'readsDenied', questionRate, times, questionVus),
+    },
+    thresholds: writeThresholds(['reads', 'readsDenied']),
+    summaryTrendStats,
+  }
+}
+
+function asking(
+  exec: string,
+  scenario: string,
+  rate: number,
+  times: Schedule,
+  vus: { warmUp: number; measured: number },
+): Record<string, ConstantArrivalRateScenario> {
+  return {
+    [warmUpOf(scenario)]: arrivals(exec, rate, 0, times.warmUpMs, vus.warmUp),
+    [scenario]: arrivals(exec, rate, times.warmUpMs, times.measuredMs, vus.measured),
+  }
+}
+
+const warmUpOf = (scenario: string) => `${scenario}WarmUp`
+
+function writeThresholds(askedIn: readonly string[]): Record<string, string[]> {
+  return {
+    ...counted('measured'),
+    ...Object.fromEntries(
+      askedIn.flatMap((scenario) =>
+        Object.entries({ ...counted(scenario), [`checks{scenario:${scenario}}`]: ['rate>=0'], [`checks{scenario:${warmUpOf(scenario)}}`]: ['rate>=0'] }),
+      ),
+    ),
+    'http_reqs{kind:write}': ['count>=0'],
+    'http_req_failed{kind:write}': ['rate>=0'],
   }
 }
 
@@ -100,7 +142,7 @@ export function logEdge(edge: 'before' | 'after', payload: string): void {
   console.log(`keymaker-edge ${edge} ${String(Date.now())} ${encoding.b64encode(payload)}`)
 }
 
-function valuesIn({ metrics }: Summary): (name: string) => Partial<Record<string, number>> {
+function valuesIn({ metrics }: Summary): Values {
   return (name) => metrics[name]?.values ?? {}
 }
 
@@ -117,23 +159,34 @@ export function summarize(summary: Summary): Record<string, string> {
   }
 }
 
+type Values = (name: string) => Partial<Record<string, number>>
+
+function writesIn(values: Values): Record<string, unknown> {
+  return {
+    latencyMs: values('http_req_duration{scenario:measured}'),
+    requests: values('http_reqs{scenario:measured}').count ?? 0,
+    failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
+    dropped: values('dropped_iterations{scenario:measured}').count ?? 0,
+    succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
+  }
+}
+
+function checksIn(values: Values, scenario: string): Record<string, unknown> {
+  return {
+    latencyMs: values(`http_req_duration{scenario:${scenario}}`),
+    requests: values(`http_reqs{scenario:${scenario}}`).count ?? 0,
+    failedRequests: values(`http_req_failed{scenario:${scenario}}`).passes ?? 0,
+    wrongAnswers: (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0),
+    dropped: values(`dropped_iterations{scenario:${scenario}}`).count ?? 0,
+  }
+}
+
 export function summarizeWrites(summary: Summary): Record<string, string> {
   const values = valuesIn(summary)
-  return {
-    stdout: JSON.stringify({
-      writes: {
-        latencyMs: values('http_req_duration{scenario:measured}'),
-        requests: values('http_reqs{scenario:measured}').count ?? 0,
-        failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
-        succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
-      },
-      reads: {
-        latencyMs: values('http_req_duration{scenario:reads}'),
-        requests: values('http_reqs{scenario:reads}').count ?? 0,
-        failedRequests: values('http_req_failed{scenario:reads}').passes ?? 0,
-        wrongAnswers: values('checks').fails ?? 0,
-        dropped: values('dropped_iterations{scenario:reads}').count ?? 0,
-      },
-    }),
-  }
+  return { stdout: JSON.stringify({ writes: writesIn(values), reads: checksIn(values, 'reads') }) }
+}
+
+export function summarizeChurn(summary: Summary): Record<string, string> {
+  const values = valuesIn(summary)
+  return { stdout: JSON.stringify({ writes: writesIn(values), allowed: checksIn(values, 'reads'), denied: checksIn(values, 'readsDenied') }) }
 }
