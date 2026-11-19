@@ -12,7 +12,8 @@ const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading
 const aLadderOf = (world: string, subject: 'allowed' | 'denied', rates: number[]) => ({
   ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates },
 })
-const aSession = (clocks: Record<string, number> = {}) => newSession(experiment('e1'), { next: 2, firstStood: { anchorP50Ms: 0.7, clocks } })
+const aSession = (clocks: Record<string, number> = {}) =>
+  newSession(experiment('e1'), { next: 2, firstStood: { anchorP50Ms: 0.7, anchorClock: undefined, clocks } })
 
 describe('a rate ladder', () => {
   it('calls a step the knee when it is not valid, or when its p99 passes three times the best p99 below it', () => {

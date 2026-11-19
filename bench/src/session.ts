@@ -64,6 +64,7 @@ export interface SessionRecord {
 
 export interface FirstStood {
   anchorP50Ms: number
+  anchorClock: number | undefined
   clocks: Record<string, number>
 }
 
@@ -91,7 +92,8 @@ export function localDate(time = new Date()): string {
 function firstStoodOf(text: string): FirstStood {
   const parsed: unknown = JSON.parse(text)
   const { anchors, cells } = fieldsOf(parsed)
-  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(anchors).opening).outcome)
+  const opening = fieldsOf(fieldsOf(anchors).opening)
+  const { p50Ms } = fieldsOf(opening.outcome)
   if (typeof p50Ms !== 'number' || !Array.isArray(cells)) throw new Error(`a session that stood has no opening anchor p50 or no cells: ${text.slice(0, 200)}`)
   const runs = cells.flatMap((cell: unknown): unknown[] => {
     const { steps } = fieldsOf(cell)
@@ -101,7 +103,7 @@ function firstStoodOf(text: string): FirstStood {
     const { name, clock } = fieldsOf(run)
     return typeof name === 'string' && typeof clock === 'number' ? [[name, clock] as const] : []
   })
-  return { anchorP50Ms: p50Ms, clocks: Object.fromEntries(clocks) }
+  return { anchorP50Ms: p50Ms, anchorClock: typeof opening.clock === 'number' ? opening.clock : undefined, clocks: Object.fromEntries(clocks) }
 }
 
 export async function sessionHistory(experimentName: string, at: SessionRoots): Promise<SessionHistory> {
@@ -239,6 +241,13 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
   return true
 }
 
+export async function measureAnchor(measure: Measurer, record: SessionRecord, which: 'opening' | 'closing'): Promise<AnchorOutcome> {
+  const measured = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-${which}`, record.firstStood?.anchorClock, 'kept')
+  const outcome = anchorOutcome(measured.counted)
+  record.anchors[which] = { ...measured.record, outcome }
+  return outcome
+}
+
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {
   record.startedAt = new Date().toISOString()
   record.commit = lab.commit
@@ -249,18 +258,14 @@ export async function runSession(lab: Lab, sampling: Sampling, chosen: Experimen
     record.floors.idle = await idleWindow(sampling)
   }
   const measure = labMeasurer(lab, sampling)
-  const opening = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-opening`, undefined, 'kept')
-  const openingOutcome = anchorOutcome(opening.counted)
-  record.anchors.opening = { ...opening.record, outcome: openingOutcome }
+  const openingOutcome = await measureAnchor(measure, record, 'opening')
   const early = openingProblems(openingOutcome, record.firstStood?.anchorP50Ms)
   if ('failure' in openingOutcome || early.length > 0) {
     record.problems.push(...early)
     return
   }
   if (!(await measureCells(measure, record, shuffled(chosen.runs, record.session), chosen.relativeTo))) return
-  const closing = await measure.cell(anchor, 'anchor', `${record.dir}/anchor-closing`, undefined, 'kept')
-  const closingOutcome = anchorOutcome(closing.counted)
-  record.anchors.closing = { ...closing.record, outcome: closingOutcome }
+  const closingOutcome = await measureAnchor(measure, record, 'closing')
   record.problems.push(...closingProblems(openingOutcome.p50Ms, closingOutcome))
   record.stood = record.problems.length === 0
 }

@@ -6,9 +6,10 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkArchiveRoom, moveToArchive, sameContent } from '../src/archive.ts'
 import { anchor, experiment, floor } from '../src/experiments.ts'
 import type { SessionRoots } from '../src/paths.ts'
-import { keepingTheRecord, newSession, type SessionRecord, sessionHistory } from '../src/session.ts'
+import { keepingTheRecord, measureAnchor, newSession, type SessionRecord, sessionHistory } from '../src/session.ts'
 import { cellName, closingProblems, nextSessionNumber, openingProblems, shuffled } from '../src/session-rules.ts'
 import { parseLeftoverProcesses } from '../src/stopped.ts'
+import { aCellResult, aMeasurer } from './builders.ts'
 
 async function aTemporaryDirectory(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'keymaker-session-'))
@@ -53,6 +54,19 @@ describe('a session', () => {
     expect(experiment('e0').runs.flatMap((run) => ('check' in run ? [run.check.rate] : []))).toEqual([floor.rate])
   })
 
+  it("holds the opening and the closing anchor to the first standing session's anchor clock, which the clock rule applies once the anchor is busy enough", async () => {
+    const record = newSession(experiment('e1'), { next: 6, firstStood: { anchorP50Ms: 0.66, anchorClock: 158, clocks: {} } })
+    const { measurer, asked } = aMeasurer((cell) => aCellResult(cell, { client: { ...aCellResult(cell).client, p50Ms: 0.65 } }))
+
+    expect(await measureAnchor(measurer, record, 'opening')).toEqual({ p50Ms: 0.65 })
+    expect(await measureAnchor(measurer, record, 'closing')).toEqual({ p50Ms: 0.65 })
+    expect(asked).toEqual([
+      { name: 'anchor', clock: 158, requests: 'kept' },
+      { name: 'anchor', clock: 158, requests: 'kept' },
+    ])
+    expect([record.anchors.opening?.outcome, record.anchors.closing?.outcome]).toEqual([{ p50Ms: 0.65 }, { p50Ms: 0.65 }])
+  })
+
   it('takes the next number after every session it finds, stood or sent back', () => {
     expect(nextSessionNumber(['2026-11-19', 'session-1.json', 'session-3', 'anchor-opening', 'session-2'])).toBe(4)
     expect(nextSessionNumber([])).toBe(1)
@@ -76,11 +90,11 @@ describe('a session', () => {
     expect(closingProblems(0.7, { failure: 'was contaminated' })).toEqual(['the closing anchor was contaminated'])
   })
 
-  it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's and ladder step's clock from the first session that stood", async () => {
+  it("numbers itself from results, raw and the archive together, and reads the anchor's p50 and clock and each cell's and ladder step's clock from the first session that stood", async () => {
     const at = await someRoots()
     const stood = (p50Ms: number, clock: number) =>
       JSON.stringify({
-        anchors: { opening: { outcome: { p50Ms } } },
+        anchors: { opening: { clock: clock - 10, outcome: { p50Ms } } },
         cells: [
           { name: 'depth-8-denied-no-caches-no-index', clock },
           { name: 'noisy', clock: undefined },
@@ -100,7 +114,11 @@ describe('a session', () => {
 
     expect(await sessionHistory('smoke', at)).toEqual({
       next: 7,
-      firstStood: { anchorP50Ms: 0.71, clocks: { 'depth-8-denied-no-caches-no-index': 168, 'depth-1-allowed-no-caches-no-index-at-800': 171 } },
+      firstStood: {
+        anchorP50Ms: 0.71,
+        anchorClock: 158,
+        clocks: { 'depth-8-denied-no-caches-no-index': 168, 'depth-1-allowed-no-caches-no-index-at-800': 171 },
+      },
     })
     expect(await sessionHistory('unknown', at)).toEqual({ next: 1, firstStood: undefined })
   })
