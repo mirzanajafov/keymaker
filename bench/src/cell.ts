@@ -2,12 +2,12 @@ import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches } from './lab.ts'
+import type { Scripted } from './scripts.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
-import { smallWorld } from './worlds.ts'
 
 export interface Cell {
   world: string
@@ -52,16 +52,15 @@ const noiseRetries = 3
 export async function runCell(
   lab: Lab,
   sampling: Sampling,
-  cell: Cell,
+  { run: { check: cell }, k6 }: Scripted<{ check: Cell }>,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
-  const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
-    const counted = await accounted(lab, server, () => runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests), cellClock)
+    const counted = await accounted(lab, server, () => runChecks(lab, k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
@@ -127,7 +126,7 @@ export async function rerunWhileNoisy<T extends { result: { quiet: { noise: read
 export function runUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: Cell,
+  cell: Scripted<{ check: Cell }>,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,

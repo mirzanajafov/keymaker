@@ -9,6 +9,7 @@ import { type ChurnLoad, type OrgCell, orgChecksPerWrite, questionsFor, type Wri
 import { type Lab, withLab } from './lab.ts'
 import { orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
+import { scripted } from './scripts.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
 import type { RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
@@ -100,6 +101,8 @@ function anOrgCell(): OrgCell {
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
+const questionsDir = `${rawDir}/org-questions`
+const readsDir = `/raw/${questionsDir}`
 
 interface Measuring {
   measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult | ChurnResult | OrgResult; stats?: RunStats | undefined }>>
@@ -108,23 +111,23 @@ interface Measuring {
 
 function measuring(): Measuring {
   if (values.org) {
-    const cell = anOrgCell()
+    const run = scripted({ org: anOrgCell() }, readsDir)
     return {
-      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, cell, await orgQuestionsIn(lab, `${rawDir}/org-questions`, questionsFor(cell)), rawDir),
+      measure: async (lab, sampling) => orgUntilQuiet(lab, sampling, run, await orgQuestionsIn(lab, questionsDir, questionsFor(run.run.org)), rawDir),
       bPrototype: false,
     }
   }
   refuseGiven(['quantum', 'dedup'], 'only for an org run, with --org')
   if (values.churn !== undefined) {
-    const load = aChurnLoad(values.churn)
-    return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, load, rawDir), bPrototype: false }
+    const run = scripted({ churn: aChurnLoad(values.churn) }, readsDir)
+    return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, run, rawDir), bPrototype: false }
   }
   if (values.writers === undefined) {
-    const cell = aCell()
-    return { measure: (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept'), bPrototype: false }
+    const run = scripted({ check: aCell() }, readsDir)
+    return { measure: (lab, sampling) => runUntilQuiet(lab, sampling, run, rawDir, 'kept'), bPrototype: false }
   }
-  const load = aWriteLoad(values.writers)
-  return { measure: (lab, sampling) => writesUntilQuiet(lab, sampling, load, rawDir), bPrototype: load.scheme === 'b' }
+  const run = scripted({ write: aWriteLoad(values.writers) }, readsDir)
+  return { measure: (lab, sampling) => writesUntilQuiet(lab, sampling, run, rawDir), bPrototype: run.run.write.scheme === 'b' }
 }
 
 const { measure, bPrototype } = measuring()

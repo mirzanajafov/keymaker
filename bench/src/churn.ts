@@ -5,9 +5,9 @@ import type { ClockOffset } from './clock.ts'
 import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
-import { smallWorld } from './worlds.ts'
 
 export type CountedLatency = Latency & { count: number }
 
@@ -53,14 +53,16 @@ export function indexSummaryOf({ groupIndex }: Pick<RunStats, 'groupIndex'>): In
   }
 }
 
-export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad, rawDir: string, cellClock?: number): Promise<{ result: ChurnResult }> {
-  const { asked, churnGroup } = smallWorld(load.world)
-  if (churnGroup === undefined) throw new Error(`${load.world} has no group to churn`)
+export async function runChurnCell(
+  lab: Lab,
+  sampling: Sampling,
+  { run: { churn: load }, k6 }: Scripted<{ churn: ChurnLoad }>,
+  rawDir: string,
+  cellClock?: number,
+): Promise<{ result: ChurnResult }> {
   const server: Server = { service: { world: load.world, switches: churnSwitches } }
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () =>
-    accounted(lab, server, () => runChurn(lab, load, asked, churnGroup, rawDir), cellClock),
-  )
+  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
   const { writes, allowed, denied } = measured.client
   const wrongAnswers = allowed.wrongAnswers + denied.wrongAnswers
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} checks of ${load.world} wrong during the churn`)
@@ -89,6 +91,12 @@ export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad
   }
 }
 
-export function churnUntilQuiet(lab: Lab, sampling: Sampling, load: ChurnLoad, rawDir: string, cellClock?: number): Promise<Outcome<{ result: ChurnResult }>> {
+export function churnUntilQuiet(
+  lab: Lab,
+  sampling: Sampling,
+  load: Scripted<{ churn: ChurnLoad }>,
+  rawDir: string,
+  cellClock?: number,
+): Promise<Outcome<{ result: ChurnResult }>> {
   return rerunInAttempts(rawDir, (attemptDir) => runChurnCell(lab, sampling, load, attemptDir, cellClock))
 }

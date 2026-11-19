@@ -8,6 +8,7 @@ import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { orgReads, orgWorldName } from './worlds.ts'
@@ -90,16 +91,14 @@ export function orgStepReading({ writes, checks, service, generatorCores }: OrgR
 export async function runOrgCell(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  { run: { org: cell }, k6 }: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () =>
-    accounted(lab, server, () => runOrg(lab, cell, questions.dir, rawDir), cellClock),
-  )
+  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = measured
   if (client.reads !== undefined && client.reads.wrongAnswers > 0) {
     throw new Error(`the service answered ${String(client.reads.wrongAnswers)} of org's sampled checks unlike the oracle`)
@@ -128,7 +127,7 @@ export async function runOrgCell(
 export function orgUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  cell: OrgCell,
+  cell: Scripted<{ org: OrgCell }>,
   questions: OrgQuestions,
   rawDir: string,
   cellClock?: number,

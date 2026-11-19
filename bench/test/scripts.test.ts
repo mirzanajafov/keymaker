@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import { anchor, churnLoad, experiment, experiments, floor } from '../src/experiments.ts'
+import { k6Environment } from '../src/k6.ts'
+import { checksScript, churnScript, emptyScript, orgScript, type ScriptedRun, scriptOf, sessionScripts, stepOf, writesScript } from '../src/scripts.ts'
+
+const readsDir = '/shared/org-questions'
+
+describe("a run's k6 settings", () => {
+  it("ask a check cell's question at its rate, and add the token, the warm-up and the length", () => {
+    const k6 = checksScript(anchor)
+
+    expect(k6).toEqual({
+      script: 'check.ts',
+      settings: { SERVICE_URL: 'http://keymaker:3160', RESOURCE: 'document:doc', PERMISSION: 'view', SUBJECT: 'user:alice', ALLOWED: 'true', RATE: '800' },
+      seconds: 70,
+    })
+    expect(new Set(Object.keys(k6Environment(k6)))).toEqual(new Set([...Object.keys(k6.settings), 'SERVICE_TOKEN', 'WARM_UP_SECONDS', 'SECONDS']))
+    expect(k6Environment(k6)).toMatchObject({ WARM_UP_SECONDS: '2', SECONDS: '70' })
+  })
+
+  it('point a write run at the server its scheme names, and a churn run at the group on its world', () => {
+    expect(writesScript({ scheme: 'b', writers: 4, tuplesPerWrite: 10, seconds: 70 }).settings).toMatchObject({
+      SERVICE_URL: 'http://bprototype:3172',
+      READS_RATE: '0',
+    })
+    expect(churnScript(churnLoad('depth-8', 'nesting')).settings).toMatchObject({ CHURN: 'nesting', CHURN_GROUP: 'level_7', DENIED_SUBJECT: 'user:outsider' })
+  })
+
+  it("run a floor at the floor's rate and length, and refuse an org rate whose writes wouldn't be whole", () => {
+    expect(emptyScript('fastify')).toEqual({
+      script: 'empty.ts',
+      settings: { URL: 'http://bare:3170/empty', CPU_URL: 'http://bare:3170/cpu', RATE: String(floor.rate) },
+      seconds: floor.seconds,
+    })
+    expect(() => orgScript({ rate: 150, seconds: 70, quantumMs: 1000, dedup: true }, readsDir)).toThrow('a multiple of 100')
+  })
+
+  it("turn each ladder step into the run the ladder climbs, at the step's rate", () => {
+    const [run] = experiment('e4l').runs
+    if (run === undefined || !('ladder' in run)) throw new Error('e4l climbs one ladder')
+
+    expect(scriptOf(stepOf(run.ladder, 400), readsDir).settings).toMatchObject({ READS_DIR: readsDir, RATE: '400', WRITES_RATE: '4' })
+  })
+})
+
+describe('the k6 starts ci.sh inspects', () => {
+  const scripts = sessionScripts(readsDir)
+
+  it('include every run a session can start, the anchor and each step of every ladder included, once each', () => {
+    const runs = [
+      { check: anchor },
+      ...experiments.flatMap(({ runs: planned }) =>
+        planned.flatMap((run): ScriptedRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run])),
+      ),
+    ]
+
+    for (const run of runs) expect(scripts).toContainEqual(scriptOf(run, readsDir))
+    expect(new Set(scripts.map(({ script }) => script))).toEqual(new Set(['check.ts', 'empty.ts', 'write.ts', 'churn.ts', 'org.ts']))
+    expect(new Set(scripts.map((k6) => JSON.stringify([k6.script, k6Environment(k6)]))).size).toBe(scripts.length)
+  })
+})

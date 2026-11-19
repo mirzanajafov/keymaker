@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path'
 import { moveToArchive } from './archive.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
-import { anchor, type Experiment, floor, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
+import { anchor, type Experiment, type Ladder, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
 import { type ChurnLoad, type ClientResult, type EmptyTarget, type OrgCell, questionsFor, type RequestLog, type WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
@@ -13,6 +13,7 @@ import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
 import { type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
+import { type ScriptedRun, scripted, stepOf } from './scripts.ts'
 import { settleMs } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { type WriteResult, writesUntilQuiet } from './writes.ts'
@@ -31,7 +32,7 @@ import {
 
 export interface RunRecord {
   name: string
-  run: MeasuredRun | { org: OrgCell }
+  run: ScriptedRun
   contaminated: boolean
   clock: number | undefined
   attempts: (CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult)[]
@@ -166,7 +167,7 @@ export interface Measurer {
 }
 
 function recordOf<R extends CellResult | EmptyResult | WriteResult | ChurnResult | OrgResult>(
-  run: RunRecord['run'],
+  run: ScriptedRun,
   name: string,
   outcome: Outcome<{ result: R }>,
 ): Measured<R> {
@@ -183,18 +184,21 @@ async function keepStats(outcome: Outcome<{ stats: RunStats | undefined }>, dir:
 
 function labMeasurer(lab: Lab, sampling: Sampling, questionsDir: string, questionCount: number): Measurer {
   let questions: Promise<OrgQuestions> | undefined
+  const readsDir = `/raw/${questionsDir}`
   return {
     cell: async (cell, name, dir, clock, requests) => {
-      const outcome = await runUntilQuiet(lab, sampling, cell, dir, requests, clock)
+      const outcome = await runUntilQuiet(lab, sampling, scripted({ check: cell }, readsDir), dir, requests, clock)
       await keepStats(outcome, dir)
       return recordOf({ check: cell }, name, outcome)
     },
-    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, target, floor.rate, floor.seconds, dir)),
-    write: async (load, name, dir, clock) => recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, load, dir, clock)),
-    churn: async (load, name, dir, clock) => recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, load, dir, clock)),
+    empty: async (target, name, dir) => recordOf({ empty: target }, name, await emptyUntilQuiet(lab, sampling, scripted({ empty: target }, readsDir), dir)),
+    write: async (load, name, dir, clock) =>
+      recordOf({ write: load }, name, await writesUntilQuiet(lab, sampling, scripted({ write: load }, readsDir), dir, clock)),
+    churn: async (load, name, dir, clock) =>
+      recordOf({ churn: load }, name, await churnUntilQuiet(lab, sampling, scripted({ churn: load }, readsDir), dir, clock)),
     org: async (cell, name, dir, clock) => {
       questions ??= orgQuestionsIn(lab, questionsDir, questionCount)
-      const outcome = await orgUntilQuiet(lab, sampling, cell, await questions, dir, clock)
+      const outcome = await orgUntilQuiet(lab, sampling, scripted({ org: cell }, readsDir), await questions, dir, clock)
       await keepStats(outcome, dir)
       return recordOf({ org: cell }, name, outcome)
     },
@@ -210,9 +214,10 @@ async function climbed(measure: Measurer, ladder: Ladder, name: string, dir: str
   const outcome = await climb(ladder.rates, async (rate) => {
     const step = stepName(ladder, rate)
     const stepDir = `${dir}/${String(rate)}`
-    return 'org' in ladder
-      ? stepped(await measure.org({ ...ladder.org, rate }, step, stepDir, clocks?.[step]), orgStepReading)
-      : stepped(await measure.cell({ ...ladder.cell, rate }, step, stepDir, clocks?.[step], 'dropped'), stepReading)
+    const run = stepOf(ladder, rate)
+    return 'org' in run
+      ? stepped(await measure.org(run.org, step, stepDir, clocks?.[step]), orgStepReading)
+      : stepped(await measure.cell(run.check, step, stepDir, clocks?.[step], 'dropped'), stepReading)
   })
   return { name, run: { ladder }, contaminated: outcome.kind === 'contaminated', steps, outcome }
 }

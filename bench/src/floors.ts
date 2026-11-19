@@ -3,6 +3,7 @@ import type { ClockOffset } from './clock.ts'
 import { type ClientResult, cpuMicrosIn, type EmptyTarget, runEmpty } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
+import type { Scripted } from './scripts.ts'
 import { measuredOn, type Server, validRun } from './stage.ts'
 
 export interface Floor {
@@ -59,15 +60,13 @@ export async function selectOneFloor(lab: Lab): Promise<Floor> {
 async function runEmptyFloor(
   lab: Lab,
   sampling: Sampling,
-  target: EmptyTarget,
-  rate: number,
-  seconds: number,
+  { run: { empty: target }, k6 }: Scripted<{ empty: EmptyTarget }>,
   rawDir: string,
 ): Promise<{ result: EmptyResult }> {
   const server: Server = target === 'nest' ? { service: { world: 'direct', switches: { checkCaches: false, groupMode: 'walk' } } } : 'bare'
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => ({
-    measured: await runEmpty(lab, target, rate, seconds, rawDir),
+    measured: await runEmpty(lab, k6, rawDir),
     clockReference: undefined,
   }))
   const { client } = measured
@@ -89,10 +88,8 @@ async function runEmptyFloor(
 export function emptyUntilQuiet(
   lab: Lab,
   sampling: Sampling,
-  target: EmptyTarget,
-  rate: number,
-  seconds: number,
+  target: Scripted<{ empty: EmptyTarget }>,
   rawDir: string,
 ): Promise<Outcome<{ result: EmptyResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runEmptyFloor(lab, sampling, target, rate, seconds, attemptDir))
+  return rerunInAttempts(rawDir, (attemptDir) => runEmptyFloor(lab, sampling, target, attemptDir))
 }
