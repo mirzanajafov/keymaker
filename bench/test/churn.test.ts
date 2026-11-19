@@ -35,7 +35,7 @@ function histogramOf(ms: readonly number[]) {
 
 describe('the churn load', () => {
   it('churns the depth and width worlds both ways and the fan-in and members worlds by membership only, at 10 writes and 50 checks a second for each question', () => {
-    expect(loads.map(runName)).toEqual([
+    expect(loads.map((churn) => runName({ churn }))).toEqual([
       ...['depth-8', 'depth-32', 'width-1000'].flatMap((world) => churnModes.map((mode) => `churn-${mode}-${world}`)),
       'churn-members-fan-in-1000',
       'churn-members-members-100000',
