@@ -41,8 +41,10 @@ const ladders = (worlds: readonly string[]): Run[] =>
 const writerCounts = [1, 2, 4, 16, 64]
 
 const writeLadder = (): Run[] => [
-  ...[1, 10, 100].flatMap((tuplesPerWrite) => writerCounts.map((writers) => ({ write: { writers, tuplesPerWrite, seconds: 70 } }))),
-  ...writerCounts.map((writers) => ({ write: { writers, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })),
+  ...(['a', 'b'] as const).flatMap((scheme) =>
+    [1, 10, 100].flatMap((tuplesPerWrite) => writerCounts.map((writers) => ({ write: { scheme, writers, tuplesPerWrite, seconds: 70 } }))),
+  ),
+  ...writerCounts.map((writers) => ({ write: { scheme: 'a' as const, writers, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })),
 ]
 
 const experiments: Experiment[] = [

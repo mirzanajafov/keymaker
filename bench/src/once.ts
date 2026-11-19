@@ -11,7 +11,7 @@ import { type WriteResult, writesUntilQuiet } from './writes.ts'
 
 const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
-  '   or: once.ts --writers <n> [--tuples <per write>] [--reads <checks a second>] [--seconds <n>]',
+  '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -30,6 +30,7 @@ const { values } = parseArgs({
     writers: { type: 'string' },
     tuples: { type: 'string', default: '10' },
     reads: { type: 'string' },
+    scheme: { type: 'string', default: 'a' },
   },
   allowNegative: true,
 })
@@ -46,25 +47,36 @@ function aCell(): Cell {
 
 function aWriteLoad(writers: string): WriteLoad {
   const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples, '--tuples'), seconds }
-  return values.reads === undefined ? load : { ...load, readsRate: positive(values.reads, '--reads') }
+  if (values.scheme === 'b') {
+    if (values.reads !== undefined) throw new Error(`--reads needs scheme a, since the B prototype answers no checks\n${usage}`)
+    return { ...load, scheme: 'b' }
+  }
+  if (values.scheme !== 'a') throw new Error(`--scheme must be a or b\n${usage}`)
+  return values.reads === undefined ? { ...load, scheme: 'a' } : { ...load, scheme: 'a', readsRate: positive(values.reads, '--reads') }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
-function measuring(): (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: ServiceStats | undefined }>> {
-  if (values.writers === undefined) {
-    const cell = aCell()
-    return (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept')
-  }
-  const load = aWriteLoad(values.writers)
-  return (lab, sampling) => writesUntilQuiet(lab, sampling, load, rawDir)
+interface Measuring {
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: ServiceStats | undefined }>>
+  bPrototype: boolean
 }
 
-const measure = measuring()
+function measuring(): Measuring {
+  if (values.writers === undefined) {
+    const cell = aCell()
+    return { measure: (lab, sampling) => runUntilQuiet(lab, sampling, cell, rawDir, 'kept'), bPrototype: false }
+  }
+  const load = aWriteLoad(values.writers)
+  return { measure: (lab, sampling) => writesUntilQuiet(lab, sampling, load, rawDir), bPrototype: load.scheme === 'b' }
+}
+
+const { measure, bPrototype } = measuring()
 await mkdir(directory, { recursive: true })
-const { session, outcome } = await withLab((lab) =>
-  withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await measure(lab, sampling) })),
+const { session, outcome } = await withLab(
+  (lab) => withSampling(async (sampling) => ({ session: await waitUntilQuiet(sampling), outcome: await measure(lab, sampling) })),
+  { bPrototype },
 )
 const summary = { session, contaminated: !outcome.quiet, attempts: outcome.attempts.map(({ result }) => result) }
 await writeFile(`${directory}summary.json`, `${JSON.stringify(summary, null, 2)}\n`)

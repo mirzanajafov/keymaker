@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { bareUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
 import { parseStats } from './stats.ts'
@@ -46,11 +46,25 @@ export interface WriteClient {
   reads: ClientResult | undefined
 }
 
-export interface WriteLoad {
+interface WriteShape {
   writers: number
   tuplesPerWrite: number
   seconds: number
-  readsRate?: number
+}
+
+export type WriteLoad = (WriteShape & { scheme: 'a'; readsRate?: number }) | (WriteShape & { scheme: 'b' })
+
+export interface CpuRead {
+  at: number
+  cpuMicros: number | undefined
+}
+
+export interface WriteRun {
+  client: WriteClient
+  before: CpuRead
+  after: CpuRead
+  startedAt: number
+  endedAt: number
 }
 
 const warmUpSeconds = 2
@@ -163,14 +177,24 @@ export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number
   return withStats(await runK6(lab, 'check.ts', { ...questionSettings(question), RATE: String(rate) }, seconds, rawDir, requests, parseK6Summary))
 }
 
-export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAnswer, rawDir: string): Promise<ServiceRun<WriteClient>> {
+export function cpuMicrosIn(payload: string): number {
+  const parsed: unknown = JSON.parse(payload)
+  const { cpuMicros } = fieldsOf(parsed)
+  if (typeof cpuMicros !== 'number') throw new Error(`the serving process's CPU read back as ${payload.slice(0, 200)}`)
+  return cpuMicros
+}
+
+export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAnswer, rawDir: string): Promise<WriteRun> {
   const settings = {
     ...questionSettings(question),
+    SERVICE_URL: load.scheme === 'a' ? serviceUrlInLab : bPrototypeUrlInLab,
     WRITERS: String(load.writers),
     TUPLES: String(load.tuplesPerWrite),
-    READS_RATE: String(load.readsRate ?? 0),
+    READS_RATE: String(load.scheme === 'a' ? (load.readsRate ?? 0) : 0),
   }
-  return withStats(await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary))
+  const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
+  const read = ({ at, payload }: EdgeRead): CpuRead => ({ at, cpuMicros: payload === '' ? undefined : cpuMicrosIn(payload) })
+  return { ...run, before: read(before), after: read(after) }
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

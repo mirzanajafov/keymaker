@@ -3,6 +3,7 @@ packages:
   - "proof"
   - "bench"
   - "bench/bare"
+  - "bench/b-prototype"
 
 catalog:
   "@types/node": ^24.19.2

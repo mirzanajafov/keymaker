@@ -81,6 +81,9 @@ importers:
 
   bench:
     dependencies:
+      '@keymaker/b-prototype':
+        specifier: workspace:*
+        version: link:b-prototype
       '@keymaker/proof':
         specifier: workspace:*
         version: link:../proof
@@ -112,6 +115,25 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 4.1.12(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0))
+
+  bench/b-prototype:
+    dependencies:
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
 
   bench/bare:
     dependencies:

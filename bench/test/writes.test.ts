@@ -42,23 +42,25 @@ describe('the write load', () => {
     expect(writeUpdates(4, 100, false)).toHaveLength(100)
   })
 
-  it('names a write run by its writers, its tuples per write and the checks beside it', () => {
-    expect(runName({ write: { writers: 16, tuplesPerWrite: 10, seconds: 70 } })).toBe('write-16x10')
-    expect(runName({ write: { writers: 16, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })).toBe('write-16x10-reads-100')
+  it('names a write run by its scheme, its writers, its tuples per write and the checks beside it', () => {
+    expect(runName({ write: { scheme: 'a', writers: 16, tuplesPerWrite: 10, seconds: 70 } })).toBe('write-16x10')
+    expect(runName({ write: { scheme: 'a', writers: 16, tuplesPerWrite: 10, seconds: 70, readsRate: 100 } })).toBe('write-16x10-reads-100')
+    expect(runName({ write: { scheme: 'b', writers: 16, tuplesPerWrite: 10, seconds: 70 } })).toBe('write-b-16x10')
   })
 })
 
 describe('E6', () => {
-  it('climbs from 1 to 64 writers at 1, 10 and 100 tuples a write, and again at 10 with checks at 100 a second beside them', () => {
+  it('climbs both schemes from 1 to 64 writers at 1, 10 and 100 tuples a write, and scheme A again at 10 with checks at 100 a second beside it', () => {
     const loads = experiment('e6').runs.flatMap((run) => ('write' in run ? [run.write] : []))
+    const ladder = [1, 10, 100].flatMap((tuples) => [1, 2, 4, 16, 64].map((writers) => `${String(writers)}x${String(tuples)}`))
+    const shape = ({ writers, tuplesPerWrite }: { writers: number; tuplesPerWrite: number }) => `${String(writers)}x${String(tuplesPerWrite)}`
 
-    expect(loads).toHaveLength(20)
-    expect(new Set(loads.map((load) => runName({ write: load }))).size).toBe(20)
-    expect(
-      loads.filter(({ readsRate }) => readsRate === undefined).map(({ writers, tuplesPerWrite }) => `${String(writers)}x${String(tuplesPerWrite)}`),
-    ).toEqual([1, 10, 100].flatMap((tuples) => [1, 2, 4, 16, 64].map((writers) => `${String(writers)}x${String(tuples)}`)))
-    expect(loads.filter(({ readsRate }) => readsRate === 100).map(({ writers, tuplesPerWrite }) => [writers, tuplesPerWrite])).toEqual(
-      [1, 2, 4, 16, 64].map((writers) => [writers, 10]),
+    expect(loads).toHaveLength(35)
+    expect(new Set(loads.map((load) => runName({ write: load }))).size).toBe(35)
+    expect(loads.filter((load) => load.scheme === 'a' && load.readsRate === undefined).map(shape)).toEqual(ladder)
+    expect(loads.filter((load) => load.scheme === 'b').map(shape)).toEqual(ladder)
+    expect(loads.filter((load) => load.scheme === 'a' && load.readsRate === 100).map(shape)).toEqual(
+      [1, 2, 4, 16, 64].map((writers) => `${String(writers)}x10`),
     )
     expect(loads.every(({ seconds }) => seconds === 70)).toBe(true)
   })
@@ -69,7 +71,7 @@ describe('E6', () => {
       (cell) => aCellResult(cell),
       (load) => ({ ...aWriteResult(load), valid: load.writers !== 4 }),
     )
-    const runs = [4, 16].map((writers) => ({ write: { writers, tuplesPerWrite: 10, seconds: 70 } }))
+    const runs = [4, 16].map((writers) => ({ write: { scheme: 'a' as const, writers, tuplesPerWrite: 10, seconds: 70 } }))
 
     expect(await measureCells(measurer, record, runs, undefined)).toBe(true)
     expect(asked).toHaveLength(2)
@@ -82,7 +84,7 @@ describe('E6', () => {
       (cell) => aCellResult(cell),
       (load) => (load.writers === 16 ? undefined : aWriteResult(load)),
     )
-    const runs = [4, 1, 16, 64].map((writers) => ({ write: { writers, tuplesPerWrite: 10, seconds: 70 } }))
+    const runs = [4, 1, 16, 64].map((writers) => ({ write: { scheme: 'a' as const, writers, tuplesPerWrite: 10, seconds: 70 } }))
 
     expect(await measureCells(measurer, record, runs, undefined)).toBe(false)
     expect(asked.map(({ name, clock }) => [name, clock])).toEqual([

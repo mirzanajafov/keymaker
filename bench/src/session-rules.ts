@@ -24,8 +24,9 @@ export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
   if ('ladder' in run) return `${cellName(run.ladder.cell)}-ladder`
   if ('write' in run) {
-    const { writers, tuplesPerWrite, readsRate } = run.write
-    return `write-${String(writers)}x${String(tuplesPerWrite)}${readsRate === undefined ? '' : `-reads-${String(readsRate)}`}`
+    const { writers, tuplesPerWrite } = run.write
+    const readsRate = run.write.scheme === 'a' ? run.write.readsRate : undefined
+    return `write-${run.write.scheme === 'b' ? 'b-' : ''}${String(writers)}x${String(tuplesPerWrite)}${readsRate === undefined ? '' : `-reads-${String(readsRate)}`}`
   }
   return `empty-${run.empty}`
 }

@@ -1,7 +1,6 @@
 import { type Outcome, rerunInAttempts } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
-import { fieldsOf } from './json.ts'
-import { type ClientResult, type EmptyTarget, runEmpty } from './k6.ts'
+import { type ClientResult, cpuMicrosIn, type EmptyTarget, runEmpty } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { measuredOn, type Server, validRun } from './stage.ts'
@@ -55,13 +54,6 @@ export function parseFloorTimes(text: string): number[] {
 
 export async function selectOneFloor(lab: Lab): Promise<Floor> {
   return exactFloor(parseFloorTimes(await lab.nodeInService(selectOneScript, [String(selectOneCount)])))
-}
-
-export function cpuMicrosIn(payload: string): number {
-  const parsed: unknown = JSON.parse(payload)
-  const { cpuMicros } = fieldsOf(parsed)
-  if (typeof cpuMicros !== 'number') throw new Error(`the serving process's CPU read back as ${payload.slice(0, 200)}`)
-  return cpuMicros
 }
 
 async function runEmptyFloor(
