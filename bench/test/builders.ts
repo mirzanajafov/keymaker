@@ -183,7 +183,7 @@ export function aHotResult(cell: HotCell, overrides: Partial<HotResult> = {}): H
     notValid: undefined,
     checks: client,
     warmUp: cell.target === 'document' ? { requests: 1000, drainMs: 300 } : { requests: 400, drainMs: 600 },
-    bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 10_000, drainMs: 900 })) : [],
+    bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 2000, drainMs: 900 })) : [],
     service,
     quiet,
     postgres: { cpuSecondsWholeRun: 12, memoryBytes: 2e8 },
