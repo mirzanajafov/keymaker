@@ -11,7 +11,6 @@ export class Lru<V> {
   private newest: Entry<V> | undefined
   private oldest: Entry<V> | undefined
   private total = 0
-
   private itemTotal = 0
 
   constructor(
