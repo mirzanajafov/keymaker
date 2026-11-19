@@ -214,11 +214,11 @@ type RunKind = (typeof runKinds)[number][0]
 export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
   const counted: CountedCell[] = []
   const invalid: Record<RunKind, string[]> = { floor: [], write: [], churn: [] }
-  const kept = async (kind: RunKind, name: string, measured: Promise<Measured<{ valid: boolean }>>): Promise<boolean> => {
-    const { record: run, counted: result } = await measured
-    record.cells.push(run)
-    if (result === undefined) return false
-    if (!result.valid) invalid[kind].push(name)
+  const kept = async (kind: RunKind, name: string, measuring: Promise<Measured<{ valid: boolean }>>): Promise<boolean> => {
+    const measured = await measuring
+    record.cells.push(measured.record)
+    if (measured.counted === undefined) return false
+    if (!measured.counted.valid) invalid[kind].push(name)
     return true
   }
   for (const run of runs) {

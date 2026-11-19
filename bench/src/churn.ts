@@ -7,7 +7,7 @@ import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
-import { type Latency, latencyOf, statsDuring } from './stats.ts'
+import { type Latency, latencyOf } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 
 export type CountedLatency = Latency & { count: number }
@@ -60,16 +60,7 @@ export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad
   const server: Server = { service: { world: load.world, switches: churnSwitches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () =>
-    accounted(
-      lab,
-      server,
-      async () => {
-        const run = await runChurn(lab, load, asked, churnGroup, rawDir)
-        return { ...run, stats: statsDuring(run) }
-      },
-      ({ stats }) => stats?.cpuMicros,
-      cellClock,
-    ),
+    accounted(lab, server, () => runChurn(lab, load, asked, churnGroup, rawDir), cellClock),
   )
   const { writes, allowed, denied } = measured.client
   const wrongAnswers = allowed.wrongAnswers + denied.wrongAnswers

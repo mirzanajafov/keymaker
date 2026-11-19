@@ -29,8 +29,9 @@ export interface WriteResult {
   reads: ClientResult | undefined
   wal: WalCounters & { flushesPerWrite: number | undefined }
   service: WriteService | undefined
+  serverMemoryBytes: number
   quiet: QuietRun
-  postgres: { cpuSecondsWholeRun: number }
+  postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
 export const writeWorld = 'depth-8'
@@ -82,9 +83,9 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       server,
       async () => {
         const run = await runWrites(lab, cell, question, rawDir)
-        return { ...run, service: serviceDuring(run) }
+        const service = serviceDuring(run)
+        return { ...run, service, serverCpuMicros: service === undefined ? undefined : service.cpuSeconds * 1e6 }
       },
-      ({ service }) => (service === undefined ? undefined : service.cpuSeconds * 1e6),
       cellClock,
     )
     const walAfter = await walAfterTheServer(databaseOf(server))
@@ -112,8 +113,9 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       reads,
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },
       service,
+      serverMemoryBytes: measured.serverMemoryBytes,
       quiet,
-      postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6 },
+      postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
     },
   }
 }

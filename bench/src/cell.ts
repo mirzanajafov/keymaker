@@ -6,7 +6,7 @@ import { adminUrl, type Lab, type Switches } from './lab.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
-import { type Latency, latencyOf, statsDuring } from './stats.ts'
+import { type Latency, latencyOf } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -62,16 +62,7 @@ export async function runCell(
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
-    const counted = await accounted(
-      lab,
-      server,
-      async () => {
-        const checks = await runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests)
-        return { ...checks, stats: statsDuring(checks) }
-      },
-      ({ stats }) => stats?.cpuMicros,
-      cellClock,
-    )
+    const counted = await accounted(lab, server, () => runChecks(lab, question, cell.rate, cell.seconds, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",

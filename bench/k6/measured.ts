@@ -13,6 +13,7 @@ interface Schedule {
 const warmUpVus = 50
 const measuredVus = 200
 const churnVus = 10
+const questionVuSeconds = { warmUp: 0.5, measured: 2 }
 const settledAfterMs = 200
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
@@ -84,7 +85,7 @@ export function writeOptions(): Options {
       warmUp: writing(0, times.warmUpMs, '0s'),
       measured: writing(times.warmUpMs, times.measuredMs, '30s'),
       ...edges(times),
-      ...(asks ? asking('ask', 'reads', readsRate, times) : {}),
+      ...(asks ? asking('ask', 'reads', readsRate, times, { warmUp: warmUpVus, measured: measuredVus }) : {}),
     },
     thresholds: writeThresholds(asks ? ['reads'] : []),
     summaryTrendStats,
@@ -93,32 +94,45 @@ export function writeOptions(): Options {
 
 export function churnOptions(): Options {
   const writesRate = Number(setting('WRITES_RATE'))
-  const eachQuestionRate = Number(setting('READS_RATE')) / 2
+  const questionRate = Number(setting('QUESTION_RATE'))
+  const questionVus = { warmUp: Math.ceil(questionRate * questionVuSeconds.warmUp), measured: Math.ceil(questionRate * questionVuSeconds.measured) }
   const times = schedule()
   return {
     scenarios: {
       warmUp: { ...arrivals('write', writesRate, 0, times.warmUpMs, churnVus), gracefulStop: '0s' },
       measured: arrivals('write', writesRate, times.warmUpMs, times.measuredMs, churnVus),
       ...edges(times),
-      ...asking('ask', 'reads', eachQuestionRate, times),
-      ...asking('askDenied', 'readsDenied', eachQuestionRate, times),
+      ...asking('ask', 'reads', questionRate, times, questionVus),
+      ...asking('askDenied', 'readsDenied', questionRate, times, questionVus),
     },
     thresholds: writeThresholds(['reads', 'readsDenied']),
     summaryTrendStats,
   }
 }
 
-function asking(exec: string, scenario: string, rate: number, times: Schedule): Record<string, ConstantArrivalRateScenario> {
+function asking(
+  exec: string,
+  scenario: string,
+  rate: number,
+  times: Schedule,
+  vus: { warmUp: number; measured: number },
+): Record<string, ConstantArrivalRateScenario> {
   return {
-    [`${scenario}WarmUp`]: arrivals(exec, rate, 0, times.warmUpMs, warmUpVus),
-    [scenario]: arrivals(exec, rate, times.warmUpMs, times.measuredMs, measuredVus),
+    [warmUpOf(scenario)]: arrivals(exec, rate, 0, times.warmUpMs, vus.warmUp),
+    [scenario]: arrivals(exec, rate, times.warmUpMs, times.measuredMs, vus.measured),
   }
 }
+
+const warmUpOf = (scenario: string) => `${scenario}WarmUp`
 
 function writeThresholds(askedIn: readonly string[]): Record<string, string[]> {
   return {
     ...counted('measured'),
-    ...Object.fromEntries(askedIn.flatMap((scenario) => Object.entries({ ...counted(scenario), [`checks{scenario:${scenario}}`]: ['rate>=0'] }))),
+    ...Object.fromEntries(
+      askedIn.flatMap((scenario) =>
+        Object.entries({ ...counted(scenario), [`checks{scenario:${scenario}}`]: ['rate>=0'], [`checks{scenario:${warmUpOf(scenario)}}`]: ['rate>=0'] }),
+      ),
+    ),
     'http_reqs{kind:write}': ['count>=0'],
     'http_req_failed{kind:write}': ['rate>=0'],
   }
@@ -162,7 +176,7 @@ function checksIn(values: Values, scenario: string): Record<string, unknown> {
     latencyMs: values(`http_req_duration{scenario:${scenario}}`),
     requests: values(`http_reqs{scenario:${scenario}}`).count ?? 0,
     failedRequests: values(`http_req_failed{scenario:${scenario}}`).passes ?? 0,
-    wrongAnswers: values(`checks{scenario:${scenario}}`).fails ?? 0,
+    wrongAnswers: (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0),
     dropped: values(`dropped_iterations{scenario:${scenario}}`).count ?? 0,
   }
 }

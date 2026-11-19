@@ -52,7 +52,7 @@ const writeLadder = (): Run[] => [
 
 const churnRate = 10
 
-export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world, mode, writesRate: churnRate, readsRate: latencyRate, seconds: 70 })
+export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world, mode, writesRate: churnRate, questionRate: latencyRate, seconds: 70 })
 
 const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[]): Run[] =>
   worlds.flatMap(([world, modes]) => modes.map((mode) => ({ churn: churnLoad(world, mode) })))

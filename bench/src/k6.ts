@@ -6,7 +6,7 @@ import { fieldsOf } from './json.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
-import { parseStats } from './stats.ts'
+import { parseStats, statsDuring } from './stats.ts'
 import type { Asked, Question } from './worlds.ts'
 
 export interface ExpectedAnswer extends Question {
@@ -38,6 +38,8 @@ export interface ServiceRun<C> {
   after: StatsRead
   startedAt: number
   endedAt: number
+  stats: ServiceStats | undefined
+  serverCpuMicros: number | undefined
 }
 
 export type ChecksRun = ServiceRun<ClientResult>
@@ -68,7 +70,7 @@ export interface ChurnLoad {
   world: string
   mode: ChurnMode
   writesRate: number
-  readsRate: number
+  questionRate: number
   seconds: number
 }
 
@@ -178,24 +180,21 @@ async function runK6<C>(
   return { client: parse(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
 }
 
-function questionSettings(question: ExpectedAnswer): Record<string, string> {
-  return {
-    SERVICE_URL: serviceUrlInLab,
-    RESOURCE: question.resource,
-    PERMISSION: question.permission,
-    SUBJECT: question.subject,
-    ALLOWED: String(question.allowed),
-  }
+function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
+  return { [`${prefix}RESOURCE`]: resource, [`${prefix}PERMISSION`]: permission, [`${prefix}SUBJECT`]: subject, [`${prefix}ALLOWED`]: String(allowed) }
 }
 
 const statsRead = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
 
 function withStats<C>({ before, after, ...run }: Measured<C>): ServiceRun<C> {
-  return { ...run, before: statsRead(before), after: statsRead(after) }
+  const edges = { before: statsRead(before), after: statsRead(after) }
+  const stats = statsDuring(edges)
+  return { ...run, ...edges, stats, serverCpuMicros: stats?.cpuMicros }
 }
 
 export async function runChecks(lab: Lab, question: ExpectedAnswer, rate: number, seconds: number, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
-  return withStats(await runK6(lab, 'check.ts', { ...questionSettings(question), RATE: String(rate) }, seconds, rawDir, requests, parseK6Summary))
+  const settings = { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(rate) }
+  return withStats(await runK6(lab, 'check.ts', settings, seconds, rawDir, requests, parseK6Summary))
 }
 
 export function cpuMicrosIn(payload: string): number {
@@ -225,14 +224,13 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
 
 export async function runChurn(lab: Lab, load: ChurnLoad, asked: Asked, churnGroup: string, rawDir: string): Promise<ChurnRun> {
   const settings = {
+    SERVICE_URL: serviceUrlInLab,
     ...questionSettings({ ...asked.allowed, allowed: true }),
-    DENIED_RESOURCE: asked.denied.resource,
-    DENIED_PERMISSION: asked.denied.permission,
-    DENIED_SUBJECT: asked.denied.subject,
+    ...questionSettings({ ...asked.denied, allowed: false }, 'DENIED_'),
     CHURN: load.mode,
     CHURN_GROUP: churnGroup,
     WRITES_RATE: String(load.writesRate),
-    READS_RATE: String(load.readsRate),
+    QUESTION_RATE: String(load.questionRate),
   }
   return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseChurnSummary))
 }

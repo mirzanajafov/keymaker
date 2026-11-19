@@ -72,11 +72,10 @@ async function stop(lab: Lab, server: Server): Promise<void> {
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${databaseOf(server)} WITH (FORCE)`)
 }
 
-export async function accounted<R extends Measurement>(
+export async function accounted<R extends Measurement & { serverCpuMicros: number | undefined }>(
   lab: Lab,
   server: Server,
   run: () => Promise<R>,
-  serverCpuMicros: (measured: R) => number | undefined,
   cellClock: number | undefined,
 ): Promise<{ measured: R & Accounting; clockReference: number | undefined }> {
   const [postgresBefore, generatorBefore] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf('k6')])
@@ -84,8 +83,8 @@ export async function accounted<R extends Measurement>(
   const [postgresAfter, serverAfter, generatorAfter] = await Promise.all([lab.cgroupOf('postgres'), lab.cgroupOf(servedBy(server)), lab.cgroupOf('k6')])
   const runMs = measured.endedAt - measured.startedAt
   const postgresCpuUsec = postgresAfter.cpuUsec - postgresBefore.cpuUsec
-  const cpuMicros = serverCpuMicros(measured)
-  const busyCores = cpuMicros === undefined ? undefined : labBusyCores(cpuMicros, measured.after.at - measured.before.at, postgresCpuUsec, runMs)
+  const { serverCpuMicros } = measured
+  const busyCores = serverCpuMicros === undefined ? undefined : labBusyCores(serverCpuMicros, measured.after.at - measured.before.at, postgresCpuUsec, runMs)
   const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
   return {
     measured: {

@@ -12,15 +12,26 @@ function statsAt(edge: 'before' | 'after'): void {
   logEdge(edge, response.status === 200 && typeof response.body === 'string' ? response.body : '')
 }
 
-export function askerFor(prefix: '' | 'DENIED_', allowed: boolean): () => void {
-  const question = JSON.stringify({ resource: setting(`${prefix}RESOURCE`), permission: setting(`${prefix}PERMISSION`), subject: setting(`${prefix}SUBJECT`) })
+export interface Question {
+  body: string
+  allowed: boolean
+}
+
+export function questionFrom(prefix: '' | 'DENIED_'): Question {
+  return {
+    body: JSON.stringify({ resource: setting(`${prefix}RESOURCE`), permission: setting(`${prefix}PERMISSION`), subject: setting(`${prefix}SUBJECT`) }),
+    allowed: setting(`${prefix}ALLOWED`) === 'true',
+  }
+}
+
+export function askerFor({ body, allowed }: Question): () => void {
   return () => {
-    const response = http.post(`${serviceUrl}/v1/check`, question, { headers })
+    const response = http.post(`${serviceUrl}/v1/check`, body, { headers })
     check(response, { 'answered as the world says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
   }
 }
 
-export const ask = askerFor('', setting('ALLOWED') === 'true')
+export const ask = askerFor(questionFrom(''))
 
 export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[]): () => void {
   let present = false
