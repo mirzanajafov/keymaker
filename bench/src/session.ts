@@ -5,7 +5,7 @@ import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { anchor, type Experiment, type Ladder, type MeasuredRun, type Run } from './experiments.ts'
 import { type EmptyResult, emptyUntilQuiet, type Floor, selectOneFloor } from './floors.ts'
-import { type ChurnLoad, type ClientResult, type EmptyTarget, type HotCell, type OrgCell, questionsFor, type RequestLog, type WriteLoad } from './k6.ts'
+import { type ChurnLoad, type ClientResult, type EmptyTarget, type HotCell, type OrgCell, type RequestLog, type WriteLoad } from './k6.ts'
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
@@ -13,7 +13,7 @@ import { isMissing, rawPath, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
 import { type HotResult, hotUntilQuiet } from './hot.ts'
-import { type OrgNeeds, type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
+import { type OrgNeeds, orgNeedsOfCells, type OrgQuestions, orgQuestionsIn, type OrgResult, orgStepReading, orgUntilQuiet } from './org.ts'
 import { scripted, stepOf } from './scripts.ts'
 import { settleMs } from './stage.ts'
 import type { RunStats } from './stats.ts'
@@ -294,11 +294,15 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
 }
 
 export function orgNeedsOf(runs: readonly Run[]): OrgNeeds {
-  const sizes = runs.map((run) => {
-    if ('org' in run) return questionsFor(run.org)
-    return 'ladder' in run && 'org' in run.ladder ? questionsFor({ rate: Math.max(...run.ladder.rates), seconds: run.ladder.org.seconds }) : 0
+  const cells = runs.flatMap((run): OrgCell[] => {
+    if ('org' in run) return [run.org]
+    if ('ladder' in run && 'org' in run.ladder) return run.ladder.rates.map((rate) => ({ ...run.ladder.org, rate }))
+    return []
   })
-  return { questions: Math.max(0, ...sizes), hot: runs.some((run) => 'hot' in run) }
+  return orgNeedsOfCells(
+    cells,
+    runs.some((run) => 'hot' in run),
+  )
 }
 
 export async function runSession(lab: Lab, sampling: Sampling, chosen: Experiment, record: SessionRecord): Promise<void> {

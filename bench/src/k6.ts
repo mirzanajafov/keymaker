@@ -111,8 +111,8 @@ export interface HotClient extends ClientResult {
 export type HotRun = ServiceRun<HotClient>
 
 export interface FreshClient {
-  checks: ClientResult
-  writes: Latencies & { requests: number; failedRequests: number }
+  checks: ClientResult | undefined
+  writes: Omit<WriteClient['writes'], 'succeededWholeRun'>
 }
 
 export interface OrgClient extends WriteClient {
@@ -161,30 +161,35 @@ function writesIn(fields: Record<string, unknown>): WriteClient['writes'] {
   }
 }
 
+const askedIn = (fields: Record<string, unknown>) => (number(fields, 'requests') === 0 ? undefined : clientIn(fields))
+
+function writeClientIn({ writes, reads }: Record<string, unknown>): WriteClient {
+  return { writes: writesIn(fieldsOf(writes)), reads: askedIn(fieldsOf(reads)) }
+}
+
 export function parseWriteSummary(text: string): WriteClient {
   const parsed: unknown = JSON.parse(text)
-  const { writes, reads } = fieldsOf(parsed)
-  const asked = fieldsOf(reads)
-  return { writes: writesIn(fieldsOf(writes)), reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked) }
+  return writeClientIn(fieldsOf(parsed))
+}
+
+function freshIn({ checks, writes }: Record<string, unknown>): FreshClient | undefined {
+  const written = fieldsOf(writes)
+  if (number(written, 'requests') === 0) return undefined
+  return {
+    checks: askedIn(fieldsOf(checks)),
+    writes: {
+      ...latenciesIn(written),
+      requests: number(written, 'requests'),
+      failedRequests: number(written, 'failedRequests'),
+      dropped: number(written, 'dropped'),
+    },
+  }
 }
 
 export function parseOrgSummary(text: string): OrgClient {
   const parsed: unknown = JSON.parse(text)
-  const { writes, reads, fresh } = fieldsOf(parsed)
-  const asked = fieldsOf(reads)
-  const freshChecks = fieldsOf(fieldsOf(fresh).checks)
-  const freshWrites = fieldsOf(fieldsOf(fresh).writes)
-  return {
-    writes: writesIn(fieldsOf(writes)),
-    reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked),
-    fresh:
-      number(freshWrites, 'requests') === 0
-        ? undefined
-        : {
-            checks: clientIn(freshChecks),
-            writes: { ...latenciesIn(freshWrites), requests: number(freshWrites, 'requests'), failedRequests: number(freshWrites, 'failedRequests') },
-          },
-  }
+  const fields = fieldsOf(parsed)
+  return { ...writeClientIn(fields), fresh: freshIn(fieldsOf(fields.fresh)) }
 }
 
 export function parseHotSummary(text: string): HotClient {

@@ -46,15 +46,32 @@ export interface OrgAsking {
   warmUpSeconds: number
 }
 
-export function orgQuestionAt(
-  { rate, freshRate, seconds, warmUpSeconds }: OrgAsking,
-  kind: 'plain' | 'fresh',
-  phase: 'measured' | 'warmUp',
-  iteration: number,
-): number {
-  const phaseStart = phase === 'measured' ? 0 : rate * seconds
-  const plainBefore = kind === 'plain' ? 0 : (rate - freshRate) * (phase === 'measured' ? seconds : warmUpSeconds)
-  return phaseStart + plainBefore + iteration
+export type QuestionKind = 'plain' | 'fresh'
+
+export interface QuestionRange {
+  from: number
+  count: number
+  perSecond: number
+}
+
+export function orgQuestionRange({ rate, freshRate, seconds, warmUpSeconds }: OrgAsking, kind: QuestionKind, phase: 'measured' | 'warmUp'): QuestionRange {
+  const plainRate = rate - freshRate
+  const phaseSeconds = phase === 'measured' ? seconds : warmUpSeconds
+  const perSecond = kind === 'plain' ? plainRate : freshRate
+  const from = (phase === 'measured' ? 0 : rate * seconds) + (kind === 'plain' ? 0 : plainRate * phaseSeconds)
+  return { from, count: perSecond * phaseSeconds, perSecond }
+}
+
+export type OrgMode = 'minimize_latency' | 'fully_consistent'
+
+export type FreshConsistency = { mode: OrgMode } | { mode: 'at_least_as_fresh'; zookie: string }
+
+export function freshCheckAfter(mode: OrgMode, status: number, body: unknown): FreshConsistency | undefined {
+  if (status !== 200 || typeof body !== 'string') return undefined
+  const written: unknown = JSON.parse(body)
+  const writtenAt = typeof written === 'object' && written !== null && 'writtenAt' in written ? written.writtenAt : undefined
+  if (typeof writtenAt !== 'string') return undefined
+  return mode === 'minimize_latency' ? { mode: 'at_least_as_fresh', zookie: writtenAt } : { mode }
 }
 
 export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']

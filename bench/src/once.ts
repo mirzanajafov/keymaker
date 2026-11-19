@@ -6,9 +6,9 @@ import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
 import { type HotResult, hotUntilQuiet } from './hot.ts'
-import { type ChurnLoad, type HotCell, type OrgCell, orgChecksPerWrite, questionsFor, type WriteLoad } from './k6.ts'
+import { type ChurnLoad, type HotCell, type OrgCell, orgChecksPerWrite, type WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
-import { orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
+import { orgNeedsOfCells, orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
 import { scripted } from './scripts.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
@@ -138,7 +138,7 @@ function measuring(): Measuring {
     const run = scripted({ org: anOrgCell() }, readsDir)
     return {
       measure: async (lab, sampling) =>
-        orgUntilQuiet(lab, sampling, run, await orgQuestionsIn(lab, questionsDir, { questions: questionsFor(run.run.org), hot: false }), rawDir),
+        orgUntilQuiet(lab, sampling, run, await orgQuestionsIn(lab, questionsDir, orgNeedsOfCells([run.run.org], false)), rawDir),
       bPrototype: false,
     }
   }
@@ -146,7 +146,7 @@ function measuring(): Measuring {
     const run = scripted({ hot: aHotCell(values.hot) }, readsDir)
     return {
       measure: async (lab, sampling) => {
-        await orgQuestionsIn(lab, questionsDir, { questions: 0, hot: true })
+        await orgQuestionsIn(lab, questionsDir, orgNeedsOfCells([], true))
         return hotUntilQuiet(lab, sampling, run, rawDir)
       },
       bPrototype: false,

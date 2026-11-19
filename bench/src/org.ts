@@ -10,11 +10,13 @@ import {
   type OrgAsking,
   orgCheck,
   type OrgPair,
-  orgQuestionAt,
+  orgQuestionRange,
+  type QuestionKind,
+  type QuestionRange,
 } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type FreshClient, orgAskingOf, type OrgCell, type OrgClient, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type FreshClient, orgAskingOf, type OrgCell, type OrgClient, questionsFor, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
@@ -27,11 +29,12 @@ import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'
 
 export interface OrgQuestions {
   dir: string
-  expected: boolean[]
+  expected: (boolean | null)[]
 }
 
 export interface OrgNeeds {
   questions: number
+  ranges: QuestionRange[]
   hot: boolean
 }
 
@@ -42,7 +45,7 @@ export interface CacheGrowth {
 }
 
 export interface FreshResult {
-  checks: ClientResult
+  checks: ClientResult | undefined
   writes: FreshClient['writes'] & { perSecond: number }
   allowedShare: number
 }
@@ -101,35 +104,58 @@ async function oracleAnswers(questions: readonly Asked[]): Promise<boolean[]> {
 const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => hotUser(sample * oracleEvery))
 const hotFolderUsers = Array.from({ length: hotFolderBatches }, (_, batch) => hotUser(batch))
 
+const questionKinds: QuestionKind[] = ['plain', 'fresh']
+const leastSamples = 100
+
+export function orgNeedsOfCells(cells: readonly OrgCell[], hot: boolean): OrgNeeds {
+  return {
+    questions: Math.max(0, ...cells.map(questionsFor)),
+    ranges: cells.flatMap((cell) => questionKinds.map((kind) => orgQuestionRange(orgAskingOf(cell), kind, 'measured')).filter(({ count }) => count > 0)),
+    hot,
+  }
+}
+
+export function sampledQuestions({ questions, ranges }: Pick<OrgNeeds, 'questions' | 'ranges'>): number[] {
+  const sampled = new Set(Array.from({ length: Math.ceil(questions / oracleEvery) }, (_, sample) => sample * oracleEvery))
+  for (const { from, count } of ranges) {
+    const step = Math.max(1, Math.min(oracleEvery, Math.floor(count / leastSamples)))
+    for (let index = from; index < from + count; index += step) sampled.add(index)
+  }
+  return [...sampled].sort((first, second) => first - second)
+}
+
 export interface OrgReadsPlan {
   pairs: OrgPair[]
+  sampled: number[]
   writerFolders: string[]
   hot: boolean
 }
 
 export function orgReadsPlan(needs: OrgNeeds, sizes?: OrgSizes): OrgReadsPlan {
   const { questions, writerFolders } = needs.questions > 0 ? orgReads(needs.questions, sizes) : { questions: [], writerFolders: [] }
-  return { pairs: questions.map(({ document, user }): OrgPair => [document, user]), writerFolders, hot: needs.hot }
+  return { pairs: questions.map(({ document, user }): OrgPair => [document, user]), sampled: sampledQuestions(needs), writerFolders, hot: needs.hot }
 }
 
-export function oracleQuestionsOf({ pairs, hot }: OrgReadsPlan): Asked[] {
-  const sampled = pairs.filter((_, index) => index % oracleEvery === 0).map(orgCheck)
-  if (!hot) return sampled
+export function oracleQuestionsOf({ pairs, sampled, hot }: OrgReadsPlan): Asked[] {
+  const chosen = new Set(sampled)
+  const asked = pairs.flatMap((pair, index) => (chosen.has(index) ? [orgCheck(pair)] : []))
+  if (!hot) return asked
   return [
-    ...sampled,
+    ...asked,
     ...hotDocuments.flatMap((document) => sampledHotUsers.map((user) => orgCheck([document, user]))),
     ...hotFolderUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })),
   ]
 }
 
-export function readsFilesOf({ pairs, writerFolders, hot }: OrgReadsPlan, answers: readonly boolean[]) {
-  const sampled = Math.ceil(pairs.length / oracleEvery)
+export function readsFilesOf({ pairs, sampled, writerFolders, hot }: OrgReadsPlan, answers: readonly boolean[]) {
+  const answerAt = new Map(sampled.map((index, sample) => [index, answers[sample]]))
+  const expected = pairs.map((_, index) => answerAt.get(index) ?? null)
+  const hotFrom = sampled.length
   const perDocument = sampledHotUsers.length
-  const expected = answers.slice(0, sampled)
   const hotFiles = hot
     ? {
-        'hot-document': hotDocuments.map((_, index) => answers.slice(sampled + index * perDocument, sampled + (index + 1) * perDocument)),
-        'hot-folder': answers.slice(sampled + hotDocuments.length * perDocument),
+        'hot-document': hotDocuments.map((_, index) => answers.slice(hotFrom + index * perDocument, hotFrom + (index + 1) * perDocument)),
+        'hot-folder': answers.slice(hotFrom + hotDocuments.length * perDocument),
       }
     : {}
   return { questions: pairs, expected, folders: writerFolders, ...hotFiles }
@@ -153,28 +179,32 @@ export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth 
   return { occupancy: checks.occupancy, heapUsedBytes, evicted: { answers: change.answerEvictions > 0, sharedReads: change.sharedReadEvictions > 0 } }
 }
 
-export function allowedShareOf({ expected }: OrgQuestions, asking: OrgAsking, kind: 'plain' | 'fresh'): number {
-  const from = orgQuestionAt(asking, kind, 'measured', 0)
-  const asked = (kind === 'plain' ? asking.rate - asking.freshRate : asking.freshRate) * asking.seconds
-  const answers = expected.slice(Math.ceil(from / oracleEvery), Math.ceil((from + asked) / oracleEvery))
-  return answers.filter(Boolean).length / answers.length
+export function allowedShareOf({ expected }: OrgQuestions, asking: OrgAsking, kind: QuestionKind): number {
+  const { from, count } = orgQuestionRange(asking, kind, 'measured')
+  const samples = expected.slice(from, from + count).filter((answer) => answer !== null)
+  return samples.filter(Boolean).length / samples.length
 }
 
-function freshNotValidBecause({ checks, writes }: FreshClient): string | undefined {
-  const reasons = joinedReasons([notValidBecause(checks, false), writesNotValidBecause({ failedRequests: writes.failedRequests, dropped: 0 })])
+function freshNotValidBecause(fresh: FreshClient | undefined, freshShare: number): string | undefined {
+  if (fresh === undefined) return freshShare > 0 ? 'no fresh iterations ran' : undefined
+  const reasons = joinedReasons([writesNotValidBecause(fresh.writes), fresh.checks === undefined ? 'no checks ran' : notValidBecause(fresh.checks, false)])
   return reasons === undefined ? undefined : `fresh iterations: ${reasons}`
 }
 
-export function orgNotValidBecause({ writes, reads, fresh }: OrgClient, statsReadFailed: boolean): string | undefined {
+export function orgNotValidBecause(
+  { writes, reads, fresh }: OrgClient,
+  { freshShare }: Pick<OrgCell, 'freshShare'>,
+  statsReadFailed: boolean,
+): string | undefined {
   return joinedReasons([
     reads === undefined ? 'no checks ran' : notValidBecause(reads, statsReadFailed),
     writesNotValidBecause(writes),
-    fresh === undefined ? undefined : freshNotValidBecause(fresh),
+    freshNotValidBecause(fresh, freshShare),
   ])
 }
 
-export function orgStepReading({ writes, checks, fresh, service, generatorCores }: OrgResult): StepReading {
-  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, service === undefined), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
+export function orgStepReading({ cell, writes, checks, fresh, service, generatorCores }: OrgResult): StepReading {
+  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, service === undefined), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
 }
 
 export async function runOrgCell(
@@ -189,7 +219,7 @@ export async function runOrgCell(
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = served.measured
-  const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks.wrongAnswers ?? 0)
+  const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)
   const asking = orgAskingOf(cell)
   return {
@@ -197,7 +227,7 @@ export async function runOrgCell(
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
       service: serviceOf(served.measured),
-      valid: orgNotValidBecause(client, stats === undefined) === undefined,
+      valid: orgNotValidBecause(client, cell, stats === undefined) === undefined,
       allowedShare: allowedShareOf(questions, asking, 'plain'),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },

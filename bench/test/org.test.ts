@@ -33,9 +33,9 @@ describe("E4's cells", () => {
   })
 
   it('draw as many questions as the largest org run asks, warm-up included, and the hot answers only when a hot cell runs', () => {
-    expect(orgNeedsOf(experiment('e4').runs)).toEqual({ questions: 100 * 72, hot: true })
-    expect(orgNeedsOf(experiment('e4l').runs)).toEqual({ questions: 3200 * 72, hot: false })
-    expect(orgNeedsOf(experiment('e1').runs)).toEqual({ questions: 0, hot: false })
+    expect(orgNeedsOf(experiment('e4').runs)).toMatchObject({ questions: 100 * 72, hot: true })
+    expect(orgNeedsOf(experiment('e4l').runs)).toMatchObject({ questions: 3200 * 72, hot: false })
+    expect(orgNeedsOf(experiment('e1').runs)).toEqual({ questions: 0, ranges: [], hot: false })
   })
 
   it('run in a session, and name the org and hot cells whose checks or writes failed', async () => {
@@ -111,7 +111,7 @@ describe("E4's cells", () => {
   })
 
   it("ask the oracle every 50th user of each hot document's burst, and the folder's view for each measured batch's user", () => {
-    const plan = { pairs: [], writerFolders: [], hot: true }
+    const plan = { pairs: [], sampled: [], writerFolders: [], hot: true }
     const asked = oracleQuestionsOf(plan)
     const files = readsFilesOf(
       plan,

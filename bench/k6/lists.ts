@@ -11,3 +11,5 @@ export function itemAt<T>(items: readonly T[], index: number): T {
 }
 
 export const isAnswer = (item: unknown): item is boolean => typeof item === 'boolean'
+
+export const isSample = (item: unknown): item is boolean | null => item === null || isAnswer(item)
