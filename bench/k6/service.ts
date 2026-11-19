@@ -1,5 +1,5 @@
 import { check } from 'k6'
-import http from 'k6/http'
+import http, { type Response } from 'k6/http'
 import type { WriteUpdate } from './keys.ts'
 import { logEdge, setting } from './measured.ts'
 
@@ -31,11 +31,12 @@ export function askerFor({ body, allowed }: Question): () => void {
   }
 }
 
-export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[]): () => void {
+export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[], tags: Record<string, string> = { kind: 'write' }): () => Response {
   let present = false
   return () => {
-    const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates: updatesFor(present) }), { headers, tags: { kind: 'write' } })
+    const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates: updatesFor(present) }), { headers, tags })
     if (response.status === 200) present = !present
+    return response
   }
 }
 

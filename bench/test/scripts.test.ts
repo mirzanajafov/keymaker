@@ -35,12 +35,12 @@ describe("a run's k6 settings", () => {
       seconds: floor.seconds,
       warmUpSeconds: 2,
     })
-    expect(() => orgScript({ rate: 150, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true }, readsDir)).toThrow('a multiple of 100')
+    expect(() => orgScript({ rate: 150, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0 }, readsDir)).toThrow('a multiple of 100')
   })
 
   it("send an org cell's freshness as its checks' consistency, and give the hot folder its batch rate and a 10 s warm-up while the hot document drains bursts", () => {
     const freshnessOf = (freshness: 'fully_consistent' | { quantumMs: number }) =>
-      orgScript({ rate: 400, seconds: 70, freshness, dedup: true }, readsDir).settings.CONSISTENCY
+      orgScript({ rate: 400, seconds: 70, freshness, dedup: true, freshShare: 0 }, readsDir).settings.CONSISTENCY
 
     expect([freshnessOf('fully_consistent'), freshnessOf({ quantumMs: 100 })]).toEqual(['fully_consistent', 'minimize_latency'])
     expect(hotScript({ target: 'document', dedup: true }, readsDir)).toEqual({

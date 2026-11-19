@@ -94,10 +94,12 @@ export function writeOptions(): Options {
   }
 }
 
+const questionVusFor = (rate: number) => ({ warmUp: Math.ceil(rate * questionVuSeconds.warmUp), measured: Math.ceil(rate * questionVuSeconds.measured) })
+
 export function churnOptions(): Options {
   const writesRate = countSetting('WRITES_RATE')
   const questionRate = countSetting('QUESTION_RATE')
-  const questionVus = { warmUp: Math.ceil(questionRate * questionVuSeconds.warmUp), measured: Math.ceil(questionRate * questionVuSeconds.measured) }
+  const questionVus = questionVusFor(questionRate)
   const times = schedule()
   return {
     scenarios: {
@@ -111,16 +113,36 @@ export function churnOptions(): Options {
   }
 }
 
+const freshRequests = ['check', 'write'] as const
+
 export function orgOptions(): Options {
   const times = schedule()
+  const freshRate = countSetting('FRESH_RATE')
+  const fresh = freshRate > 0
   return {
     scenarios: {
       ...writeArrivals(countSetting('WRITES_RATE'), times),
       ...edges(times),
-      ...asking('ask', 'reads', countSetting('RATE'), times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...asking('ask', 'reads', countSetting('RATE') - freshRate, times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...(fresh ? asking('askFresh', 'fresh', freshRate, times, questionVusFor(freshRate)) : {}),
     },
-    thresholds: writeThresholds(['reads']),
+    thresholds: { ...writeThresholds(['reads']), ...(fresh ? freshThresholds() : {}) },
     summaryTrendStats,
+  }
+}
+
+function freshThresholds(): Record<string, string[]> {
+  return {
+    ...Object.fromEntries(
+      freshRequests.flatMap((request) => [
+        [`http_req_duration{scenario:fresh,fresh:${request}}`, ['max>=0']],
+        [`http_reqs{scenario:fresh,fresh:${request}}`, ['count>=0']],
+        [`http_req_failed{scenario:fresh,fresh:${request}}`, ['rate>=0']],
+      ]),
+    ),
+    'dropped_iterations{scenario:fresh}': ['count>=0'],
+    'checks{scenario:fresh}': ['rate>=0'],
+    [`checks{scenario:${warmUpOf('fresh')}}`]: ['rate>=0'],
   }
 }
 
@@ -234,21 +256,25 @@ export function summarize(summary: Summary): Record<string, string> {
 
 type Values = (name: string) => Partial<Record<string, number>>
 
+function requestsIn(values: Values, selector: string): Record<string, unknown> {
+  return {
+    latencyMs: values(`http_req_duration{${selector}}`),
+    requests: values(`http_reqs{${selector}}`).count ?? 0,
+    failedRequests: values(`http_req_failed{${selector}}`).passes ?? 0,
+  }
+}
+
 function writesIn(values: Values): Record<string, unknown> {
   return {
-    latencyMs: values('http_req_duration{scenario:measured}'),
-    requests: values('http_reqs{scenario:measured}').count ?? 0,
-    failedRequests: values('http_req_failed{scenario:measured}').passes ?? 0,
+    ...requestsIn(values, 'scenario:measured'),
     dropped: values('dropped_iterations{scenario:measured}').count ?? 0,
     succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
   }
 }
 
-function checksIn(values: Values, scenario: string): Record<string, unknown> {
+function checksIn(values: Values, scenario: string, requests = ''): Record<string, unknown> {
   return {
-    latencyMs: values(`http_req_duration{scenario:${scenario}}`),
-    requests: values(`http_reqs{scenario:${scenario}}`).count ?? 0,
-    failedRequests: values(`http_req_failed{scenario:${scenario}}`).passes ?? 0,
+    ...requestsIn(values, `scenario:${scenario}${requests}`),
     wrongAnswers: (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0),
     dropped: values(`dropped_iterations{scenario:${scenario}}`).count ?? 0,
   }
@@ -257,6 +283,17 @@ function checksIn(values: Values, scenario: string): Record<string, unknown> {
 export function summarizeWrites(summary: Summary): Record<string, string> {
   const values = valuesIn(summary)
   return { stdout: JSON.stringify({ writes: writesIn(values), reads: checksIn(values, 'reads') }) }
+}
+
+export function summarizeOrg(summary: Summary): Record<string, string> {
+  const values = valuesIn(summary)
+  return {
+    stdout: JSON.stringify({
+      writes: writesIn(values),
+      reads: checksIn(values, 'reads'),
+      fresh: { checks: checksIn(values, 'fresh', ',fresh:check'), writes: requestsIn(values, 'scenario:fresh,fresh:write') },
+    }),
+  }
 }
 
 export function summarizeChurn(summary: Summary): Record<string, string> {

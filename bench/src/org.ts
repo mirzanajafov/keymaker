@@ -1,9 +1,20 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hotDocuments, hotFolder, hotFolderBatches, hotSubjects, hotUser, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
+import {
+  hotDocuments,
+  hotFolder,
+  hotFolderBatches,
+  hotSubjects,
+  hotUser,
+  oracleEvery,
+  type OrgAsking,
+  orgCheck,
+  type OrgPair,
+  orgQuestionAt,
+} from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type OrgCell, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type FreshClient, orgAskingOf, type OrgCell, type OrgClient, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
@@ -30,14 +41,22 @@ export interface CacheGrowth {
   evicted: { answers: boolean; sharedReads: boolean }
 }
 
+export interface FreshResult {
+  checks: ClientResult
+  writes: FreshClient['writes'] & { perSecond: number }
+  allowedShare: number
+}
+
 export interface OrgResult extends ServedRun {
   cell: OrgCell
   valid: boolean
   allowedShare: number
   checks: ClientResult | undefined
   writes: WriteClient['writes'] & { perSecond: number }
+  fresh: FreshResult | undefined
   service: ServiceSummary | undefined
   caches: CacheGrowth | undefined
+  snapshots: RunStats['checkSnapshots'] | undefined
 }
 
 interface Asked {
@@ -134,17 +153,28 @@ export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth 
   return { occupancy: checks.occupancy, heapUsedBytes, evicted: { answers: change.answerEvictions > 0, sharedReads: change.sharedReadEvictions > 0 } }
 }
 
-export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
-  const asked = expected.slice(0, Math.ceil((rate * seconds) / oracleEvery))
-  return asked.filter(Boolean).length / asked.length
+export function allowedShareOf({ expected }: OrgQuestions, asking: OrgAsking, kind: 'plain' | 'fresh'): number {
+  const from = orgQuestionAt(asking, kind, 'measured', 0)
+  const asked = (kind === 'plain' ? asking.rate - asking.freshRate : asking.freshRate) * asking.seconds
+  const answers = expected.slice(Math.ceil(from / oracleEvery), Math.ceil((from + asked) / oracleEvery))
+  return answers.filter(Boolean).length / answers.length
 }
 
-export function orgNotValidBecause({ writes, reads }: WriteClient, statsReadFailed: boolean): string | undefined {
-  return joinedReasons([reads === undefined ? 'no checks ran' : notValidBecause(reads, statsReadFailed), writesNotValidBecause(writes)])
+function freshNotValidBecause({ checks, writes }: FreshClient): string | undefined {
+  const reasons = joinedReasons([notValidBecause(checks, false), writesNotValidBecause({ failedRequests: writes.failedRequests, dropped: 0 })])
+  return reasons === undefined ? undefined : `fresh iterations: ${reasons}`
 }
 
-export function orgStepReading({ writes, checks, service, generatorCores }: OrgResult): StepReading {
-  return { notValid: orgNotValidBecause({ writes, reads: checks }, service === undefined), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
+export function orgNotValidBecause({ writes, reads, fresh }: OrgClient, statsReadFailed: boolean): string | undefined {
+  return joinedReasons([
+    reads === undefined ? 'no checks ran' : notValidBecause(reads, statsReadFailed),
+    writesNotValidBecause(writes),
+    fresh === undefined ? undefined : freshNotValidBecause(fresh),
+  ])
+}
+
+export function orgStepReading({ writes, checks, fresh, service, generatorCores }: OrgResult): StepReading {
+  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, service === undefined), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
 }
 
 export async function runOrgCell(
@@ -159,19 +189,28 @@ export async function runOrgCell(
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = served.measured
-  if (client.reads !== undefined && client.reads.wrongAnswers > 0) {
-    throw new Error(`the service answered ${String(client.reads.wrongAnswers)} of org's sampled checks unlike the oracle`)
-  }
+  const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks.wrongAnswers ?? 0)
+  if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)
+  const asking = orgAskingOf(cell)
   return {
     result: {
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
       service: serviceOf(served.measured),
       valid: orgNotValidBecause(client, stats === undefined) === undefined,
-      allowedShare: allowedShareOf(questions, cell),
+      allowedShare: allowedShareOf(questions, asking, 'plain'),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },
+      fresh:
+        client.fresh === undefined
+          ? undefined
+          : {
+              checks: client.fresh.checks,
+              writes: { ...client.fresh.writes, perSecond: client.fresh.writes.requests / cell.seconds },
+              allowedShare: allowedShareOf(questions, asking, 'fresh'),
+            },
       caches: stats === undefined ? undefined : cacheGrowthOf(stats),
+      snapshots: stats?.checkSnapshots,
     },
     stats,
   }

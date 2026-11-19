@@ -35,8 +35,26 @@ export function orgCheck([document, user]: OrgPair): { resource: string; permiss
   return { resource: `document:${document}`, permission: 'view', subject: `user:${user}` }
 }
 
-export function orgGrant(vu: number, folder: string, present: boolean): WriteUpdate[] {
-  return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:writer_${String(vu)}` }]
+export function orgGrant(user: string, folder: string, present: boolean): WriteUpdate[] {
+  return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:${user}` }]
+}
+
+export interface OrgAsking {
+  rate: number
+  freshRate: number
+  seconds: number
+  warmUpSeconds: number
+}
+
+export function orgQuestionAt(
+  { rate, freshRate, seconds, warmUpSeconds }: OrgAsking,
+  kind: 'plain' | 'fresh',
+  phase: 'measured' | 'warmUp',
+  iteration: number,
+): number {
+  const phaseStart = phase === 'measured' ? 0 : rate * seconds
+  const plainBefore = kind === 'plain' ? 0 : (rate - freshRate) * (phase === 'measured' ? seconds : warmUpSeconds)
+  return phaseStart + plainBefore + iteration
 }
 
 export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']

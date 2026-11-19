@@ -20,7 +20,7 @@ const usage = [
   'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
   '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
-  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--no-dedup] [--seconds <n>]`,
+  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--fresh <percent of checks after a write of their own>] [--no-dedup] [--seconds <n>]`,
   '   or: once.ts --hot document|folder [--no-dedup]',
 ].join('\n')
 
@@ -45,6 +45,7 @@ const { values } = parseArgs({
     org: { type: 'boolean' },
     hot: { type: 'string' },
     quantum: { type: 'string' },
+    fresh: { type: 'string' },
     dedup: { type: 'boolean' },
   },
   allowNegative: true,
@@ -97,7 +98,7 @@ function aChurnLoad(churn: string): ChurnLoad {
 function anOrgCell(): OrgCell {
   refuseGiven(
     ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'hot'],
-    'not for an org run, which takes only --rate, --quantum, --no-dedup and --seconds',
+    'not for an org run, which takes only --rate, --quantum, --fresh, --no-dedup and --seconds',
   )
   const quantum = values.quantum ?? '1000'
   return {
@@ -105,12 +106,13 @@ function anOrgCell(): OrgCell {
     seconds,
     freshness: quantum === '0' ? 'fully_consistent' : { quantumMs: positive(quantum, '--quantum') },
     dedup: values.dedup ?? true,
+    freshShare: values.fresh === undefined || values.fresh === '0' ? 0 : positive(values.fresh, '--fresh'),
   }
 }
 
 function aHotCell(asked: string): HotCell {
   refuseGiven(
-    ['world', 'subject', 'rate', 'seconds', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum'],
+    ['world', 'subject', 'rate', 'seconds', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum', 'fresh'],
     'not for a hot cell, which takes only --no-dedup',
   )
   const target = hotTargetOf(asked)
@@ -150,7 +152,7 @@ function measuring(): Measuring {
       bPrototype: false,
     }
   }
-  refuseGiven(['quantum', 'dedup'], 'only for an org run or a hot cell, with --org or --hot')
+  refuseGiven(['quantum', 'fresh', 'dedup'], 'only for an org run or a hot cell, with --org or --hot')
   if (values.churn !== undefined) {
     const run = scripted({ churn: aChurnLoad(values.churn) }, readsDir)
     return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, run, rawDir), bPrototype: false }

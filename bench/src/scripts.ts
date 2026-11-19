@@ -8,6 +8,7 @@ import {
   k6Environment,
   type K6Script,
   type OrgCell,
+  orgAskingOf,
   orgChecksPerWrite,
   questionSettings,
   warmUpSeconds,
@@ -72,16 +73,22 @@ export function churnScript(load: ChurnLoad): K6Script {
   return { script: 'churn.ts', settings, seconds: load.seconds, warmUpSeconds }
 }
 
-export function orgScript({ rate, seconds, freshness }: OrgCell, readsDir: string): K6Script {
+export function orgScript(cell: OrgCell, readsDir: string): K6Script {
+  const { rate, seconds, freshness, freshShare } = cell
   if (rate % orgChecksPerWrite !== 0) {
     throw new Error(
       `an org run's rate must be a multiple of ${String(orgChecksPerWrite)}, so its writes come to a whole number a second, and ${String(rate)} isn't`,
     )
   }
+  const { freshRate } = orgAskingOf(cell)
+  if (!Number.isInteger(freshRate) || freshShare < 0 || freshShare >= 100) {
+    throw new Error(`an org run's fresh share must leave whole fresh and plain checks a second, and ${String(freshShare)}% of ${String(rate)} doesn't`)
+  }
   const settings = {
     SERVICE_URL: serviceUrlInLab,
     READS_DIR: readsDir,
     RATE: String(rate),
+    FRESH_RATE: String(freshRate),
     WRITES_RATE: String(rate / orgChecksPerWrite),
     CONSISTENCY: freshness === 'fully_consistent' ? 'fully_consistent' : 'minimize_latency',
   }
