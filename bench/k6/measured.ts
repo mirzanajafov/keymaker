@@ -1,6 +1,6 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, orgQuestionRange } from './keys.ts'
+import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, type OrgMode, orgModeOf, orgQuestionRange } from './keys.ts'
 import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
@@ -147,6 +147,12 @@ export function orgOptions(org: OrgAsking): Options {
     },
     summaryTrendStats,
   }
+}
+
+export function orgMode(): OrgMode {
+  const mode = orgModeOf(setting('CONSISTENCY'))
+  if (mode === undefined) throw new Error(`CONSISTENCY must be minimize_latency or fully_consistent, got "${setting('CONSISTENCY')}"`)
+  return mode
 }
 
 export function hotTarget(): HotTarget {

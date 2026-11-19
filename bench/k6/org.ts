@@ -4,7 +4,7 @@ import exec from 'k6/execution'
 import http from 'k6/http'
 import { type FreshConsistency, freshCheckAfter, orgCheck, orgGrant, type OrgPair, orgQuestionRange, type QuestionKind } from './keys.ts'
 import { isSample, itemAt, listIn } from './lists.ts'
-import { countSetting, orgOptions, setting, summarizeOrg, warmUpOf } from './measured.ts'
+import { countSetting, orgMode, orgOptions, setting, summarizeOrg, warmUpOf } from './measured.ts'
 import { headers, serviceUrl, toggledWriter } from './service.ts'
 
 export { edgeAfter, edgeBefore } from './service.ts'
@@ -16,8 +16,7 @@ const questions = new SharedArray('questions', () =>
 )
 const expected = new SharedArray('expected', () => listIn(readsDir, 'expected.json', isSample))
 const folders = new SharedArray('folders', () => listIn(readsDir, 'folders.json', (item) => typeof item === 'string'))
-const mode = setting('CONSISTENCY')
-if (mode !== 'minimize_latency' && mode !== 'fully_consistent') throw new Error(`CONSISTENCY must be minimize_latency or fully_consistent, got "${mode}"`)
+const mode = orgMode()
 const consistency = { mode }
 const asking = {
   rate: countSetting('RATE'),

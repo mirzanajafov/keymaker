@@ -62,7 +62,13 @@ export function orgQuestionRange({ rate, freshRate, seconds, warmUpSeconds }: Or
   return { from, count: perSecond * phaseSeconds, perSecond }
 }
 
-export type OrgMode = 'minimize_latency' | 'fully_consistent'
+export const orgModes = ['minimize_latency', 'fully_consistent'] as const
+
+export type OrgMode = (typeof orgModes)[number]
+
+export function orgModeOf(asked: string): OrgMode | undefined {
+  return orgModes.find((mode) => mode === asked)
+}
 
 export type FreshConsistency = { mode: OrgMode } | { mode: 'at_least_as_fresh'; zookie: string }
 

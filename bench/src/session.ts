@@ -296,7 +296,10 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
 export function orgNeedsOf(runs: readonly Run[]): OrgNeeds {
   const cells = runs.flatMap((run): OrgCell[] => {
     if ('org' in run) return [run.org]
-    if ('ladder' in run && 'org' in run.ladder) return run.ladder.rates.map((rate) => ({ ...run.ladder.org, rate }))
+    if ('ladder' in run && 'org' in run.ladder) {
+      const { org, rates } = run.ladder
+      return rates.map((rate) => ({ ...org, rate }))
+    }
     return []
   })
   return orgNeedsOfCells(
