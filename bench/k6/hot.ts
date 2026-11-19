@@ -24,6 +24,7 @@ const checkOf = (document: string, user: number) => JSON.stringify(orgCheck([doc
 
 export function warmUpHotDocument(): void {
   http.post(`${serviceUrl}/v1/check`, checkOf(hotWarmUpDocument, exec.scenario.iterationInTest), { headers })
+  burstMs.add(Date.now() - exec.scenario.startTime)
 }
 
 export function askHotDocument(): void {

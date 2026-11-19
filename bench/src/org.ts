@@ -1,14 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { hotDocuments, hotFolder, hotSubjects, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
-import type { ClockOffset } from './clock.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
 import { type ClientResult, hotFolderRate, hotFolderSeconds, type OrgCell, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
-import type { CacheOccupancy } from '@keymaker/service/check/checker'
-import type { QuietRun, Sampling } from './sampling.ts'
+import { type CacheOccupancy, cachedAnswers, cachedSubjects } from '@keymaker/service/check/checker'
+import type { Sampling } from './sampling.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
 import { orgReads, orgWorldName } from './worlds.ts'
@@ -26,25 +25,16 @@ export interface OrgNeeds {
 export interface CacheGrowth {
   occupancy: Level<CacheOccupancy>
   heapUsedBytes: Level<number>
-  heapPerEntryBytes: number | undefined
+  atCapacity: { answers: boolean; sharedReads: boolean }
 }
 
-export interface OrgResult {
+export interface OrgResult extends ServedRun {
   cell: OrgCell
-  commit: string
-  startedAt: string
-  clock: ClockOffset
-  labBusyCores: number | undefined
-  generatorCores: number
-  clockReference: number | undefined
   valid: boolean
   allowedShare: number
   checks: ClientResult | undefined
   writes: WriteClient['writes'] & { perSecond: number }
-  service: ServiceSummary | undefined
   caches: CacheGrowth | undefined
-  quiet: QuietRun
-  postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
 interface Asked {
@@ -56,7 +46,7 @@ interface Asked {
 const oracleConcurrency = 8
 const oracleServer: Server = { service: { world: orgWorldName, switches: { checkCaches: false, groupMode: 'walk' } } }
 
-function orgServer({ freshness, dedup }: OrgCell): Server {
+export function orgServer({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): Exclude<Server, 'bare'> {
   const quantum = freshness === 'fully_consistent' ? {} : { quantumMs: freshness.quantumMs }
   return { service: { world: orgWorldName, switches: { checkCaches: true, groupMode: 'index', checkDedup: dedup, ...quantum } } }
 }
@@ -88,22 +78,24 @@ async function oracleAnswers(questions: readonly Asked[]): Promise<boolean[]> {
 
 const userAt = (index: number) => `u_${String(index)}`
 
-async function hotAnswers(): Promise<{ 'hot-document': boolean[][]; 'hot-folder': boolean[] }> {
-  const sampledUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => userAt(sample * oracleEvery))
-  const byDocument: boolean[][] = []
-  for (const document of hotDocuments) byDocument.push(await oracleAnswers(sampledUsers.map((user) => orgCheck([document, user]))))
-  const batchUsers = Array.from({ length: hotFolderRate * hotFolderSeconds }, (_, batch) => userAt(batch))
-  const inFolder = await oracleAnswers(batchUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })))
-  return { 'hot-document': byDocument, 'hot-folder': inFolder }
-}
+const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => userAt(sample * oracleEvery))
+const hotFolderUsers = Array.from({ length: hotFolderRate * hotFolderSeconds }, (_, batch) => userAt(batch))
 
 export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Promise<OrgQuestions> {
   const { questions, writerFolders } = needs.questions > 0 ? orgReads(needs.questions) : { questions: [], writerFolders: [] }
   const pairs = questions.map(({ document, user }): OrgPair => [document, user])
-  const { expected, hot } = await onServer(lab, oracleServer, async () => ({
-    expected: await oracleAnswers(pairs.filter((_, index) => index % oracleEvery === 0).map(orgCheck)),
-    hot: needs.hot ? await hotAnswers() : {},
-  }))
+  const sampled = pairs.filter((_, index) => index % oracleEvery === 0).map(orgCheck)
+  const ofHotDocuments = needs.hot ? hotDocuments.flatMap((document) => sampledHotUsers.map((user) => orgCheck([document, user]))) : []
+  const inHotFolder = needs.hot ? hotFolderUsers.map((user) => ({ resource: `folder:${hotFolder}`, permission: 'view', subject: `user:${user}` })) : []
+  const answers = await onServer(lab, oracleServer, () => oracleAnswers([...sampled, ...ofHotDocuments, ...inHotFolder]))
+  const expected = answers.slice(0, sampled.length)
+  const documentAnswers = answers.slice(sampled.length, sampled.length + ofHotDocuments.length)
+  const hot = needs.hot
+    ? {
+        'hot-document': hotDocuments.map((_, index) => documentAnswers.slice(index * sampledHotUsers.length, (index + 1) * sampledHotUsers.length)),
+        'hot-folder': answers.slice(sampled.length + ofHotDocuments.length),
+      }
+    : {}
   await mkdir(rawPath(dir), { recursive: true })
   const files = { questions: pairs, expected, folders: writerFolders, ...hot }
   await Promise.all(Object.entries(files).map(([name, list]) => writeFile(`${rawPath(dir)}${name}.json`, JSON.stringify(list))))
@@ -111,8 +103,12 @@ export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Pr
 }
 
 export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth {
-  const added = checks.occupancy.change.answerEntries + checks.occupancy.change.sharedReadSubjects
-  return { occupancy: checks.occupancy, heapUsedBytes, heapPerEntryBytes: added > 0 ? heapUsedBytes.change / added : undefined }
+  const { after } = checks.occupancy
+  return {
+    occupancy: checks.occupancy,
+    heapUsedBytes,
+    atCapacity: { answers: after.answerEntries >= cachedAnswers, sharedReads: after.sharedReadWeight >= cachedSubjects },
+  }
 }
 
 export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
@@ -138,30 +134,20 @@ export async function runOrgCell(
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () =>
-    accounted(lab, server, () => runOrg(lab, cell, questions.dir, rawDir), cellClock),
-  )
-  const { client, stats } = measured
+  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, cell, questions.dir, rawDir), cellClock))
+  const { client, stats } = served.measured
   if (client.reads !== undefined && client.reads.wrongAnswers > 0) {
     throw new Error(`the service answered ${String(client.reads.wrongAnswers)} of org's sampled checks unlike the oracle`)
   }
   return {
     result: {
+      ...servedRunOf(lab.commit, startedAt, served),
       cell,
-      commit: lab.commit,
-      startedAt,
-      clock,
-      labBusyCores: measured.busyCores,
-      generatorCores: measured.generatorCores,
-      clockReference: measured.reference,
       valid: orgNotValidBecause(client, stats === undefined) === undefined,
       allowedShare: allowedShareOf(questions, cell),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },
-      service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),
       caches: stats === undefined ? undefined : cacheGrowthOf(stats),
-      quiet,
-      postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
     },
     stats,
   }

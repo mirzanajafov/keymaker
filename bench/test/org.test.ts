@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotDocumentBursts, hotDocumentSeconds, hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotServer } from '../src/hot.ts'
 import { e4Runs, experiment } from '../src/experiments.ts'
 import { parseHotSummary } from '../src/k6.ts'
 import { cacheGrowthOf } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
 import { statsSince } from '../src/stats.ts'
-import { orgSeed, orgWorld } from '../src/worlds.ts'
+import { orgReads, orgSeed, orgWorld } from '../src/worlds.ts'
 import { aCellResult, aChurnResult, aHotResult, aMeasurer, anOrgResult, aServiceStats, aWriteResult } from './builders.ts'
 
 const aSession = () => newSession(experiment('e4l'), { next: 1, firstStood: undefined })
@@ -54,7 +55,44 @@ describe("E4's cells", () => {
     ])
   })
 
-  it('ask about the five hottest documents after warming up on the sixth, and pack the hot folder into one of the deepest folders', () => {
+  it('ask about the five hottest documents after warming up on the sixth, as the Zipf draw ranks them', () => {
+    const { questions } = orgReads(20_000, { users: 200, groups: 50, folders: 100, documents: 1000 })
+    const asked = Map.groupBy(questions, ({ document }) => document)
+    const hottest = [...asked].sort(([, first], [, second]) => second.length - first.length).map(([document]) => document)
+
+    expect(hottest.slice(0, 6)).toEqual([...hotDocuments, hotWarmUpDocument])
+  })
+
+  it('warm up with a burst small enough to drain, then give each hot document a 10 s slot of its own after a lead-in', () => {
+    const scenarios = hotDocumentBursts(2000, 200)
+    const slots = Object.entries(scenarios).map(([name, { exec, iterations, startTime, maxDuration, gracefulStop }]) => [
+      name,
+      exec,
+      iterations,
+      startTime,
+      maxDuration,
+      gracefulStop,
+    ])
+
+    expect(slots).toEqual([
+      ['warmUp', 'warmUpHotDocument', 1000, '0ms', '2000ms', '0s'],
+      ['burst0', 'askHotDocument', 10_000, '3000ms', '10000ms', '0s'],
+      ['burst1', 'askHotDocument', 10_000, '13000ms', '10000ms', '0s'],
+      ['burst2', 'askHotDocument', 10_000, '23000ms', '10000ms', '0s'],
+      ['burst3', 'askHotDocument', 10_000, '33000ms', '10000ms', '0s'],
+      ['burst4', 'askHotDocument', 10_000, '43000ms', '10000ms', '0s'],
+    ])
+    expect(2000 + hotDocumentSeconds * 1000).toBe(53_000)
+  })
+
+  it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {
+    expect([true, false].map((dedup) => hotServer({ target: 'folder', dedup }).service.switches)).toEqual([
+      { checkCaches: true, groupMode: 'index', checkDedup: true, quantumMs: 1000 },
+      { checkCaches: true, groupMode: 'index', checkDedup: false, quantumMs: 1000 },
+    ])
+  })
+
+  it('pack the hot folder into one of the deepest folders', () => {
     const parents = new Map<string, string>()
     for (const tuple of orgWorld(orgSeed)) {
       if (tuple.objectType === 'document') break
@@ -65,7 +103,6 @@ describe("E4's cells", () => {
       return parent === undefined ? 1 : 1 + depthOf(parent)
     }
 
-    expect([...hotDocuments, hotWarmUpDocument]).toEqual(['d_0', 'd_1', 'd_2', 'd_3', 'd_4', 'd_5'])
     expect(depthOf(hotFolder)).toBe(Math.max(...[...parents.keys()].map(depthOf)))
   })
 })
@@ -97,16 +134,20 @@ describe("an org cell's cache growth", () => {
     sharedReadWeight: sharedReadSubjects,
   })
 
-  it('gives the heap it gained over the answers and shared-read subjects the caches gained', () => {
+  it("keeps the heap's change beside each cache's entries, with no ratio between them", () => {
     const before = aServiceStats({ checks: { occupancy: occupancy(1000, 500) }, heapUsedBytes: 5e7 })
-    const after = aServiceStats({ checks: { occupancy: occupancy(41_000, 20_500) }, heapUsedBytes: 5e7 + 60_000 * 210 })
+    const after = aServiceStats({ checks: { occupancy: occupancy(41_000, 20_500) }, heapUsedBytes: 6e7 })
 
-    expect(cacheGrowthOf(statsSince(before, after)).heapPerEntryBytes).toBe(210)
+    expect(cacheGrowthOf(statsSince(before, after))).toEqual({
+      occupancy: { after: occupancy(41_000, 20_500), change: occupancy(40_000, 20_000) },
+      heapUsedBytes: { after: 6e7, change: 1e7 },
+      atCapacity: { answers: false, sharedReads: false },
+    })
   })
 
-  it('has no bytes per entry when the caches gained nothing', () => {
-    const stats = aServiceStats({ checks: { occupancy: occupancy(10, 10) }, heapUsedBytes: 5e7 })
+  it('flags a cache that reached its capacity, since evicted entries still on the heap make its growth meaningless', () => {
+    const full = aServiceStats({ checks: { occupancy: occupancy(100_000, 200_000) }, heapUsedBytes: 9e7 })
 
-    expect(cacheGrowthOf(statsSince(stats, stats)).heapPerEntryBytes).toBeUndefined()
+    expect(cacheGrowthOf(statsSince(full, full)).atCapacity).toEqual({ answers: true, sharedReads: true })
   })
 })

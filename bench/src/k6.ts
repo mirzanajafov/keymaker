@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import { type ChurnMode, hotDocuments, type HotTarget } from '../k6/keys.ts'
+import { type ChurnMode, hotDocumentSeconds, type HotTarget } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
@@ -96,13 +96,17 @@ export interface HotCell {
   dedup: boolean
 }
 
+export interface Drain {
+  requests: number
+  drainMs: number
+}
+
 export interface HotClient extends ClientResult {
-  bursts: { requests: number; drainMs: number }[]
+  warmUp: Drain | undefined
+  bursts: Drain[]
 }
 
 export type HotRun = ServiceRun<HotClient>
-
-const hotBurstSeconds = 10
 
 export const hotFolderRate = 2
 
@@ -160,15 +164,13 @@ export function parseWriteSummary(text: string): WriteClient {
 export function parseHotSummary(text: string): HotClient {
   const parsed: unknown = JSON.parse(text)
   const fields = fieldsOf(parsed)
-  const { bursts } = fields
+  const { warmUp, bursts } = fields
   if (!Array.isArray(bursts)) throw new Error(`k6's summary has no bursts: ${text}`)
-  return {
-    ...clientIn(fields),
-    bursts: bursts.map((burst: unknown) => {
-      const counts = fieldsOf(burst)
-      return { requests: number(counts, 'requests'), drainMs: number(counts, 'drainMs') }
-    }),
+  const drainOf = (burst: unknown): Drain => {
+    const counts = fieldsOf(burst)
+    return { requests: number(counts, 'requests'), drainMs: number(counts, 'drainMs') }
   }
+  return { ...clientIn(fields), warmUp: warmUp === undefined ? undefined : drainOf(warmUp), bursts: bursts.map(drainOf) }
 }
 
 export function parseChurnSummary(text: string): ChurnClient {
@@ -301,7 +303,7 @@ export async function runOrg(lab: Lab, { rate, seconds, freshness }: OrgCell, re
 
 export async function runHot(lab: Lab, { target }: HotCell, readsDir: string, rawDir: string): Promise<HotRun> {
   const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: `/raw/${readsDir}`, HOT: target, RATE: String(hotFolderRate) }
-  const seconds = target === 'document' ? hotDocuments.length * hotBurstSeconds : hotFolderSeconds
+  const seconds = target === 'document' ? hotDocumentSeconds : hotFolderSeconds
   return withStats(await runK6(lab, 'hot.ts', settings, seconds, rawDir, 'dropped', parseHotSummary))
 }
 

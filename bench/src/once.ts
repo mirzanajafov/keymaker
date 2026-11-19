@@ -33,7 +33,7 @@ const { values } = parseArgs({
     world: { type: 'string' },
     subject: { type: 'string' },
     rate: { type: 'string' },
-    seconds: { type: 'string', default: '70' },
+    seconds: { type: 'string' },
     caches: { type: 'boolean' },
     'group-mode': { type: 'string' },
     writers: { type: 'string' },
@@ -48,7 +48,7 @@ const { values } = parseArgs({
   },
   allowNegative: true,
 })
-const seconds = positive(values.seconds, '--seconds')
+const seconds = positive(values.seconds ?? '70', '--seconds')
 if (seconds < shortestRunSeconds) throw new Error(`--seconds must be at least ${String(shortestRunSeconds)}, or the run has too few samples to judge\n${usage}`)
 
 type Option = keyof typeof values
@@ -95,7 +95,7 @@ function aChurnLoad(churn: string): ChurnLoad {
 
 function anOrgCell(): OrgCell {
   refuseGiven(
-    ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn'],
+    ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'hot'],
     'not for an org run, which takes only --rate, --quantum, --no-dedup and --seconds',
   )
   const quantum = values.quantum ?? '1000'
@@ -109,7 +109,7 @@ function anOrgCell(): OrgCell {
 
 function aHotCell(asked: string): HotCell {
   refuseGiven(
-    ['world', 'subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum'],
+    ['world', 'subject', 'rate', 'seconds', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum'],
     'not for a hot cell, which takes only --no-dedup',
   )
   const target = hotTargetOf(asked)

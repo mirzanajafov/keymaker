@@ -142,7 +142,7 @@ export function aChurnResult(load: ChurnLoad, overrides: Partial<ChurnResult> = 
       builtInMs: 12,
     },
     quiet,
-    postgres: { cpuSecondsWholeRun: 9 },
+    postgres: { cpuSecondsWholeRun: 9, memoryBytes: 2e8 },
     ...overrides,
   }
 }
@@ -181,6 +181,7 @@ export function aHotResult(cell: HotCell, overrides: Partial<HotResult> = {}): H
     clockReference: undefined,
     valid: true,
     checks: client,
+    warmUp: cell.target === 'document' ? { requests: 1000, drainMs: 300 } : undefined,
     bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 10_000, drainMs: 900 })) : [],
     service,
     quiet,

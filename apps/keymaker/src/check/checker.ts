@@ -120,8 +120,8 @@ interface CheckerOptions {
 export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
-const cachedAnswers = 100_000
-const cachedSubjects = 200_000
+export const cachedAnswers = 100_000
+export const cachedSubjects = 200_000
 const longestCachedList = 1000
 
 function nodeKey(type: string, id: string, relation: string): string {

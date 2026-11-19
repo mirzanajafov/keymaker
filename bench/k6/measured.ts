@@ -1,6 +1,6 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import { hotDocuments, hotFolderDocuments, hotSubjects, hotTargetOf } from './keys.ts'
+import { hotBurstNames, hotDocumentBursts, hotFolderDocuments, type HotTarget, hotTargetOf } from './keys.ts'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
@@ -124,28 +124,15 @@ export function orgOptions(): Options {
   }
 }
 
-const burstNames = hotDocuments.map((_, burst) => `burst${String(burst)}`)
-
-function hotDocumentBursts({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterationsScenario> {
-  const gapMs = measuredMs / hotDocuments.length
-  const burst = (startMs: number, durationMs: number): SharedIterationsScenario => ({
-    executor: 'shared-iterations',
-    vus: measuredVus,
-    iterations: hotSubjects,
-    startTime: at(startMs),
-    maxDuration: at(durationMs),
-    gracefulStop: '0s',
-  })
-  return {
-    warmUp: { ...burst(0, warmUpMs), exec: 'warmUpHotDocument', tags: { phase: 'warmUp' } },
-    ...Object.fromEntries(
-      burstNames.map((name, index) => [
-        name,
-        { ...burst(warmUpMs + index * gapMs, gapMs), exec: 'askHotDocument', env: { HOT_BURST: String(index) }, tags: { phase: 'measured' } },
-      ]),
-    ),
-  }
+function hotTarget(): HotTarget {
+  const target = hotTargetOf(setting('HOT'))
+  if (target === undefined) throw new Error(`HOT must be document or folder, got "${setting('HOT')}"`)
+  return target
 }
+
+const measuredHotScenarios = (target: HotTarget) => (target === 'document' ? hotBurstNames : ['measured'])
+
+const drainedIn = (target: HotTarget) => (target === 'document' ? ['warmUp', ...hotBurstNames] : [])
 
 function hotFolderBatches(times: Schedule): Record<string, ConstantArrivalRateScenario> {
   const rate = Number(setting('RATE'))
@@ -157,18 +144,16 @@ function hotFolderBatches(times: Schedule): Record<string, ConstantArrivalRateSc
 
 export function hotOptions(): Options {
   const times = schedule()
-  const target = hotTargetOf(setting('HOT'))
-  if (target === undefined) throw new Error(`HOT must be document or folder, got "${setting('HOT')}"`)
-  const bursts = target === 'document' ? burstNames : []
+  const target = hotTarget()
   return {
-    scenarios: { ...(target === 'document' ? hotDocumentBursts(times) : hotFolderBatches(times)), ...edges(times) },
+    scenarios: { ...(target === 'document' ? hotDocumentBursts(times.warmUpMs, measuredVus) : hotFolderBatches(times)), ...edges(times) },
     thresholds: {
       'http_req_duration{phase:measured}': ['max>=0'],
       'http_reqs{phase:measured}': ['count>=0'],
       'http_req_failed{phase:measured}': ['rate>=0'],
-      'dropped_iterations{phase:measured}': ['count>=0'],
+      ...Object.fromEntries(measuredHotScenarios(target).map((name) => [`dropped_iterations{scenario:${name}}`, ['count>=0']])),
       ...Object.fromEntries(
-        bursts.flatMap((name) => [
+        drainedIn(target).flatMap((name) => [
           [`http_reqs{scenario:${name}}`, ['count>=0']],
           [`burst_ms{scenario:${name}}`, ['max>=0']],
         ]),
@@ -270,15 +255,17 @@ export function summarizeChurn(summary: Summary): Record<string, string> {
 
 export function summarizeHot(summary: Summary): Record<string, string> {
   const values = valuesIn(summary)
-  const bursts = setting('HOT') === 'document' ? burstNames : []
+  const target = hotTarget()
+  const drain = (name: string) => ({ requests: values(`http_reqs{scenario:${name}}`).count ?? 0, drainMs: values(`burst_ms{scenario:${name}}`).max ?? 0 })
   return {
     stdout: JSON.stringify({
       latencyMs: values('http_req_duration{phase:measured}'),
       requests: values('http_reqs{phase:measured}').count ?? 0,
       failedRequests: values('http_req_failed{phase:measured}').passes ?? 0,
       wrongAnswers: values('checks').fails ?? 0,
-      dropped: values('dropped_iterations{phase:measured}').count ?? 0,
-      bursts: bursts.map((name) => ({ requests: values(`http_reqs{scenario:${name}}`).count ?? 0, drainMs: values(`burst_ms{scenario:${name}}`).max ?? 0 })),
+      dropped: measuredHotScenarios(target).reduce((sum, name) => sum + (values(`dropped_iterations{scenario:${name}}`).count ?? 0), 0),
+      warmUp: target === 'document' ? drain('warmUp') : undefined,
+      bursts: target === 'document' ? hotBurstNames.map(drain) : [],
     }),
   }
 }

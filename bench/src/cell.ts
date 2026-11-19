@@ -4,7 +4,7 @@ import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches } from './lab.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { type Accounting, accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
@@ -26,6 +26,38 @@ export interface ServiceSummary {
   cache: Record<string, number>
   cpuSeconds: number
   memoryBytes: number
+}
+
+export interface ServedRun {
+  commit: string
+  startedAt: string
+  clock: ClockOffset
+  labBusyCores: number | undefined
+  generatorCores: number
+  clockReference: number | undefined
+  service: ServiceSummary | undefined
+  quiet: QuietRun
+  postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
+}
+
+export interface Served {
+  measured: Accounting & { stats: RunStats | undefined }
+  clock: ClockOffset
+  quiet: QuietRun
+}
+
+export function servedRunOf(commit: string, startedAt: string, { measured, clock, quiet }: Served): ServedRun {
+  return {
+    commit,
+    startedAt,
+    clock,
+    labBusyCores: measured.busyCores,
+    generatorCores: measured.generatorCores,
+    clockReference: measured.reference,
+    service: measured.stats === undefined ? undefined : summaryOf(measured.stats, measured.serverMemoryBytes),
+    quiet,
+    postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
+  }
 }
 
 export interface CellResult {

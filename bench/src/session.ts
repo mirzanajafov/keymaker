@@ -231,7 +231,7 @@ function stopped(record: SessionRecord, what: string): false {
 }
 
 const runKinds = [
-  ['floor', 'floors'],
+  ['empty', 'floors'],
   ['write', 'write runs'],
   ['churn', 'churn runs'],
   ['org', 'org runs'],
@@ -240,16 +240,23 @@ const runKinds = [
 
 type RunKind = (typeof runKinds)[number][0]
 
+function measuredBy(
+  measure: Measurer,
+  run: Exclude<MeasuredRun, { check: Cell }>,
+  name: string,
+  dir: string,
+  clock: number | undefined,
+): [RunKind, Promise<Measured<{ valid: boolean }>>] {
+  if ('empty' in run) return ['empty', measure.empty(run.empty, name, dir)]
+  if ('write' in run) return ['write', measure.write(run.write, name, dir, clock)]
+  if ('churn' in run) return ['churn', measure.churn(run.churn, name, dir, clock)]
+  if ('org' in run) return ['org', measure.org(run.org, name, dir, clock)]
+  return ['hot', measure.hot(run.hot, name, dir, clock)]
+}
+
 export async function measureCells(measure: Measurer, record: SessionRecord, runs: readonly Run[], reference: string | undefined): Promise<boolean> {
   const counted: CountedCell[] = []
-  const invalid: Record<RunKind, string[]> = { floor: [], write: [], churn: [], org: [], hot: [] }
-  const kept = async (kind: RunKind, name: string, measuring: Promise<Measured<{ valid: boolean }>>): Promise<boolean> => {
-    const measured = await measuring
-    record.cells.push(measured.record)
-    if (measured.counted === undefined) return false
-    if (!measured.counted.valid) invalid[kind].push(name)
-    return true
-  }
+  const invalid = new Map<RunKind, string[]>()
   for (const run of runs) {
     const name = runName(run)
     const dir = `${record.dir}/${name}`
@@ -259,33 +266,22 @@ export async function measureCells(measure: Measurer, record: SessionRecord, run
       if (ladder.outcome.kind === 'contaminated') return stopped(record, `${name} at ${String(ladder.outcome.rate)} a second`)
       continue
     }
-    if ('org' in run) {
-      if (!(await kept('org', name, measure.org(run.org, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
+    if ('check' in run) {
+      const cell = await measure.cell(run.check, name, dir, record.firstStood?.clocks[name], 'kept')
+      record.cells.push(cell.record)
+      if (cell.counted === undefined) return stopped(record, name)
+      if (cell.counted.valid) counted.push({ name, cell: run.check, p50Ms: cell.counted.client.p50Ms, p99Ms: cell.counted.client.p99Ms })
       continue
     }
-    if ('hot' in run) {
-      if (!(await kept('hot', name, measure.hot(run.hot, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
-      continue
-    }
-    if ('churn' in run) {
-      if (!(await kept('churn', name, measure.churn(run.churn, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
-      continue
-    }
-    if ('write' in run) {
-      if (!(await kept('write', name, measure.write(run.write, name, dir, record.firstStood?.clocks[name])))) return stopped(record, name)
-      continue
-    }
-    if ('empty' in run) {
-      if (!(await kept('floor', name, measure.empty(run.empty, name, dir)))) return stopped(record, name)
-      continue
-    }
-    const cell = await measure.cell(run.check, name, dir, record.firstStood?.clocks[name], 'kept')
-    record.cells.push(cell.record)
-    if (cell.counted === undefined) return stopped(record, name)
-    if (cell.counted.valid) counted.push({ name, cell: run.check, p50Ms: cell.counted.client.p50Ms, p99Ms: cell.counted.client.p99Ms })
+    const [kind, measuring] = measuredBy(measure, run, name, dir, record.firstStood?.clocks[name])
+    const measured = await measuring
+    record.cells.push(measured.record)
+    if (measured.counted === undefined) return stopped(record, name)
+    if (!measured.counted.valid) invalid.set(kind, [...(invalid.get(kind) ?? []), name])
   }
   for (const [kind, label] of runKinds) {
-    if (invalid[kind].length > 0) record.problems.push(`these ${label} weren't valid: ${invalid[kind].join(', ')}`)
+    const names = invalid.get(kind)
+    if (names !== undefined) record.problems.push(`these ${label} weren't valid: ${names.join(', ')}`)
   }
   if (reference !== undefined) record.relative = relativeTo(reference, counted)
   return true
