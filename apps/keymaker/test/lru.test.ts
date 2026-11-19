@@ -31,6 +31,21 @@ describe('the LRU', () => {
     expect([lru.get('a'), lru.get('b'), lru.get('c')]).toEqual([1, undefined, 3])
   })
 
+  it('counts every entry it evicted to stay under capacity, and none for a re-set or a get', () => {
+    const lru = new Lru<number>(2)
+    lru.set('a', 1)
+    lru.set('b', 2)
+    lru.set('b', 3)
+    lru.get('a')
+
+    expect(lru.evictions).toBe(0)
+
+    lru.set('c', 4)
+    lru.set('d', 5)
+
+    expect(lru.evictions).toBe(2)
+  })
+
   it('bounds the total weight, so one heavy entry pushes out several light ones', () => {
     const lru = new Lru<string[]>(5, (list) => list.length)
     lru.set('a', ['1'])

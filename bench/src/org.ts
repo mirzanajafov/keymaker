@@ -1,13 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hotDocuments, hotFolder, hotSubjects, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf } from './cell.ts'
+import { hotDocuments, hotFolder, hotFolderBatches, hotSubjects, hotUser, oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, hotFolderRate, hotFolderSeconds, type OrgCell, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type OrgCell, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
-import { type CacheOccupancy, cachedAnswers, cachedSubjects } from '@keymaker/service/check/checker'
+import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
@@ -36,6 +36,7 @@ export interface OrgResult extends ServedRun {
   allowedShare: number
   checks: ClientResult | undefined
   writes: WriteClient['writes'] & { perSecond: number }
+  service: ServiceSummary | undefined
   caches: CacheGrowth | undefined
 }
 
@@ -78,10 +79,8 @@ async function oracleAnswers(questions: readonly Asked[]): Promise<boolean[]> {
   return answers
 }
 
-const userAt = (index: number) => `u_${String(index)}`
-
-const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => userAt(sample * oracleEvery))
-const hotFolderUsers = Array.from({ length: hotFolderRate * hotFolderSeconds }, (_, batch) => userAt(batch))
+const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => hotUser(sample * oracleEvery))
+const hotFolderUsers = Array.from({ length: hotFolderBatches }, (_, batch) => hotUser(batch))
 
 export interface OrgReadsPlan {
   pairs: OrgPair[]
@@ -131,12 +130,8 @@ export async function orgQuestionsIn(lab: Lab, dir: string, needs: OrgNeeds): Pr
 }
 
 export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth {
-  const { after } = checks.occupancy
-  return {
-    occupancy: checks.occupancy,
-    heapUsedBytes,
-    atCapacity: { answers: after.answerEntries >= cachedAnswers, sharedReads: after.sharedReadWeight >= cachedSubjects },
-  }
+  const { change } = checks.occupancy
+  return { occupancy: checks.occupancy, heapUsedBytes, atCapacity: { answers: change.answerEvictions > 0, sharedReads: change.sharedReadEvictions > 0 } }
 }
 
 export function allowedShareOf({ expected }: OrgQuestions, { rate, seconds }: OrgCell): number {
@@ -171,6 +166,7 @@ export async function runOrgCell(
     result: {
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
+      service: serviceOf(served.measured),
       valid: orgNotValidBecause(client, stats === undefined) === undefined,
       allowedShare: allowedShareOf(questions, cell),
       checks: client.reads,

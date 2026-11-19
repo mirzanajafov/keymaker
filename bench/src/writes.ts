@@ -1,9 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { ClockOffset } from './clock.ts'
-import { type Outcome, rerunInAttempts } from './cell.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf } from './cell.ts'
 import { type ClientResult, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
 import { adminUrl, type Lab } from './lab.ts'
-import type { QuietRun, Sampling } from './sampling.ts'
+import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { accounted, databaseOf, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, statsDuring } from './stats.ts'
@@ -17,22 +16,14 @@ export interface WalCounters {
 
 export type WriteService = { scheme: 'a'; cpuSeconds: number; poolWait: Latency } | { scheme: 'b'; cpuSeconds: number }
 
-export interface WriteResult {
+export interface WriteResult extends ServedRun {
   cell: WriteLoad
-  commit: string
-  startedAt: string
-  clock: ClockOffset
-  labBusyCores: number | undefined
-  generatorCores: number
-  clockReference: number | undefined
   valid: boolean
   writes: Latencies & { perSecond: number; requests: number; failedRequests: number }
   reads: ClientResult | undefined
   wal: WalCounters & { flushesPerWrite: number | undefined }
   service: WriteService | undefined
   serverMemoryBytes: number
-  quiet: QuietRun
-  postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
 export const writePoolSize = 64
@@ -81,7 +72,7 @@ export async function runWriteCell(
       ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' }, poolSize: writePoolSize } }
       : { bprototype: { world: writeWorld, poolSize: writePoolSize } }
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
+  const served = await measuredOn(lab, sampling, server, async () => {
     const walBefore = await walCounters(adminUrl)
     const counted = await accounted(
       lab,
@@ -97,19 +88,15 @@ export async function runWriteCell(
     const wal = { bytes: walAfter.bytes - walBefore.bytes, flushes: walAfter.flushes - walBefore.flushes }
     return { measured: { ...counted.measured, wal }, clockReference: counted.clockReference }
   })
+  const { measured } = served
   const { writes, reads } = measured.client
   if (reads !== undefined && reads.wrongAnswers > 0)
     throw new Error(`the service answered ${String(reads.wrongAnswers)} checks of ${writeWorld} wrong while writes ran`)
   const { service } = measured
   return {
     result: {
+      ...servedRunOf(lab.commit, startedAt, served),
       cell,
-      commit: lab.commit,
-      startedAt,
-      clock,
-      labBusyCores: measured.busyCores,
-      generatorCores: measured.generatorCores,
-      clockReference: measured.reference,
       valid:
         writesNotValidBecause(writes) === undefined &&
         (cell.readsRate === undefined || (reads !== undefined && notValidBecause(reads, false) === undefined)) &&
@@ -119,8 +106,6 @@ export async function runWriteCell(
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },
       service,
       serverMemoryBytes: measured.serverMemoryBytes,
-      quiet,
-      postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
     },
   }
 }

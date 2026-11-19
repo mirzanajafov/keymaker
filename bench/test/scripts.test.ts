@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { anchor, churnLoad, e4Runs, experiment, experiments, floor, type MeasuredRun } from '../src/experiments.ts'
 import { k6Environment } from '../src/k6.ts'
+import { shortestRunSeconds } from '../src/sampling.ts'
 import { checksScript, churnScript, e4RateToCheck, emptyScript, hotScript, orgScript, scriptOf, sessionScripts, stepOf, writesScript } from '../src/scripts.ts'
 
 const readsDir = '/shared/org-questions'
@@ -43,7 +44,7 @@ describe("a run's k6 settings", () => {
     expect(hotScript({ target: 'document', dedup: true }, readsDir)).toEqual({
       script: 'hot.ts',
       settings: { SERVICE_URL: 'http://keymaker:3160', READS_DIR: readsDir, HOT: 'document' },
-      seconds: 51,
+      seconds: shortestRunSeconds,
     })
     expect(hotScript({ target: 'folder', dedup: false }, readsDir)).toMatchObject({ settings: { HOT: 'folder', RATE: '2' }, seconds: 70 })
   })

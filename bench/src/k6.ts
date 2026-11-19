@@ -102,21 +102,17 @@ export interface Drain {
 }
 
 export interface HotClient extends ClientResult {
-  warmUp: Drain | undefined
+  warmUp: Drain
   bursts: Drain[]
 }
 
 export type HotRun = ServiceRun<HotClient>
 
-export const hotFolderRate = 2
-
-export const hotFolderSeconds = 70
-
 export type OrgRun = ServiceRun<WriteClient>
 
 export const orgChecksPerWrite = 100
 
-const warmUpSeconds = 2
+export const warmUpSeconds = 2
 
 function number(fields: Record<string, unknown>, name: string): number {
   const value = fields[name]
@@ -170,7 +166,7 @@ export function parseHotSummary(text: string): HotClient {
     const counts = fieldsOf(burst)
     return { requests: number(counts, 'requests'), drainMs: number(counts, 'drainMs') }
   }
-  return { ...clientIn(fields), warmUp: warmUp === undefined ? undefined : drainOf(warmUp), bursts: bursts.map(drainOf) }
+  return { ...clientIn(fields), warmUp: drainOf(warmUp), bursts: bursts.map(drainOf) }
 }
 
 export function parseChurnSummary(text: string): ChurnClient {

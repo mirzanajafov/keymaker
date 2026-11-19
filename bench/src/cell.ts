@@ -35,13 +35,12 @@ export interface ServedRun {
   labBusyCores: number | undefined
   generatorCores: number
   clockReference: number | undefined
-  service: ServiceSummary | undefined
   quiet: QuietRun
   postgres: { cpuSecondsWholeRun: number; memoryBytes: number }
 }
 
 export interface Served {
-  measured: Accounting & { stats: RunStats | undefined }
+  measured: Accounting
   clock: ClockOffset
   quiet: QuietRun
 }
@@ -54,29 +53,21 @@ export function servedRunOf(commit: string, startedAt: string, { measured, clock
     labBusyCores: measured.busyCores,
     generatorCores: measured.generatorCores,
     clockReference: measured.reference,
-    service: measured.stats === undefined ? undefined : summaryOf(measured.stats, measured.serverMemoryBytes),
     quiet,
     postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6, memoryBytes: measured.postgresMemoryBytes },
   }
 }
 
-export interface CellResult {
+export function serviceOf({ stats, serverMemoryBytes }: { stats: RunStats | undefined; serverMemoryBytes: number }): ServiceSummary | undefined {
+  return stats === undefined ? undefined : summaryOf(stats, serverMemoryBytes)
+}
+
+export interface CellResult extends ServedRun {
   cell: Cell
-  commit: string
-  startedAt: string
-  clock: ClockOffset
-  labBusyCores: number | undefined
-  generatorCores: number
-  clockReference: number | undefined
   valid: boolean
   client: ClientResult
   service: ServiceSummary | undefined
-  quiet: QuietRun
-  postgres: {
-    cpuSecondsWholeRun: number
-    memoryBytes: number
-    settings: Record<string, string>
-  }
+  postgres: ServedRun['postgres'] & { settings: Record<string, string> }
 }
 
 const noiseRetries = 3
@@ -91,7 +82,7 @@ export async function runCell(
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
+  const served = await measuredOn(lab, sampling, server, async () => {
     const counted = await accounted(lab, server, () => runChecks(lab, k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
@@ -99,30 +90,21 @@ export async function runCell(
     )
     return { measured: { ...counted.measured, settings }, clockReference: counted.clockReference }
   })
+  const { measured } = served
   const { client } = measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
 
-  const { stats } = measured
+  const base = servedRunOf(lab.commit, startedAt, served)
   return {
     result: {
+      ...base,
       cell,
-      commit: lab.commit,
-      startedAt,
-      clock,
-      labBusyCores: measured.busyCores,
-      generatorCores: measured.generatorCores,
-      clockReference: measured.reference,
-      valid: notValidBecause(client, stats === undefined) === undefined,
+      valid: notValidBecause(client, measured.stats === undefined) === undefined,
       client,
-      service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),
-      quiet,
-      postgres: {
-        cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6,
-        memoryBytes: measured.postgresMemoryBytes,
-        settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])),
-      },
+      service: serviceOf(measured),
+      postgres: { ...base.postgres, settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])) },
     },
-    stats,
+    stats: measured.stats,
   }
 }
 

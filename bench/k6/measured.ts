@@ -1,6 +1,16 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import { hotBurstNames, hotDocumentBursts, hotFolderDocuments, type HotTarget, hotTargetOf } from './keys.ts'
+import {
+  hotBurstNames,
+  hotDocuments,
+  hotFolderDocuments,
+  hotFolderWarmUpBatches,
+  hotLeadInMs,
+  hotSubjects,
+  type HotTarget,
+  hotTargetOf,
+  hotWarmUpChecks,
+} from './keys.ts'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
@@ -138,20 +148,40 @@ export function hotTarget(): HotTarget {
 
 const measuredHotScenarios = (target: HotTarget) => (target === 'document' ? hotBurstNames : ['measured'])
 
-const drainedIn = (target: HotTarget) => (target === 'document' ? ['warmUp', ...hotBurstNames] : [])
+const drainedIn = (target: HotTarget) => (target === 'document' ? ['warmUp', ...hotBurstNames] : ['warmUp'])
 
-function hotFolderBatches(times: Schedule): Record<string, ConstantArrivalRateScenario> {
-  const rate = countSetting('RATE')
+function burst(exec: string, startMs: number, durationMs: number, iterations: number, vus: number): SharedIterationsScenario {
+  return { executor: 'shared-iterations', exec, vus, iterations, startTime: at(startMs), maxDuration: at(durationMs), gracefulStop: '0s' }
+}
+
+function hotDocumentBursts({ warmUpMs, measuredMs }: Schedule): Record<string, SharedIterationsScenario> {
+  const slotMs = (measuredMs - hotLeadInMs) / hotDocuments.length
   return {
-    warmUp: { ...arrivals('askHotFolder', rate, 0, times.warmUpMs, batchVus), tags: { phase: 'warmUp' } },
-    measured: { ...arrivals('askHotFolder', rate, times.warmUpMs, times.measuredMs, batchVus), tags: { phase: 'measured' } },
+    warmUp: { ...burst('warmUpHotDocument', 0, warmUpMs, hotWarmUpChecks, measuredVus), tags: { phase: 'warmUp' } },
+    ...Object.fromEntries(
+      hotBurstNames.map((name, index) => [
+        name,
+        {
+          ...burst('askHotDocument', warmUpMs + hotLeadInMs + index * slotMs, slotMs, hotSubjects, measuredVus),
+          env: { HOT_BURST: String(index) },
+          tags: { phase: 'measured' },
+        },
+      ]),
+    ),
+  }
+}
+
+function hotFolderBatches(times: Schedule): Record<string, SharedIterationsScenario | ConstantArrivalRateScenario> {
+  return {
+    warmUp: { ...burst('askHotFolder', 0, times.warmUpMs, hotFolderWarmUpBatches, hotFolderWarmUpBatches), tags: { phase: 'warmUp' } },
+    measured: { ...arrivals('askHotFolder', countSetting('RATE'), times.warmUpMs, times.measuredMs, batchVus), tags: { phase: 'measured' } },
   }
 }
 
 export function hotOptions(target: HotTarget): Options {
   const times = schedule()
   return {
-    scenarios: { ...(target === 'document' ? hotDocumentBursts(times.warmUpMs, measuredVus) : hotFolderBatches(times)), ...edges(times) },
+    scenarios: { ...(target === 'document' ? hotDocumentBursts(times) : hotFolderBatches(times)), ...edges(times) },
     thresholds: {
       'http_req_duration{phase:measured}': ['max>=0'],
       'http_reqs{phase:measured}': ['count>=0'],
@@ -270,7 +300,7 @@ export const summarizeHot =
         failedRequests: values('http_req_failed{phase:measured}').passes ?? 0,
         wrongAnswers: values('checks').fails ?? 0,
         dropped: measuredHotScenarios(target).reduce((sum, name) => sum + (values(`dropped_iterations{scenario:${name}}`).count ?? 0), 0),
-        warmUp: target === 'document' ? drain('warmUp') : undefined,
+        warmUp: drain('warmUp'),
         bursts: target === 'document' ? hotBurstNames.map(drain) : [],
       }),
     }

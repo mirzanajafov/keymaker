@@ -25,7 +25,14 @@ function someStats(evaluationMs: number[], checkQueries: number, answerHits: num
     checks: {
       evaluation: aHistogram(...evaluationMs),
       cache: { answerHits },
-      occupancy: { answerEntries: answerHits, sharedReadEntries: 1, sharedReadSubjects: 3, sharedReadWeight: 4 },
+      occupancy: {
+        answerEntries: answerHits,
+        sharedReadEntries: 1,
+        sharedReadSubjects: 3,
+        sharedReadWeight: 4,
+        answerEvictions: checkQueries,
+        sharedReadEvictions: 0,
+      },
     },
     database: { checkQueries, poolWait: aHistogram(0.02) },
     groupIndex,
@@ -48,8 +55,8 @@ describe("a run's service stats", () => {
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
     expect(run.checkSnapshots.minimize_latency).toEqual({ window: 30, head: 0, zookie: 0, exact: 0, horizon: 0 })
     expect(run.checks.occupancy).toEqual({
-      after: { answerEntries: 7, sharedReadEntries: 1, sharedReadSubjects: 3, sharedReadWeight: 4 },
-      change: { answerEntries: 4, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0 },
+      after: { answerEntries: 7, sharedReadEntries: 1, sharedReadSubjects: 3, sharedReadWeight: 4, answerEvictions: 40, sharedReadEvictions: 0 },
+      change: { answerEntries: 4, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0, answerEvictions: 30, sharedReadEvictions: 0 },
     })
     expect(run.heapUsedBytes).toEqual({ after: 4e6, change: 3e6 })
   })

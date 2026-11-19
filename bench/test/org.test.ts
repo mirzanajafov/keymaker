@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { hotDocumentBursts, hotDocumentSeconds, hotDocuments, hotFolder, hotWarmUpDocument } from '../k6/keys.ts'
-import { hotServer } from '../src/hot.ts'
+import { hotDocuments, hotFolder, hotLeadInMs, hotWarmUpDocument } from '../k6/keys.ts'
+import { hotNotValidBecause, hotServer } from '../src/hot.ts'
 import { e4Runs, experiment } from '../src/experiments.ts'
-import { parseHotSummary } from '../src/k6.ts'
+import { type HotClient, parseHotSummary } from '../src/k6.ts'
 import { cacheGrowthOf } from '../src/org.ts'
 import { measureCells, newSession, orgNeedsOf } from '../src/session.ts'
+import { shortestRunSeconds } from '../src/sampling.ts'
+import { hotScript } from '../src/scripts.ts'
 import { runName } from '../src/session-rules.ts'
 import { statsSince } from '../src/stats.ts'
 import { orgReads, orgSeed, orgWorld } from '../src/worlds.ts'
@@ -63,26 +65,12 @@ describe("E4's cells", () => {
     expect(hottest.slice(0, 6)).toEqual([...hotDocuments, hotWarmUpDocument])
   })
 
-  it('warm up with a burst small enough to drain, then give each hot document a 10 s slot of its own after a lead-in', () => {
-    const scenarios = hotDocumentBursts(2000, 200)
-    const slots = Object.entries(scenarios).map(([name, { exec, iterations, startTime, maxDuration, gracefulStop }]) => [
-      name,
-      exec,
-      iterations,
-      startTime,
-      maxDuration,
-      gracefulStop,
-    ])
+  it('measure each hot cell for at least as long as the quiet check needs, the hot document in five slots of over 10 s after a lead-in', () => {
+    const document = hotScript({ target: 'document', dedup: true }, '/reads')
+    const folder = hotScript({ target: 'folder', dedup: true }, '/reads')
 
-    expect(slots).toEqual([
-      ['warmUp', 'warmUpHotDocument', 1000, '0ms', '2000ms', '0s'],
-      ['burst0', 'askHotDocument', 10_000, '3000ms', '10000ms', '0s'],
-      ['burst1', 'askHotDocument', 10_000, '13000ms', '10000ms', '0s'],
-      ['burst2', 'askHotDocument', 10_000, '23000ms', '10000ms', '0s'],
-      ['burst3', 'askHotDocument', 10_000, '33000ms', '10000ms', '0s'],
-      ['burst4', 'askHotDocument', 10_000, '43000ms', '10000ms', '0s'],
-    ])
-    expect(2000 + hotDocumentSeconds * 1000).toBe(53_000)
+    expect([document.seconds, folder.seconds].every((seconds) => seconds >= shortestRunSeconds)).toBe(true)
+    expect((document.seconds * 1000 - hotLeadInMs) / hotDocuments.length).toBeGreaterThan(10_000)
   })
 
   it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {
@@ -108,9 +96,52 @@ describe("E4's cells", () => {
 })
 
 describe('a hot cell', () => {
+  const aClient = (overrides: Partial<HotClient> = {}): HotClient => ({
+    p50Ms: 2,
+    p99Ms: 9,
+    p999Ms: 14,
+    maxMs: 30,
+    requests: 50_000,
+    failedRequests: 0,
+    wrongAnswers: 0,
+    dropped: 0,
+    warmUp: { requests: 1000, drainMs: 400 },
+    bursts: Array.from({ length: 5 }, () => ({ requests: 10_000, drainMs: 1800 })),
+    ...overrides,
+  })
+
+  it('is valid when its warm-up drained, every burst finished and nothing failed, dropped or went unread', () => {
+    expect(hotNotValidBecause(aClient(), 'document', false)).toBeUndefined()
+    expect(hotNotValidBecause(aClient({ warmUp: { requests: 400, drainMs: 900 }, bursts: [] }), 'folder', false)).toBeUndefined()
+  })
+
+  it('names each reason it is not', () => {
+    const unfinished = [
+      { requests: 10_000, drainMs: 1800 },
+      { requests: 9_000, drainMs: 12_800 },
+    ]
+
+    expect(hotNotValidBecause(aClient({ warmUp: { requests: 999, drainMs: 2000 } }), 'document', false)).toBe('the warm-up drained 999 of its 1000 checks')
+    expect(hotNotValidBecause(aClient({ warmUp: { requests: 200, drainMs: 2000 }, bursts: [] }), 'folder', false)).toBe(
+      'the warm-up drained 200 of its 400 checks',
+    )
+    expect(hotNotValidBecause(aClient({ bursts: unfinished }), 'document', false)).toBe("1 of 2 bursts didn't finish")
+    expect(hotNotValidBecause(aClient({ failedRequests: 3, dropped: 2 }), 'folder', true)).toBe(
+      '2 dropped iterations, 3 failed requests, a stats read at an edge of the measured part failed',
+    )
+  })
+
   it("reads its checks and each burst's requests and drain time from k6's summary", () => {
     const latencyMs = { med: 2, 'p(99)': 9, 'p(99.9)': 14, max: 30 }
-    const summary = { latencyMs, requests: 50_000, failedRequests: 0, wrongAnswers: 0, dropped: 0, bursts: [{ requests: 10_000, drainMs: 1800 }] }
+    const summary = {
+      latencyMs,
+      requests: 50_000,
+      failedRequests: 0,
+      wrongAnswers: 0,
+      dropped: 0,
+      warmUp: { requests: 1000, drainMs: 400 },
+      bursts: [{ requests: 10_000, drainMs: 1800 }],
+    }
 
     expect(parseHotSummary(JSON.stringify(summary))).toEqual({
       p50Ms: 2,
@@ -121,17 +152,19 @@ describe('a hot cell', () => {
       failedRequests: 0,
       wrongAnswers: 0,
       dropped: 0,
+      warmUp: { requests: 1000, drainMs: 400 },
       bursts: [{ requests: 10_000, drainMs: 1800 }],
     })
   })
 })
 
 describe("an org cell's cache growth", () => {
-  const occupancy = (answerEntries: number, sharedReadSubjects: number) => ({
+  const occupancy = (answerEntries: number, sharedReadSubjects: number, evictions = { answerEvictions: 0, sharedReadEvictions: 0 }) => ({
     answerEntries,
     sharedReadEntries: 0,
     sharedReadSubjects,
     sharedReadWeight: sharedReadSubjects,
+    ...evictions,
   })
 
   it("keeps the heap's change beside each cache's entries, with no ratio between them", () => {
@@ -145,9 +178,13 @@ describe("an org cell's cache growth", () => {
     })
   })
 
-  it('flags a cache that reached its capacity, since evicted entries still on the heap make its growth meaningless', () => {
-    const full = aServiceStats({ checks: { occupancy: occupancy(100_000, 200_000) }, heapUsedBytes: 9e7 })
+  it('flags a cache that evicted during the run, since evicted entries still on the heap make its growth meaningless', () => {
+    const before = aServiceStats({ checks: { occupancy: occupancy(99_000, 199_000, { answerEvictions: 10, sharedReadEvictions: 5 }) }, heapUsedBytes: 9e7 })
+    const answersEvicted = aServiceStats({
+      checks: { occupancy: occupancy(100_000, 199_990, { answerEvictions: 400, sharedReadEvictions: 5 }) },
+      heapUsedBytes: 9e7,
+    })
 
-    expect(cacheGrowthOf(statsSince(full, full)).atCapacity).toEqual({ answers: true, sharedReads: true })
+    expect(cacheGrowthOf(statsSince(before, answersEvicted)).atCapacity).toEqual({ answers: true, sharedReads: false })
   })
 })

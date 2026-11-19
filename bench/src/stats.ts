@@ -80,6 +80,8 @@ function occupancySince(before: CacheOccupancy, after: CacheOccupancy): CacheOcc
     sharedReadEntries: after.sharedReadEntries - before.sharedReadEntries,
     sharedReadSubjects: after.sharedReadSubjects - before.sharedReadSubjects,
     sharedReadWeight: after.sharedReadWeight - before.sharedReadWeight,
+    answerEvictions: after.answerEvictions - before.answerEvictions,
+    sharedReadEvictions: after.sharedReadEvictions - before.sharedReadEvictions,
   }
 }
 

@@ -1,6 +1,6 @@
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { IndexEntries } from '@keymaker/service/groups/group-index'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf } from './cell.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
 import type { Sampling } from './sampling.ts'
@@ -23,6 +23,7 @@ export interface ChurnResult extends ServedRun {
   valid: boolean
   writes: Latencies & { perSecond: number; requests: number; failedRequests: number; dropped: number }
   checks: { allowed: ClientResult; denied: ClientResult }
+  service: ServiceSummary | undefined
   index: IndexSummary | undefined
 }
 
@@ -63,6 +64,7 @@ export async function runChurnCell(
     result: {
       ...servedRunOf(lab.commit, startedAt, served),
       load,
+      service: serviceOf(served.measured),
       valid:
         writesNotValidBecause(writes) === undefined &&
         notValidBecause(allowed, statsReadFailed) === undefined &&

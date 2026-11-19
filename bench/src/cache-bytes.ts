@@ -9,23 +9,37 @@ const { gc } = globalThis
 if (gc === undefined) throw new Error('run with --expose-gc, so the heap is read after a full collection on both sides of a fill')
 const collect = gc
 
+type Kind = 'document' | 'folder' | 'group'
+
 const random = new Random(5)
-const pickers = {
+const pickers: Record<Kind | 'user', () => number> = {
   document: zipf(orgSizes.documents, random),
   folder: zipf(orgSizes.folders, random),
   group: zipf(orgSizes.groups, random),
   user: zipf(orgSizes.users, random),
 }
-const askedAbout = [
-  ['document', 'd', 'view'],
-  ['document', 'd', 'edit'],
-  ['folder', 'f', 'view'],
-  ['folder', 'f', 'edit'],
-  ['group', 'g', 'member'],
-] as const
+const prefixes: Record<Kind, string> = { document: 'd', folder: 'f', group: 'g' }
+const answered: readonly (readonly [Kind, string])[] = [
+  ['document', 'view'],
+  ['document', 'edit'],
+  ['folder', 'view'],
+  ['folder', 'edit'],
+  ['group', 'member'],
+]
+const stored: readonly (readonly [Kind, string])[] = [
+  ['document', 'viewer'],
+  ['document', 'editor'],
+  ['document', 'folder'],
+  ['document', 'banned'],
+  ['folder', 'parent'],
+  ['folder', 'viewer'],
+  ['group', 'member'],
+]
 const emptyEntries = 100_000
 const listEntries = 10_000
 const subjectsPerList = 10
+
+const fresh = (text: string) => Buffer.from(text).toString()
 
 function heapAfterCollecting(): number {
   collect()
@@ -33,42 +47,40 @@ function heapAfterCollecting(): number {
   return getHeapStatistics().used_heap_size
 }
 
-function revisionOf(entry: number): string {
-  return `${String(1200 + (entry % 7))}|`
+function objectOf(entry: number, relations: readonly (readonly [Kind, string])[]): { key: string; id: string } {
+  const [type, relation] = relations[entry % relations.length] ?? ['group', 'member']
+  const id = `${prefixes[type]}_${String(pickers[type]())}`
+  return { key: `${String(1200 + (entry % 7))}|${type}:${id}#${relation}`, id }
 }
 
-function objectOf(entry: number): { key: string; type: string; id: string } {
-  const [type, prefix, relation] = askedAbout[entry % askedAbout.length] ?? askedAbout[0]
-  const id = `${prefix}_${String(pickers[type]())}`
-  return { key: `${revisionOf(entry)}${type}:${id}#${relation}`, type, id }
+function heldBy(id: string): HeldSubject[] {
+  return Array.from({ length: subjectsPerList }, () => ({
+    objectId: fresh(id),
+    subject: { type: fresh('user'), id: fresh(`u_${String(pickers.user())}`), relation: fresh('') },
+  }))
 }
 
-function heldBy(id: string, count: number): HeldSubject[] {
-  return Array.from({ length: count }, () => ({ objectId: `${id}`, subject: { type: 'user', id: `u_${String(pickers.user())}`, relation: '' } }))
-}
-
-function grown<T extends { count: number }>(fill: () => T): { bytes: number; entries: number } {
+function grown(fill: () => { count: number }): { bytes: number; entries: number } {
   const before = heapAfterCollecting()
   const filled = fill()
-  const bytes = heapAfterCollecting() - before
-  return { bytes, entries: filled.count }
+  return { bytes: heapAfterCollecting() - before, entries: filled.count }
 }
 
 const answers = grown(() => {
   const lru = new Lru<boolean>(cachedAnswers)
-  for (let entry = 0; entry < cachedAnswers; entry += 1) lru.set(`${objectOf(entry).key}@user:u_${String(pickers.user())}`, entry % 2 === 0)
+  for (let entry = 0; entry < cachedAnswers; entry += 1) lru.set(`${objectOf(entry, answered).key}@user:u_${String(pickers.user())}`, entry % 2 === 0)
   return lru
 })
 const emptyReads = grown(() => {
   const lru = new Lru<HeldSubject[]>(emptyEntries)
-  for (let entry = 0; entry < emptyEntries; entry += 1) lru.set(`${objectOf(entry).key}|usersets`, [])
+  for (let entry = 0; entry < emptyEntries; entry += 1) lru.set(`${objectOf(entry, stored).key}|usersets`, [])
   return lru
 })
 const listReads = grown(() => {
   const lru = new Lru<HeldSubject[]>(listEntries)
   for (let entry = 0; entry < listEntries; entry += 1) {
-    const { key, id } = objectOf(entry)
-    lru.set(`${key}|objects`, heldBy(id, subjectsPerList))
+    const { key, id } = objectOf(entry, stored)
+    lru.set(`${key}|objects`, heldBy(id))
   }
   return lru
 })

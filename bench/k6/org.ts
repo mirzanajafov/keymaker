@@ -16,7 +16,9 @@ const questions = new SharedArray('questions', () =>
 )
 const expected = new SharedArray('expected', () => listIn(readsDir, 'expected.json', isAnswer))
 const folders = new SharedArray('folders', () => listIn(readsDir, 'folders.json', (item) => typeof item === 'string'))
-const consistency = { mode: setting('CONSISTENCY') }
+const mode = setting('CONSISTENCY')
+if (mode !== 'minimize_latency' && mode !== 'fully_consistent') throw new Error(`CONSISTENCY must be minimize_latency or fully_consistent, got "${mode}"`)
+const consistency = { mode }
 const warmUpFrom = countSetting('RATE') * countSetting('SECONDS')
 
 export const options = orgOptions()

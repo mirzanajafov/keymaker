@@ -1,12 +1,10 @@
 import type { Cell } from './cell.ts'
-import { hotDocumentSeconds } from '../k6/keys.ts'
+import { hotFolderRate, hotFolderSeconds } from '../k6/keys.ts'
 import { anchor, e4Runs, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
 import {
   type ChurnLoad,
   type EmptyTarget,
   type HotCell,
-  hotFolderRate,
-  hotFolderSeconds,
   k6Environment,
   type K6Script,
   type OrgCell,
@@ -15,6 +13,7 @@ import {
   type WriteLoad,
 } from './k6.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab } from './lab.ts'
+import { shortestRunSeconds } from './sampling.ts'
 import { type SmallWorld, smallWorld, writeWorld } from './worlds.ts'
 
 export interface Scripted<R extends MeasuredRun> {
@@ -83,9 +82,14 @@ export function orgScript({ rate, seconds, freshness }: OrgCell, readsDir: strin
 
 export function hotScript({ target }: HotCell, readsDir: string): K6Script {
   const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, HOT: target }
-  return target === 'document'
-    ? { script: 'hot.ts', settings, seconds: hotDocumentSeconds }
-    : { script: 'hot.ts', settings: { ...settings, RATE: String(hotFolderRate) }, seconds: hotFolderSeconds }
+  const k6 =
+    target === 'document'
+      ? { script: 'hot.ts', settings, seconds: shortestRunSeconds }
+      : { script: 'hot.ts', settings: { ...settings, RATE: String(hotFolderRate) }, seconds: hotFolderSeconds }
+  if (k6.seconds < shortestRunSeconds) {
+    throw new Error(`the hot ${target}'s measured part is ${String(k6.seconds)} s, under the ${String(shortestRunSeconds)} s the quiet check needs`)
+  }
+  return k6
 }
 
 export function emptyScript(target: EmptyTarget): K6Script {

@@ -108,6 +108,8 @@ export interface CacheOccupancy {
   sharedReadEntries: number
   sharedReadSubjects: number
   sharedReadWeight: number
+  answerEvictions: number
+  sharedReadEvictions: number
 }
 
 interface CheckerOptions {
@@ -121,7 +123,7 @@ export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
 export const cachedAnswers = 100_000
-export const cachedSubjects = 200_000
+const cachedSubjects = 200_000
 const longestCachedList = 1000
 
 function nodeKey(type: string, id: string, relation: string): string {
@@ -242,6 +244,8 @@ export class Checker {
       sharedReadEntries: this.sharedReads.count,
       sharedReadSubjects: this.sharedReads.items,
       sharedReadWeight: this.sharedReads.weight,
+      answerEvictions: this.answers.evictions,
+      sharedReadEvictions: this.sharedReads.evictions,
     }
   }
 

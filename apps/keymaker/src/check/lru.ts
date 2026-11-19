@@ -12,6 +12,7 @@ export class Lru<V> {
   private oldest: Entry<V> | undefined
   private total = 0
   private itemTotal = 0
+  private evicted = 0
 
   constructor(
     private readonly capacity: number,
@@ -29,6 +30,10 @@ export class Lru<V> {
 
   get items(): number {
     return this.itemTotal
+  }
+
+  get evictions(): number {
+    return this.evicted
   }
 
   get(key: string): V | undefined {
@@ -54,7 +59,10 @@ export class Lru<V> {
       this.total += weight
       this.itemTotal += this.itemsIn(value)
     }
-    while (this.oldest && this.total > this.capacity) this.remove(this.oldest)
+    while (this.oldest && this.total > this.capacity) {
+      this.remove(this.oldest)
+      this.evicted += 1
+    }
   }
 
   private remove(entry: Entry<V>): void {

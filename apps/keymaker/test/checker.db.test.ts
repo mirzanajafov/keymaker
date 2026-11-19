@@ -405,16 +405,30 @@ describe('deduplication', () => {
     expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth.queries, afterBoth.answerHits + 1])
   })
 
-  it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects', async () => {
+  it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects, and what they evicted', async () => {
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
     const { checker } = aCheckerWith(url, { source: viewersThroughGroups })
 
-    expect(checker.occupancy()).toEqual({ answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0 })
+    expect(checker.occupancy()).toEqual({
+      answerEntries: 0,
+      sharedReadEntries: 0,
+      sharedReadSubjects: 0,
+      sharedReadWeight: 0,
+      answerEvictions: 0,
+      sharedReadEvictions: 0,
+    })
     await checker.check(question('document:plan#view@user:bob'), head)
     await checker.check(question('document:plan#view@user:carol'), head)
 
-    expect(checker.occupancy()).toEqual({ answerEntries: 6, sharedReadEntries: 2, sharedReadSubjects: 1, sharedReadWeight: 2 })
+    expect(checker.occupancy()).toEqual({
+      answerEntries: 6,
+      sharedReadEntries: 2,
+      sharedReadSubjects: 1,
+      sharedReadWeight: 2,
+      answerEvictions: 0,
+      sharedReadEvictions: 0,
+    })
   })
 
   it('walks a traced check itself while the same question is in flight', async () => {
