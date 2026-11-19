@@ -1,5 +1,5 @@
 import { groupModes } from '@keymaker/service/config'
-import { type ChurnMode, churnModes, hotTargets } from '../k6/keys.ts'
+import { type ChurnMode, churnModes, freshSettledAfterMs, hotTargets, settledAfterMs } from '../k6/keys.ts'
 import type { Cell } from './cell.ts'
 import type { ChurnLoad, EmptyTarget, Freshness, HotCell, OrgCell, WriteLoad } from './k6.ts'
 
@@ -57,13 +57,15 @@ const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[])
 const freshnesses: Freshness[] = ['fully_consistent', { quantumMs: 100 }, { quantumMs: 1000 }, { quantumMs: 5000 }, { quantumMs: 10_000 }]
 
 const e4Runs = (rate: number): Run[] => [
-  ...freshnesses.map((freshness) => ({ org: { rate, seconds: 70, freshness, dedup: true, freshShare: 0 } })),
+  ...freshnesses.map((freshness) => ({ org: { rate, seconds: 70, freshness, dedup: true, freshShare: 0, settleMs: settledAfterMs } })),
   ...hotTargets.flatMap((target) => [true, false].map((dedup) => ({ hot: { target, dedup } }))),
 ]
 
 const e5Runs = (rate: number): Run[] => [
-  ...[0, 1, 10, 50].map((freshShare) => ({ org: { rate, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare } })),
-  { org: { rate, seconds: 70, freshness: 'fully_consistent', dedup: true, freshShare: 50 } },
+  ...[0, 1, 10, 50].map((freshShare) => ({
+    org: { rate, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare, settleMs: freshSettledAfterMs },
+  })),
+  { org: { rate, seconds: 70, freshness: 'fully_consistent', dedup: true, freshShare: 50, settleMs: freshSettledAfterMs } },
 ]
 
 const orgCellRate = 100
@@ -109,7 +111,7 @@ export const experiments: Experiment[] = [
   },
   {
     name: 'e4l',
-    runs: [{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0 }, rates: ladderRates } }],
+    runs: [{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0, settleMs: settledAfterMs }, rates: ladderRates } }],
     idleWindow: false,
   },
   { name: 'e4', runs: e4Runs(orgCellRate), idleWindow: false },

@@ -1,6 +1,6 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
-import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, type OrgMode, orgModeOf, orgQuestionRange } from './keys.ts'
+import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, type OrgMode, orgModeOf, settledAfterMs } from './keys.ts'
 import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
@@ -10,8 +10,7 @@ interface Summary {
 const warmUpVus = 50
 const writerVus = 10
 const questionVuSeconds = { warmUp: 0.5, measured: 2 }
-const settledAfterMs = 200
-const freshSettledAfterMs = 1000
+const freshWarmUpDrainMs = 100
 const leastVus = 10
 const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
@@ -126,17 +125,17 @@ const freshWrites = 'scenario:fresh,fresh:write'
 
 export function orgOptions(org: OrgAsking): Options {
   const times = schedule()
-  const freshRate = orgQuestionRange(org, 'fresh', 'measured').perSecond
+  const { rate, freshRate } = org
   const fresh = freshRate > 0
   const freshVus = questionVusFor(freshRate, 2)
   return {
     scenarios: {
       ...writeArrivals(countSetting('WRITES_RATE'), times),
-      ...edges(times, fresh ? freshSettledAfterMs : settledAfterMs),
-      ...asking('ask', 'reads', orgQuestionRange(org, 'plain', 'measured').perSecond, times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...edges(times, countSetting('SETTLE_MS')),
+      ...asking('ask', 'reads', rate - freshRate, times, { warmUp: warmUpVus, measured: measuredVus }),
       ...(fresh
         ? {
-            [warmUpOf('fresh')]: { ...arrivals('askFresh', freshRate, 0, times.warmUpMs, freshVus.warmUp), gracefulStop: '0s' },
+            [warmUpOf('fresh')]: { ...arrivals('askFresh', freshRate, 0, times.warmUpMs - freshWarmUpDrainMs, freshVus.warmUp), gracefulStop: '0s' },
             fresh: arrivals('askFresh', freshRate, times.warmUpMs, times.measuredMs, freshVus.measured),
           }
         : {}),
@@ -272,20 +271,21 @@ function requestsIn(values: Values, selector: string): Record<string, unknown> {
   }
 }
 
+const droppedOf = (values: Values, scenario: string) => values(`dropped_iterations{scenario:${scenario}}`).count ?? 0
+
+const wrongAnswersIn = (values: Values, scenario: string) =>
+  (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0)
+
 function writesIn(values: Values): Record<string, unknown> {
   return {
     ...requestsIn(values, 'scenario:measured'),
-    dropped: values('dropped_iterations{scenario:measured}').count ?? 0,
+    dropped: droppedOf(values, 'measured'),
     succeededWholeRun: (values('http_reqs{kind:write}').count ?? 0) - (values('http_req_failed{kind:write}').passes ?? 0),
   }
 }
 
-function checksIn(values: Values, scenario: string, selector = `scenario:${scenario}`): Record<string, unknown> {
-  return {
-    ...requestsIn(values, selector),
-    wrongAnswers: (values(`checks{scenario:${scenario}}`).fails ?? 0) + (values(`checks{scenario:${warmUpOf(scenario)}}`).fails ?? 0),
-    dropped: values(`dropped_iterations{scenario:${scenario}}`).count ?? 0,
-  }
+function checksIn(values: Values, scenario: string): Record<string, unknown> {
+  return { ...requestsIn(values, `scenario:${scenario}`), wrongAnswers: wrongAnswersIn(values, scenario), dropped: droppedOf(values, scenario) }
 }
 
 export function summarizeWrites(summary: Summary): Record<string, string> {
@@ -300,8 +300,8 @@ export function summarizeOrg(summary: Summary): Record<string, string> {
       writes: writesIn(values),
       reads: checksIn(values, 'reads'),
       fresh: {
-        checks: { ...checksIn(values, 'fresh', freshChecks), dropped: 0 },
-        writes: { ...requestsIn(values, freshWrites), dropped: values('dropped_iterations{scenario:fresh}').count ?? 0 },
+        checks: { ...requestsIn(values, freshChecks), wrongAnswers: wrongAnswersIn(values, 'fresh'), dropped: 0 },
+        writes: { ...requestsIn(values, freshWrites), dropped: droppedOf(values, 'fresh') },
       },
     }),
   }

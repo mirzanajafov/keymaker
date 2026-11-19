@@ -11,8 +11,8 @@ import {
   orgCheck,
   type OrgPair,
   orgQuestionRange,
+  orgSampled,
   type QuestionKind,
-  type QuestionRange,
 } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
@@ -34,7 +34,7 @@ export interface OrgQuestions {
 
 export interface OrgNeeds {
   questions: number
-  ranges: QuestionRange[]
+  askings: OrgAsking[]
   hot: boolean
 }
 
@@ -104,24 +104,14 @@ async function oracleAnswers(questions: readonly Asked[]): Promise<boolean[]> {
 const sampledHotUsers = Array.from({ length: hotSubjects / oracleEvery }, (_, sample) => hotUser(sample * oracleEvery))
 const hotFolderUsers = Array.from({ length: hotFolderBatches }, (_, batch) => hotUser(batch))
 
-const questionKinds: QuestionKind[] = ['plain', 'fresh']
-const leastSamples = 100
-
 export function orgNeedsOfCells(cells: readonly OrgCell[], hot: boolean): OrgNeeds {
-  return {
-    questions: Math.max(0, ...cells.map(questionsFor)),
-    ranges: cells.flatMap((cell) => questionKinds.map((kind) => orgQuestionRange(orgAskingOf(cell), kind, 'measured')).filter(({ count }) => count > 0)),
-    hot,
-  }
+  return { questions: Math.max(0, ...cells.map(questionsFor)), askings: cells.map(orgAskingOf), hot }
 }
 
-export function sampledQuestions({ questions, ranges }: Pick<OrgNeeds, 'questions' | 'ranges'>): number[] {
-  const sampled = new Set(Array.from({ length: Math.ceil(questions / oracleEvery) }, (_, sample) => sample * oracleEvery))
-  for (const { from, count } of ranges) {
-    const step = Math.max(1, Math.min(oracleEvery, Math.floor(count / leastSamples)))
-    for (let index = from; index < from + count; index += step) sampled.add(index)
-  }
-  return [...sampled].sort((first, second) => first - second)
+export function sampledQuestions({ questions, askings }: Pick<OrgNeeds, 'questions' | 'askings'>): number[] {
+  return Array.from({ length: questions }, (_, index) => index).filter(
+    (index) => index % oracleEvery === 0 || askings.some((asking) => orgSampled(asking, index)),
+  )
 }
 
 export interface OrgReadsPlan {
@@ -148,6 +138,12 @@ export function oracleQuestionsOf({ pairs, sampled, hot }: OrgReadsPlan): Asked[
 }
 
 export function readsFilesOf({ pairs, sampled, writerFolders, hot }: OrgReadsPlan, answers: readonly boolean[]) {
+  const hotAsked = hot ? hotDocuments.length * sampledHotUsers.length + hotFolderUsers.length : 0
+  if (answers.length !== sampled.length + hotAsked) {
+    throw new Error(
+      `the oracle answered ${String(answers.length)} questions, where ${String(sampled.length)} sampled and ${String(hotAsked)} hot ones were asked`,
+    )
+  }
   const answerAt = new Map(sampled.map((index, sample) => [index, answers[sample]]))
   const expected = pairs.map((_, index) => answerAt.get(index) ?? null)
   const hotFrom = sampled.length
@@ -181,13 +177,25 @@ export function cacheGrowthOf({ checks, heapUsedBytes }: RunStats): CacheGrowth 
 
 export function allowedShareOf({ expected }: OrgQuestions, asking: OrgAsking, kind: QuestionKind): number {
   const { from, count } = orgQuestionRange(asking, kind, 'measured')
-  const samples = expected.slice(from, from + count).filter((answer) => answer !== null)
+  const samples = Array.from({ length: count }, (_, iteration) => from + iteration)
+    .filter((index) => orgSampled(asking, index))
+    .map((index) => {
+      const answer = expected[index]
+      if (typeof answer !== 'boolean') throw new Error(`the oracle has no answer for question ${String(index)}, which this cell samples`)
+      return answer
+    })
   return samples.filter(Boolean).length / samples.length
 }
 
 function freshNotValidBecause(fresh: FreshClient | undefined, freshShare: number): string | undefined {
   if (fresh === undefined) return freshShare > 0 ? 'no fresh iterations ran' : undefined
-  const reasons = joinedReasons([writesNotValidBecause(fresh.writes), fresh.checks === undefined ? 'no checks ran' : notValidBecause(fresh.checks, false)])
+  const { checks, writes } = fresh
+  const unchecked = writes.requests - writes.failedRequests - (checks?.requests ?? 0)
+  const reasons = joinedReasons([
+    writesNotValidBecause(writes),
+    checks === undefined ? undefined : notValidBecause(checks, false),
+    unchecked > 0 ? `${String(unchecked)} writes sent no check` : undefined,
+  ])
   return reasons === undefined ? undefined : `fresh iterations: ${reasons}`
 }
 

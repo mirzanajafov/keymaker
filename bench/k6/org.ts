@@ -2,7 +2,7 @@ import { check } from 'k6'
 import { SharedArray } from 'k6/data'
 import exec from 'k6/execution'
 import http from 'k6/http'
-import { type FreshConsistency, freshCheckAfter, orgCheck, orgGrant, type OrgPair, orgQuestionRange, type QuestionKind } from './keys.ts'
+import { type FreshConsistency, freshCheckAfter, orgCheck, orgGrant, type OrgPair, orgQuestionRange, orgSampled, type QuestionKind } from './keys.ts'
 import { isSample, itemAt, listIn } from './lists.ts'
 import { countSetting, orgMode, orgOptions, setting, summarizeOrg, warmUpOf } from './measured.ts'
 import { headers, serviceUrl, toggledWriter } from './service.ts'
@@ -34,8 +34,8 @@ function askAt(kind: QuestionKind, asked: FreshConsistency, tags: Record<string,
   const phase = exec.scenario.name === warmUpOf(scenarios[kind]) ? 'warmUp' : 'measured'
   const index = (orgQuestionRange(asking, kind, phase).from + exec.scenario.iterationInTest) % questions.length
   const response = http.post(`${serviceUrl}/v1/check`, JSON.stringify({ ...orgCheck(itemAt(questions, index)), consistency: asked }), { headers, tags })
+  if (!orgSampled(asking, index)) return
   const allowed = itemAt(expected, index)
-  if (allowed === null) return
   check(response, { 'answered as the oracle says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
 }
 

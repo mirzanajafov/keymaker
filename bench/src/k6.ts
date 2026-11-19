@@ -91,6 +91,7 @@ export interface OrgCell {
   freshness: Freshness
   dedup: boolean
   freshShare: number
+  settleMs: number
 }
 
 export interface HotCell {

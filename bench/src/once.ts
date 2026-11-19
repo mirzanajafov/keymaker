@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
-import { churnModeOf, churnModes, hotTargetOf, hotTargets } from '../k6/keys.ts'
+import { churnModeOf, churnModes, freshSettledAfterMs, hotTargetOf, hotTargets, settledAfterMs } from '../k6/keys.ts'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
@@ -107,6 +107,7 @@ function anOrgCell(): OrgCell {
     freshness: quantum === '0' ? 'fully_consistent' : { quantumMs: positive(quantum, '--quantum') },
     dedup: values.dedup ?? true,
     freshShare: values.fresh === undefined || values.fresh === '0' ? 0 : positive(values.fresh, '--fresh'),
+    settleMs: values.fresh === undefined ? settledAfterMs : freshSettledAfterMs,
   }
 }
 

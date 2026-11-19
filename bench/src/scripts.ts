@@ -89,6 +89,7 @@ export function orgScript(cell: OrgCell, readsDir: string): K6Script {
     READS_DIR: readsDir,
     RATE: String(rate),
     FRESH_RATE: String(freshRate),
+    SETTLE_MS: String(cell.settleMs),
     WRITES_RATE: String(rate / orgChecksPerWrite),
     CONSISTENCY: freshness === 'fully_consistent' ? 'fully_consistent' : 'minimize_latency',
   }
