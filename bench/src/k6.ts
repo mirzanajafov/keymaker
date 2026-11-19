@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
+import type { ChurnMode } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
@@ -42,7 +43,7 @@ export interface ServiceRun<C> {
 export type ChecksRun = ServiceRun<ClientResult>
 
 export interface WriteClient {
-  writes: Latencies & { requests: number; failedRequests: number; succeededWholeRun: number }
+  writes: Latencies & { requests: number; failedRequests: number; dropped: number; succeededWholeRun: number }
   reads: ClientResult | undefined
 }
 
@@ -62,6 +63,16 @@ export interface CpuRead {
 export type WriteEdges = { scheme: 'a'; before: StatsRead; after: StatsRead } | { scheme: 'b'; before: CpuRead; after: CpuRead }
 
 export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number }
+
+export interface ChurnLoad {
+  world: string
+  mode: ChurnMode
+  writesRate: number
+  readsRate: number
+  seconds: number
+}
+
+export type ChurnRun = ServiceRun<WriteClient>
 
 const warmUpSeconds = 2
 
@@ -101,6 +112,7 @@ export function parseWriteSummary(text: string): WriteClient {
       ...latenciesIn(written),
       requests: number(written, 'requests'),
       failedRequests: number(written, 'failedRequests'),
+      dropped: number(written, 'dropped'),
       succeededWholeRun: number(written, 'succeededWholeRun'),
     },
     reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked),
@@ -197,6 +209,17 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
   }
   const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
   return { ...run, ...writeEdges(load.scheme, before, after) }
+}
+
+export async function runChurn(lab: Lab, load: ChurnLoad, question: ExpectedAnswer, churnGroup: string, rawDir: string): Promise<ChurnRun> {
+  const settings = {
+    ...questionSettings(question),
+    CHURN: load.mode,
+    CHURN_GROUP: churnGroup,
+    WRITES_RATE: String(load.writesRate),
+    READS_RATE: String(load.readsRate),
+  }
+  return withStats(await runK6(lab, 'churn.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary))
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

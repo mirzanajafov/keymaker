@@ -16,6 +16,7 @@ export interface SmallWorld {
   name: string
   tuples: Tuple[]
   asked: Asked
+  churnGroup: string | undefined
 }
 
 export interface OrgSizes {
@@ -49,7 +50,7 @@ function viewDocument(allowed: string): Asked {
 }
 
 export function directWorld(): SmallWorld {
-  return { name: 'direct', tuples: [tuple('document', 'doc', 'viewer', 'user', 'alice')], asked: viewDocument('user:alice') }
+  return { name: 'direct', tuples: [tuple('document', 'doc', 'viewer', 'user', 'alice')], asked: viewDocument('user:alice'), churnGroup: undefined }
 }
 
 export function depthWorld(depth: number): SmallWorld {
@@ -58,6 +59,7 @@ export function depthWorld(depth: number): SmallWorld {
     name: `depth-${String(depth)}`,
     tuples: [sharedWithGroup('document', 'doc', 'viewer', 'level_0'), ...nesting, tuple('group', `level_${String(depth - 1)}`, 'member', 'user', 'alice')],
     asked: viewDocument('user:alice'),
+    churnGroup: `level_${String(Math.floor(depth / 2))}`,
   }
 }
 
@@ -71,6 +73,7 @@ export function widthWorld(width: number): SmallWorld {
       ...subgroups.flatMap((subgroup) => Array.from({ length: 10 }, (_, n) => tuple('group', subgroup, 'member', 'user', `${subgroup}_${String(n)}`))),
     ],
     asked: viewDocument(`user:sub_${String(width - 1)}_9`),
+    churnGroup: 'top',
   }
 }
 
@@ -84,6 +87,7 @@ export function fanInWorld(groups: number): SmallWorld {
       ...Array.from({ length: groups }, (_, n) => tuple('group', `fan_${String(n)}`, 'member', 'user', 'fan')),
     ],
     asked: { allowed: viewing('doc', 'user:fan'), denied: viewing('locked', 'user:fan') },
+    churnGroup: 'fan_0',
   }
 }
 
@@ -99,6 +103,7 @@ export function membersWorld(members: number): SmallWorld {
       ]),
     ],
     asked: viewDocument('user:deep_1_user'),
+    churnGroup: 'big',
   }
 }
 

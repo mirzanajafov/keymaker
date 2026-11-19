@@ -14,11 +14,11 @@ const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
 
 describe('the write load', () => {
   it("reads a write run's summary, with the checks only when some ran beside the writes", () => {
-    const writes = { latencyMs, requests: 28_000, failedRequests: 0, succeededWholeRun: 28_900 }
+    const writes = { latencyMs, requests: 28_000, failedRequests: 0, dropped: 0, succeededWholeRun: 28_900 }
     const noReads = { latencyMs: {}, requests: 0, failedRequests: 0, wrongAnswers: 0, dropped: 0 }
 
     expect(parseWriteSummary(JSON.stringify({ writes, reads: noReads }))).toEqual({
-      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, succeededWholeRun: 28_900 },
+      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, dropped: 0, succeededWholeRun: 28_900 },
       reads: undefined,
     })
     expect(parseWriteSummary(JSON.stringify({ writes, reads: { ...noReads, latencyMs, requests: 7000 } })).reads).toEqual({

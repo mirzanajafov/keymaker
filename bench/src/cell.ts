@@ -108,7 +108,7 @@ export async function runCell(
   }
 }
 
-function summaryOf(stats: ServiceStats, memoryBytes: number): ServiceSummary {
+export function summaryOf(stats: ServiceStats, memoryBytes: number): ServiceSummary {
   const checks = stats.checks.evaluation.count
   return {
     checks,
