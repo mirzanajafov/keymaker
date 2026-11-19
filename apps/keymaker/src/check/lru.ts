@@ -12,17 +12,24 @@ export class Lru<V> {
   private oldest: Entry<V> | undefined
   private total = 0
 
+  private itemTotal = 0
+
   constructor(
     private readonly capacity: number,
     private readonly weigh: (value: V) => number = () => 1,
+    private readonly itemsIn: (value: V) => number = weigh,
   ) {}
 
-  get size(): number {
+  get count(): number {
     return this.entries.size
   }
 
   get weight(): number {
     return this.total
+  }
+
+  get items(): number {
+    return this.itemTotal
   }
 
   get(key: string): V | undefined {
@@ -37,6 +44,7 @@ export class Lru<V> {
     const existing = this.entries.get(key)
     if (existing) {
       this.total += weight - existing.weight
+      this.itemTotal += this.itemsIn(value) - this.itemsIn(existing.value)
       existing.value = value
       existing.weight = weight
       this.moveToNewest(existing)
@@ -45,6 +53,7 @@ export class Lru<V> {
       this.entries.set(key, entry)
       this.pushNewest(entry)
       this.total += weight
+      this.itemTotal += this.itemsIn(value)
     }
     while (this.oldest && this.total > this.capacity) this.remove(this.oldest)
   }
@@ -53,6 +62,7 @@ export class Lru<V> {
     this.unlink(entry)
     this.entries.delete(entry.key)
     this.total -= entry.weight
+    this.itemTotal -= this.itemsIn(entry.value)
   }
 
   private moveToNewest(entry: Entry<V>): void {

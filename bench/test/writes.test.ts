@@ -43,7 +43,7 @@ describe('the write load', () => {
     }
     const edge = (at: number, cpuMicros: number, waitsMs: number[]) => ({
       at,
-      payload: JSON.stringify(aServiceStats({ database: { checkQueries: 0, poolWait: histogramOf(waitsMs) }, cpuMicros })),
+      payload: JSON.stringify(aServiceStats({ database: { poolWait: histogramOf(waitsMs) }, cpuMicros })),
     })
     const before = edge(1, 1000, [0.02, 0.02, 0.02])
     const after = edge(2, 9000, [0.02, 0.02, 0.02, 4, 4, 4, 4])

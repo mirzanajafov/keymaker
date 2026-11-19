@@ -25,6 +25,18 @@ const company = [
   'document:notes#banned@user:dana',
 ]
 
+const viewersThroughGroups = `definition user {}
+
+definition group {
+  relation member: user | group#member
+}
+
+definition document {
+  relation viewer: user | group#member
+  permission view = viewer
+}
+`
+
 async function aWorld(tuples: readonly string[], source?: string): Promise<{ checker: Checker; head: Revision }> {
   const url = await aMigratedDatabase()
   const head = await aStore(url).write(tuples.map(create))
@@ -393,18 +405,16 @@ describe('deduplication', () => {
     expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth, 1])
   })
 
-  it('reports how many answers and shared reads its caches hold', async () => {
+  it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects', async () => {
     const url = await aMigratedDatabase()
-    const head = await aStore(url).write(company.map(create))
-    const { checker } = aCheckerWith(url)
+    const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
+    const { checker } = aCheckerWith(url, { source: viewersThroughGroups })
 
-    expect(checker.occupancy()).toEqual({ answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0 })
-    await checker.check(question('document:roadmap#view@user:bob'), head)
+    expect(checker.occupancy()).toEqual({ answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0 })
+    await checker.check(question('document:plan#view@user:bob'), head)
+    await checker.check(question('document:plan#view@user:carol'), head)
 
-    const { answerEntries, sharedReadEntries, sharedReadSubjects } = checker.occupancy()
-    expect(answerEntries).toBeGreaterThan(0)
-    expect(sharedReadEntries).toBeGreaterThan(0)
-    expect(sharedReadSubjects).toBeGreaterThanOrEqual(sharedReadEntries)
+    expect(checker.occupancy()).toEqual({ answerEntries: 6, sharedReadEntries: 2, sharedReadSubjects: 1, sharedReadWeight: 2 })
   })
 
   it('walks a traced check itself while the same question is in flight', async () => {

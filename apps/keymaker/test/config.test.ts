@@ -61,6 +61,7 @@ describe('the configuration', () => {
   it('keeps the check caches and deduplication on and answers groups from the index unless told otherwise', () => {
     expect(loadConfig(env)).toMatchObject({ checkCaches: true, checkDedup: true, groupMode: 'index' })
     expect(loadConfig({ ...env, CHECK_DEDUP: 'off' })).toMatchObject({ checkCaches: true, checkDedup: false })
+    expect(loadConfig({ ...env, CHECK_CACHES: 'off' })).toMatchObject({ checkCaches: false, checkDedup: false })
     expect(loadConfig({ ...env, CHECK_CACHES: 'off', GROUP_MODE: 'walk' })).toMatchObject({ checkCaches: false, groupMode: 'walk' })
     expect(loadConfig({ ...env, GROUP_MODE: 'cte' })).toMatchObject({ checkCaches: true, groupMode: 'cte' })
   })
@@ -68,6 +69,9 @@ describe('the configuration', () => {
   it('refuses CHECK_CACHES and CHECK_DEDUP set to anything but on or off, GROUP_MODE set to anything but index, walk or cte, and the old GROUP_INDEX', () => {
     expect(() => loadConfig({ ...env, CHECK_CACHES: 'false' })).toThrow('CHECK_CACHES must be "on" or "off", got "false"')
     expect(() => loadConfig({ ...env, CHECK_DEDUP: 'no' })).toThrow('CHECK_DEDUP must be "on" or "off", got "no"')
+    expect(() => loadConfig({ ...env, CHECK_CACHES: 'off', CHECK_DEDUP: 'on' })).toThrow(
+      'CHECK_DEDUP only applies with the check caches on, and CHECK_CACHES is off',
+    )
     expect(() => loadConfig({ ...env, GROUP_MODE: 'off' })).toThrow('GROUP_MODE must be one of index, walk, cte, got "off"')
     expect(() => loadConfig({ ...env, GROUP_INDEX: 'off' })).toThrow('GROUP_INDEX is gone: set GROUP_MODE to index, walk, cte instead')
   })

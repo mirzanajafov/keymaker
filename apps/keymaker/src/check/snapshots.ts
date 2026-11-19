@@ -19,11 +19,20 @@ export interface HeldSnapshot {
   release: () => void
 }
 
+export type CheckChoices = Record<Consistency['mode'], Record<HeldSnapshot['chosenBy'], number>>
+
+const noChoices = (): Record<HeldSnapshot['chosenBy'], number> => ({ window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 })
+
 export class Snapshots {
   private window: { endsAt: number; revision: Revision } | undefined
   private refreshing: Promise<Revision> | undefined
   private knownCommitted: Revision = 0n
-  readonly chosen: Record<HeldSnapshot['chosenBy'], number> = { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 }
+  readonly checkChoices: CheckChoices = {
+    minimize_latency: noChoices(),
+    fully_consistent: noChoices(),
+    at_least_as_fresh: noChoices(),
+    at_exact_snapshot: noChoices(),
+  }
   private readonly held = new Map<Revision, number>()
   private readonly ignoreZookies: boolean
 
@@ -49,6 +58,12 @@ export class Snapshots {
     return this.gcHorizon
   }
 
+  async holdForCheck(consistency: Consistency): Promise<HeldSnapshot> {
+    const held = await this.hold(consistency)
+    this.checkChoices[consistency.mode][held.chosenBy] += 1
+    return held
+  }
+
   async hold(consistency: Consistency): Promise<HeldSnapshot> {
     const resolved = await this.resolve(consistency)
     const below = resolved.revision < this.gcHorizon
@@ -57,7 +72,6 @@ export class Snapshots {
     }
     const revision = below ? this.gcHorizon : resolved.revision
     const chosenBy = below ? 'horizon' : resolved.chosenBy
-    this.chosen[chosenBy] += 1
     this.held.set(revision, (this.held.get(revision) ?? 0) + 1)
     if (this.planted.pause) await this.planted.pause('between-snapshot-and-evaluation', String(revision))
     return {

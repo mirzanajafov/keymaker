@@ -1,5 +1,4 @@
 import { mkdir } from 'node:fs/promises'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type Switches } from './lab.ts'
@@ -7,7 +6,7 @@ import { rawPath } from './paths.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { measuredOn, notValidBecause } from './stage.ts'
-import { type Latency, latencyOf, statsSince } from './stats.ts'
+import { type Latency, latencyOf, type RunStats, statsSince } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -58,7 +57,7 @@ export async function runCell(
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
-): Promise<{ result: CellResult; stats: ServiceStats | undefined }> {
+): Promise<{ result: CellResult; stats: RunStats | undefined }> {
   const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, { service: { world: cell.world, switches: cell.switches } }, async () => {
@@ -108,7 +107,7 @@ export async function runCell(
   }
 }
 
-function summaryOf(stats: ServiceStats, memoryBytes: number): ServiceSummary {
+function summaryOf(stats: RunStats, memoryBytes: number): ServiceSummary {
   const checks = stats.checks.evaluation.count
   return {
     checks,
@@ -144,7 +143,7 @@ export function runUntilQuiet(
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
-): Promise<Outcome<{ result: CellResult; stats: ServiceStats | undefined }>> {
+): Promise<Outcome<{ result: CellResult; stats: RunStats | undefined }>> {
   return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, attemptDir, requests, cellClock))
 }
 

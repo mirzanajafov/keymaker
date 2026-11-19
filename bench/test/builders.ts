@@ -1,4 +1,4 @@
-import { Histogram } from '@keymaker/service/stats/histogram'
+import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { Cell, CellResult } from '../src/cell.ts'
 import type { EmptyResult } from '../src/floors.ts'
@@ -8,23 +8,39 @@ import type { WriteResult } from '../src/writes.ts'
 
 export const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
 
-export function aServiceStats(overrides: Partial<ServiceStats> = {}): ServiceStats {
+export interface StatsOverrides {
+  checks?: Partial<ServiceStats['checks']>
+  database?: Partial<ServiceStats['database']>
+  groupIndex?: Partial<ServiceStats['groupIndex']>
+  checkSnapshots?: Partial<ServiceStats['checkSnapshots']>
+  eventLoopDelay?: HistogramSnapshot
+  cpuMicros?: number
+  heapUsedBytes?: number
+}
+
+export function aServiceStats(overrides: StatsOverrides = {}): ServiceStats {
   const empty = new Histogram().snapshot()
+  const none = { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 }
   return {
-    checks: { evaluation: empty, cache: {}, occupancy: { answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0 } },
-    database: { checkQueries: 0, poolWait: empty },
+    checks: {
+      evaluation: empty,
+      cache: {},
+      occupancy: { answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0, sharedReadWeight: 0 },
+      ...overrides.checks,
+    },
+    database: { checkQueries: 0, poolWait: empty, ...overrides.database },
     groupIndex: {
       apply: { member: empty, nest: empty, unnest: empty },
       lag: empty,
       lagsBelowZero: 0,
       entries: { memberships: 0, descendantPairs: 0, history: 0 },
       builtInMs: 0,
+      ...overrides.groupIndex,
     },
-    snapshots: { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 },
-    eventLoopDelay: empty,
-    cpuMicros: 0,
-    heapUsedBytes: 0,
-    ...overrides,
+    checkSnapshots: { minimize_latency: none, fully_consistent: none, at_least_as_fresh: none, at_exact_snapshot: none, ...overrides.checkSnapshots },
+    eventLoopDelay: overrides.eventLoopDelay ?? empty,
+    cpuMicros: overrides.cpuMicros ?? 0,
+    heapUsedBytes: overrides.heapUsedBytes ?? 0,
   }
 }
 

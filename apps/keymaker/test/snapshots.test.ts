@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
-import { type RevisionSource, Snapshots } from '../src/check/snapshots.ts'
+import { type Consistency, type RevisionSource, Snapshots } from '../src/check/snapshots.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { aSnapshot } from './support/snapshots.ts'
 
@@ -86,19 +86,31 @@ describe('holding a snapshot', () => {
     expect(await snapshots.hold({ mode: 'fully_consistent' })).toMatchObject({ revision: 10n, chosenBy: 'head' })
   })
 
-  it('counts every snapshot it holds by how it was chosen', async () => {
+  it("counts each check's snapshot by its consistency mode and how it was chosen, and leaves out refused checks and other reads", async () => {
     const snapshots = await snapshotsAt(2n)
+    const check = async (consistency: Consistency) => {
+      const held = await snapshots.holdForCheck(consistency)
+      held.release()
+    }
 
+    await check({ mode: 'minimize_latency' })
+    await check({ mode: 'fully_consistent' })
+    await check({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })
+    await check({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 3n } })
+    await check({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 4n } })
     await aSnapshot(snapshots, { mode: 'minimize_latency' })
-    await aSnapshot(snapshots, { mode: 'minimize_latency' })
-    await aSnapshot(snapshots, { mode: 'fully_consistent' })
-    await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })
-    await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 3n } })
-    await aSnapshot(snapshots, { mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 4n } })
     snapshots.raiseHorizon(5n)
-    await aSnapshot(snapshots, { mode: 'minimize_latency' })
+    await check({ mode: 'minimize_latency' })
+    await check({ mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 4n } })
+    await expect(check({ mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 4n } })).rejects.toMatchObject({ code: 'revision_expired' })
 
-    expect(snapshots.chosen).toEqual({ window: 3, head: 1, zookie: 1, exact: 1, horizon: 1 })
+    const none = { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 }
+    expect(snapshots.checkChoices).toEqual({
+      minimize_latency: { ...none, window: 1, horizon: 1 },
+      fully_consistent: { ...none, head: 1 },
+      at_least_as_fresh: { ...none, window: 1, zookie: 1, horizon: 1 },
+      at_exact_snapshot: { ...none, exact: 1 },
+    })
   })
 
   it('reports the oldest snapshot still held until every holder of it lets go', async () => {

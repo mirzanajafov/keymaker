@@ -42,7 +42,7 @@ export class StatsController {
         entries: index.entries(),
         builtInMs,
       },
-      snapshots: { ...this.snapshots.chosen },
+      checkSnapshots: structuredClone(this.snapshots.checkChoices),
       eventLoopDelay: this.eventLoop.delay.snapshot(),
       cpuMicros: user + system,
       heapUsedBytes: getHeapStatistics().used_heap_size,

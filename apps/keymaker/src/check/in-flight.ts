@@ -5,18 +5,12 @@ export interface Flight<T> {
 
 export class InFlight<T> {
   private readonly flights = new Map<string, Flight<T>>()
-  private readonly joins: boolean
-
-  constructor(joins: boolean) {
-    this.joins = joins
-  }
 
   get(key: string): Flight<T> | undefined {
-    return this.joins ? this.flights.get(key) : undefined
+    return this.flights.get(key)
   }
 
   async run<R>(keys: readonly string[], owner: number, work: (share: (key: string, value: T) => void) => Promise<R>): Promise<R> {
-    if (!this.joins) return work(() => undefined)
     const shares = new Map(
       keys.map((key) => {
         const shared = Promise.withResolvers<T | undefined>()

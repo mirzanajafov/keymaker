@@ -26,6 +26,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
   if (serviceToken.length < shortestServiceToken) throw new Error(`SERVICE_TOKEN must be at least ${String(shortestServiceToken)} characters`)
   const quantumMs = readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000)
+  const checkCaches = readSwitch(env, 'CHECK_CACHES')
+  if (!checkCaches && env.CHECK_DEDUP !== undefined && env.CHECK_DEDUP !== '') {
+    throw new Error('CHECK_DEDUP only applies with the check caches on, and CHECK_CACHES is off')
+  }
   return {
     port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
@@ -36,8 +40,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     indexFullReadTimeoutMs: readInteger(env, 'INDEX_FULL_READ_TIMEOUT_MS', 60_000, 1000, 3_600_000),
     gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
-    checkCaches: readSwitch(env, 'CHECK_CACHES'),
-    checkDedup: readSwitch(env, 'CHECK_DEDUP'),
+    checkCaches,
+    checkDedup: checkCaches && readSwitch(env, 'CHECK_DEDUP'),
     groupMode: readGroupMode(env),
   }
 }

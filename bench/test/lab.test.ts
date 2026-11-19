@@ -1,4 +1,3 @@
-import { Histogram } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -7,7 +6,7 @@ import { type ChecksRun, edgeLogged, measuredWindow, parseK6Summary } from '../s
 import { changesThatBlockTheLab, generatorCpus, parseCgroup } from '../src/lab.ts'
 import { aServiceStats } from './builders.ts'
 
-const someStats = (checkQueries: number) => aServiceStats({ database: { checkQueries, poolWait: new Histogram().snapshot() } })
+const someStats = (checkQueries: number) => aServiceStats({ database: { checkQueries } })
 
 const logged = (edge: string, at: number, stats: ServiceStats) => `keymaker-edge ${edge} ${String(at)} ${Buffer.from(JSON.stringify(stats)).toString('base64')}`
 

@@ -1,5 +1,5 @@
 import type { CacheOccupancy } from '../check/checker.ts'
-import type { HeldSnapshot } from '../check/snapshots.ts'
+import type { CheckChoices } from '../check/snapshots.ts'
 import type { IndexEntries } from '../groups/group-index.ts'
 import type { HistogramSnapshot } from './histogram.ts'
 
@@ -13,7 +13,7 @@ export interface ServiceStats {
     entries: IndexEntries
     builtInMs: number
   }
-  snapshots: Record<HeldSnapshot['chosenBy'], number>
+  checkSnapshots: CheckChoices
   eventLoopDelay: HistogramSnapshot
   cpuMicros: number
   heapUsedBytes: number
