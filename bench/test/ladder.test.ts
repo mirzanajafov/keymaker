@@ -5,10 +5,10 @@ import type { EmptyResult } from '../src/floors.ts'
 import type { EmptyTarget, RequestLog } from '../src/k6.ts'
 import { climb, kneeReason, type StepReading, stepReading } from '../src/ladder.ts'
 import { type Measurer, measureCells, newSession } from '../src/session.ts'
-import { relativeTo, runName, stepName } from '../src/session-rules.ts'
+import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
 
-const walkOnly = { checkCaches: false, groupIndex: false }
+const walkOnly = { checkCaches: false, groups: 'walk' } as const
 const aCell = (world: string, subject: 'allowed' | 'denied', rate = 50): Cell => ({ world, subject, rate, seconds: 70, switches: walkOnly })
 const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
 
@@ -222,6 +222,19 @@ describe('the relative curve', () => {
   })
 })
 
+describe('E3', () => {
+  it('measures six worlds both ways through the index, the walk and the CTE, caches off, each arm against its own depth-1 cell', () => {
+    const { runs, relativeTo: reference } = experiment('e3')
+    const cells = runs.flatMap((run) => ('check' in run ? [run.check] : []))
+
+    expect(cells).toHaveLength(36)
+    expect(new Set(cells.map((cell) => cellName(cell))).size).toBe(36)
+    expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches)).toBe(true)
+    expect(cells.filter(({ world }) => world === reference)).toHaveLength(6)
+    expect(cells.every(({ world }) => smallWorldNames.includes(world))).toBe(true)
+  })
+})
+
 describe('E1 and E2', () => {
   it('measure every world both ways at 50 a second, walk only, and ladder three worlds each from 100 to 3,200 a second', () => {
     for (const [name, latencyWorlds, ladderWorlds] of [
@@ -233,7 +246,7 @@ describe('E1 and E2', () => {
       const ladders = runs.flatMap((run) => ('ladder' in run ? [run.ladder] : []))
 
       expect(cells).toHaveLength(latencyWorlds * 2)
-      expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches && !switches.groupIndex)).toBe(true)
+      expect(cells.every(({ rate, switches }) => rate === 50 && !switches.checkCaches && switches.groups === 'walk')).toBe(true)
       expect([...new Set(ladders.map(({ cell }) => cell.world))]).toEqual(ladderWorlds)
       expect(ladders.every(({ rates }) => rates.join(' ') === '100 200 400 800 1600 3200')).toBe(true)
       expect([...cells.map(({ world }) => world), ...ladders.map(({ cell }) => cell.world)].every((world) => smallWorldNames.includes(world))).toBe(true)

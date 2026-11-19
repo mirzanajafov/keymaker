@@ -7,7 +7,7 @@ import { command, compose, lines, repository } from './docker.ts'
 import { type ClockOffset, clockOffset } from './clock.ts'
 import { onAdmin } from './templates.ts'
 
-export type Switches = Pick<Config, 'checkCaches' | 'groupIndex'>
+export type Switches = Pick<Config, 'checkCaches' | 'groups'>
 
 export interface CgroupReading {
   cpuUsec: number
@@ -137,13 +137,13 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false 
   if (bare) await buildImage(`keymaker-lab-bare:${commit}`, 'bench/bare/Dockerfile', commit)
   const lab: Lab = {
     commit,
-    serve: async (database, { checkCaches, groupIndex }) => {
+    serve: async (database, { checkCaches, groups }) => {
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'keymaker'], {
         COMMIT: commit,
         DATABASE: database,
         SERVICE_TOKEN: serviceToken,
         CHECK_CACHES: onOff(checkCaches),
-        GROUP_INDEX: onOff(groupIndex),
+        GROUPS: groups,
       })
       await waitFor('keymaker', () =>
         fetch(`${serviceUrl}/health`).then(

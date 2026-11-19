@@ -42,14 +42,15 @@ describe('the configuration', () => {
     expect(() => loadConfig({ ...env, GC_SWEEP_MS: raw })).toThrow(`GC_SWEEP_MS must be an integer between 50 and 3600000, got "${raw}"`)
   })
 
-  it('keeps the check caches and the group index on unless one is switched off', () => {
-    expect(loadConfig(env)).toMatchObject({ checkCaches: true, groupIndex: true })
-    expect(loadConfig({ ...env, CHECK_CACHES: 'off', GROUP_INDEX: 'on' })).toMatchObject({ checkCaches: false, groupIndex: true })
-    expect(loadConfig({ ...env, GROUP_INDEX: 'off' })).toMatchObject({ checkCaches: true, groupIndex: false })
+  it('keeps the check caches on and answers groups from the index unless told otherwise', () => {
+    expect(loadConfig(env)).toMatchObject({ checkCaches: true, groups: 'index' })
+    expect(loadConfig({ ...env, CHECK_CACHES: 'off', GROUPS: 'walk' })).toMatchObject({ checkCaches: false, groups: 'walk' })
+    expect(loadConfig({ ...env, GROUPS: 'cte' })).toMatchObject({ checkCaches: true, groups: 'cte' })
   })
 
-  it.each(['CHECK_CACHES', 'GROUP_INDEX'])('refuses %s set to anything but on or off', (name) => {
-    expect(() => loadConfig({ ...env, [name]: 'false' })).toThrow(`${name} must be "on" or "off", got "false"`)
+  it('refuses CHECK_CACHES set to anything but on or off, and GROUPS set to anything but index, walk or cte', () => {
+    expect(() => loadConfig({ ...env, CHECK_CACHES: 'false' })).toThrow('CHECK_CACHES must be "on" or "off", got "false"')
+    expect(() => loadConfig({ ...env, GROUPS: 'off' })).toThrow('GROUPS must be one of index, walk, cte, got "off"')
   })
 
   it.each(['DATABASE_URL', 'SERVICE_TOKEN'])('requires %s', (name) => {

@@ -19,6 +19,7 @@ export function aHistoryOf(entries: Entry[], { quantumMs = 200 } = {}): History 
       indexAnswers: 0,
       walksPastIndex: 0,
       walksBelowIndex: 0,
+      cteAnswers: 0,
     },
     gc: { sweeps: 0, horizonRaises: 0, rowsCollected: 0, heldByInFlight: 0, heldByIndex: 0 },
     lookup: { candidatesRefused: 0 },

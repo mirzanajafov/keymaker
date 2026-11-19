@@ -1,5 +1,9 @@
 import { documentsSchemaFile } from './schema/documents.ts'
 
+export const groupModes = ['index', 'walk', 'cte'] as const
+
+export type GroupMode = (typeof groupModes)[number]
+
 export interface Config {
   port: number
   databaseUrl: string
@@ -10,7 +14,7 @@ export interface Config {
   gcWindowMs: number
   gcSweepMs: number
   checkCaches: boolean
-  groupIndex: boolean
+  groups: GroupMode
 }
 
 const shortestServiceToken = 32
@@ -30,7 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
     checkCaches: readSwitch(env, 'CHECK_CACHES'),
-    groupIndex: readSwitch(env, 'GROUP_INDEX'),
+    groups: readGroupMode(env),
   }
 }
 
@@ -47,6 +51,14 @@ function readSwitch(env: NodeJS.ProcessEnv, name: string): boolean {
   if (raw === undefined || raw === '' || raw === 'on') return true
   if (raw === 'off') return false
   throw new Error(`${name} must be "on" or "off", got "${raw}"`)
+}
+
+function readGroupMode(env: NodeJS.ProcessEnv): GroupMode {
+  const raw = env.GROUPS
+  if (raw === undefined || raw === '') return 'index'
+  const mode = groupModes.find((candidate) => candidate === raw)
+  if (mode === undefined) throw new Error(`GROUPS must be one of ${groupModes.join(', ')}, got "${raw}"`)
+  return mode
 }
 
 function readRequired(env: NodeJS.ProcessEnv, name: string): string {

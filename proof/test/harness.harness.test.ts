@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkDeadlineMs } from '@keymaker/service/check/checker'
+import type { GroupMode } from '@keymaker/service/config'
 import type { PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
@@ -33,28 +34,39 @@ const catches: { bug: PlantedBug; capSeconds: number; deadlineMs: number; sympto
   { bug: 'watch-head-read-late', capSeconds: 10, deadlineMs: checkDeadlineMs },
 ]
 
+const cleanRuns: { groups: GroupMode; seconds: number; notApplying: string[] }[] = [
+  { groups: 'index', seconds: cleanRunSeconds, notApplying: ['cteAnswers'] },
+  { groups: 'cte', seconds: 15, notApplying: ['indexAnswers', 'walksPastIndex', 'walksBelowIndex'] },
+]
+
 function aSeed(): number {
   return Number(process.env.HARNESS_SEED ?? String(Date.now() % 2_147_483_647))
 }
 
 describe('the random harness', () => {
-  it(`finds no violation in ${String(cleanRunSeconds)} s, with every coverage counter above zero`, async () => {
-    const seed = aSeed()
-    const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: cleanRunSeconds * 1000 })
+  it.each(cleanRuns)(
+    'finds no violation in $seconds s with groups answered by $groups, with every coverage counter that applies above zero',
+    async ({ groups, seconds, notApplying }) => {
+      const seed = aSeed()
+      const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, groups })
 
-    const { violations, coverage } = verify(schema, history)
+      const { violations, coverage } = verify(schema, history)
 
-    console.info(
-      `clean run of ${String(cleanRunSeconds)} s (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
-    )
-    if (violations.length > 0) {
-      const record = join(process.env.HARNESS_RECORDS ?? tmpdir(), `keymaker-harness-${String(seed)}.json`)
-      await writeFile(record, serialize(history))
-      console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
-    }
-    expect(violations.slice(0, 5)).toEqual([])
-    for (const [counter, count] of Object.entries(coverage)) expect(count, counter).toBeGreaterThan(0)
-  })
+      console.info(
+        `clean run of ${String(seconds)} s with ${groups} (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
+      )
+      if (violations.length > 0) {
+        const record = join(process.env.HARNESS_RECORDS ?? tmpdir(), `keymaker-harness-${String(seed)}.json`)
+        await writeFile(record, serialize(history))
+        console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
+      }
+      expect(violations.slice(0, 5)).toEqual([])
+      for (const [counter, count] of Object.entries(coverage)) {
+        if (notApplying.includes(counter)) expect(count, counter).toBe(0)
+        else expect(count, counter).toBeGreaterThan(0)
+      }
+    },
+  )
 
   it('stops a run whose stop check throws, and fails it with the reason', async () => {
     const url = await aMigratedDatabase()

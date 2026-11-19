@@ -38,8 +38,8 @@ export class CheckModule {
     quantumMs,
     indexFullReadTimeoutMs,
     checkCaches,
-    groupIndex,
-  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'groupIndex'>): DynamicModule {
+    groups,
+  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'groups'>): DynamicModule {
     return {
       module: CheckModule,
       global: true,
@@ -49,13 +49,13 @@ export class CheckModule {
         {
           provide: IndexConsumer,
           useFactory: (store: TupleStore, schema: Schema, planted: Planted) =>
-            IndexConsumer.start(store, groupIndex ? schema.groupLike : [], planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
+            IndexConsumer.start(store, groups === 'index' ? schema.groupLike : [], planted, { fullReadTimeoutMs: indexFullReadTimeoutMs }),
           inject: [TupleStore, SCHEMA, PLANTED],
         },
         {
           provide: Checker,
           useFactory: (schema: Schema, reads: CheckReads, planted: Planted, consumer: IndexConsumer) =>
-            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches }),
+            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches, groups }),
           inject: [SCHEMA, CheckReads, PLANTED, IndexConsumer],
         },
       ],

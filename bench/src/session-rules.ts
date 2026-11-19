@@ -16,7 +16,8 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
 }
 
 export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'subject' | 'switches'>): string {
-  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...(switches.groupIndex ? [] : ['no-index'])].join('-')
+  const groups = { index: [], walk: ['no-index'], cte: ['cte'] }[switches.groups]
+  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups].join('-')
 }
 
 export function runName(run: Run): string {
@@ -45,7 +46,7 @@ const sameKind = (one: Cell, other: Cell) =>
   one.subject === other.subject &&
   one.rate === other.rate &&
   one.switches.checkCaches === other.switches.checkCaches &&
-  one.switches.groupIndex === other.switches.groupIndex
+  one.switches.groups === other.switches.groups
 
 export function relativeTo(world: string, cells: readonly CountedCell[]): Record<string, Relative> {
   return Object.fromEntries(

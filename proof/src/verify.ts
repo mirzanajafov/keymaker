@@ -31,6 +31,7 @@ export interface Coverage {
   indexAnswers: number
   walksPastIndex: number
   walksBelowIndex: number
+  cteAnswers: number
   horizonRaises: number
   rowsCollected: number
   sweepsHeldByInFlight: number
@@ -303,6 +304,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     indexAnswers: cache.indexAnswers,
     walksPastIndex: cache.walksPastIndex,
     walksBelowIndex: cache.walksBelowIndex,
+    cteAnswers: cache.cteAnswers,
     horizonRaises: gc.horizonRaises,
     rowsCollected: gc.rowsCollected,
     sweepsHeldByInFlight: gc.heldByInFlight,

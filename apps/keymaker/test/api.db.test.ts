@@ -331,7 +331,7 @@ describe('the HTTP API', () => {
     ])
     const bobViews = { resource: 'document:roadmap', permission: 'view', subject: 'user:bob', consistency: { mode: 'fully_consistent' } }
     const switchedOn = await anApp(url)
-    const switchedOff = await anApp(url, { checkCaches: false, groupIndex: false })
+    const switchedOff = await anApp(url, { checkCaches: false, groups: 'walk' })
 
     for (const app of [switchedOn, switchedOff, switchedOn, switchedOff]) {
       expect(await call(app, '/v1/check', bobViews)).toMatchObject({ status: 200, body: { allowed: true } })
