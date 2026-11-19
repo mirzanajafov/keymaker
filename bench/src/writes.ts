@@ -6,6 +6,7 @@ import { adminUrl, type Lab } from './lab.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { databaseOf, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { histogramSince, type Latency, latencyOf } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { smallWorld } from './worlds.ts'
 
@@ -26,7 +27,7 @@ export interface WriteResult {
   writes: Latencies & { perSecond: number; requests: number; failedRequests: number }
   reads: ClientResult | undefined
   wal: WalCounters & { flushesPerWrite: number | undefined }
-  service: { cpuSeconds: number } | undefined
+  service: { cpuSeconds: number; poolWait: Latency | undefined } | undefined
   quiet: QuietRun
   postgres: { cpuSecondsWholeRun: number }
 }
@@ -77,7 +78,8 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
     const reference = busyCores === undefined ? undefined : clockReference(cellClock, busyCores)
     const wal = { bytes: walAfter.bytes - walBefore.bytes, flushes: walAfter.flushes - walBefore.flushes }
     const generatorCores = (generatorAfter.cpuUsec - generatorBefore.cpuUsec) / 1000 / runMs
-    return { measured: { ...run, serverCpuMicros, postgresCpuUsec, busyCores, reference, wal, generatorCores }, clockReference: reference }
+    const poolWait = before.poolWait === undefined || after.poolWait === undefined ? undefined : latencyOf(histogramSince(before.poolWait, after.poolWait))
+    return { measured: { ...run, serverCpuMicros, postgresCpuUsec, busyCores, reference, wal, generatorCores, poolWait }, clockReference: reference }
   })
   const { writes, reads } = measured.client
   if (reads !== undefined && reads.wrongAnswers > 0)
@@ -99,7 +101,7 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
       writes: { ...writes, perSecond: writes.requests / cell.seconds },
       reads,
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },
-      service: serverCpuMicros === undefined ? undefined : { cpuSeconds: serverCpuMicros / 1e6 },
+      service: serverCpuMicros === undefined ? undefined : { cpuSeconds: serverCpuMicros / 1e6, poolWait: measured.poolWait },
       quiet,
       postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6 },
     },

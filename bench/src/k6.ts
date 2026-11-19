@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
@@ -54,15 +55,16 @@ interface WriteShape {
 
 export type WriteLoad = (WriteShape & { scheme: 'a'; readsRate?: number }) | (WriteShape & { scheme: 'b'; readsRate?: never })
 
-export interface CpuRead {
+export interface ServerRead {
   at: number
   cpuMicros: number | undefined
+  poolWait: HistogramSnapshot | undefined
 }
 
 export interface WriteRun {
   client: WriteClient
-  before: CpuRead
-  after: CpuRead
+  before: ServerRead
+  after: ServerRead
   startedAt: number
   endedAt: number
 }
@@ -184,6 +186,13 @@ export function cpuMicrosIn(payload: string): number {
   return cpuMicros
 }
 
+export function serverRead(scheme: WriteLoad['scheme'], { at, payload }: EdgeRead): ServerRead {
+  if (payload === '') return { at, cpuMicros: undefined, poolWait: undefined }
+  if (scheme === 'b') return { at, cpuMicros: cpuMicrosIn(payload), poolWait: undefined }
+  const { cpuMicros, database } = parseStats(payload)
+  return { at, cpuMicros, poolWait: database.poolWait }
+}
+
 export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAnswer, rawDir: string): Promise<WriteRun> {
   const settings = {
     ...questionSettings(question),
@@ -193,8 +202,7 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
     READS_RATE: String(load.readsRate ?? 0),
   }
   const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
-  const read = ({ at, payload }: EdgeRead): CpuRead => ({ at, cpuMicros: payload === '' ? undefined : cpuMicrosIn(payload) })
-  return { ...run, before: read(before), after: read(after) }
+  return { ...run, before: serverRead(load.scheme, before), after: serverRead(load.scheme, after) }
 }
 
 export function runEmpty(lab: Lab, target: EmptyTarget, rate: number, seconds: number, rawDir: string): Promise<Measured<ClientResult>> {

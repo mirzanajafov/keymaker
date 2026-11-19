@@ -1,7 +1,9 @@
+import { Histogram } from '@keymaker/service/stats/histogram'
+import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { writeUpdates } from '../k6/keys.ts'
 import { experiment } from '../src/experiments.ts'
-import { parseWriteSummary } from '../src/k6.ts'
+import { parseWriteSummary, serverRead } from '../src/k6.ts'
 import { measureCells, newSession } from '../src/session.ts'
 import { runName } from '../src/session-rules.ts'
 import { writePoolSize } from '../src/writes.ts'
@@ -31,6 +33,22 @@ describe('the write load', () => {
     expect(() => parseWriteSummary(JSON.stringify({ writes: { ...writes, succeededWholeRun: undefined }, reads: noReads }))).toThrow(
       "k6's summary has no number succeededWholeRun",
     )
+  })
+
+  it("reads the service's CPU and pool waits at a scheme A run's edges, the B prototype's CPU alone, and nothing from an edge that wasn't read", () => {
+    const empty = new Histogram().snapshot()
+    const waits = new Histogram()
+    for (const ms of [0.02, 0.03, 4]) waits.record(ms)
+    const stats: ServiceStats = {
+      checks: { evaluation: empty, cache: {} },
+      database: { checkQueries: 0, poolWait: waits.snapshot() },
+      eventLoopDelay: empty,
+      cpuMicros: 9000,
+    }
+
+    expect(serverRead('a', { at: 5, payload: JSON.stringify(stats) })).toEqual({ at: 5, cpuMicros: 9000, poolWait: waits.snapshot() })
+    expect(serverRead('b', { at: 5, payload: JSON.stringify({ cpuMicros: 700 }) })).toEqual({ at: 5, cpuMicros: 700, poolWait: undefined })
+    expect(serverRead('a', { at: 5, payload: '' })).toEqual({ at: 5, cpuMicros: undefined, poolWait: undefined })
   })
 
   it('gives every writer keys of its own and alternates touching and deleting them, so no two writes ever conflict', () => {

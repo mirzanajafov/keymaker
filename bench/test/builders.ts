@@ -59,7 +59,7 @@ export function aWriteResult(cell: WriteLoad): WriteResult {
     writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, perSecond: 400, requests: 28_000, failedRequests: 0 },
     reads: undefined,
     wal: { bytes: 4e7, flushes: 20_000, flushesPerWrite: 0.7 },
-    service: { cpuSeconds: 30 },
+    service: { cpuSeconds: 30, poolWait: undefined },
     quiet,
     postgres: { cpuSecondsWholeRun: 40 },
   }
