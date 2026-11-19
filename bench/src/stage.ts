@@ -15,8 +15,8 @@ export interface Measurement {
 }
 
 export const settleMs = 10_000
-export const runDatabase = 'keymaker_run'
-export const bPrototypeDatabase = 'keymaker_b'
+const runDatabase = 'keymaker_run'
+const bPrototypeDatabase = 'keymaker_b'
 
 export function notValidBecause({ dropped, failedRequests }: ClientResult, statsReadFailed: boolean): string | undefined {
   const reasons = [
@@ -29,6 +29,10 @@ export function notValidBecause({ dropped, failedRequests }: ClientResult, stats
 
 export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined
 
+export function databaseOf(server: Exclude<Server, 'bare'>): string {
+  return 'bprototype' in server ? bPrototypeDatabase : runDatabase
+}
+
 function servedBy(server: Server): 'keymaker' | 'bare' | 'bprototype' {
   if (server === 'bare') return 'bare'
   return 'bprototype' in server ? 'bprototype' : 'keymaker'
@@ -39,13 +43,12 @@ async function start(lab: Lab, server: Server): Promise<void> {
     await lab.startBare()
     return
   }
+  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${databaseOf(server)} WITH (FORCE)`)
   if ('bprototype' in server) {
-    await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${bPrototypeDatabase} WITH (FORCE)`)
     await cloneWorld(adminUrl, bPrototypeTemplateName(server.bprototype.world), bPrototypeDatabase)
     await lab.startBPrototype(bPrototypeDatabase, server.bprototype.poolSize)
     return
   }
-  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
   await cloneWorld(adminUrl, templateName(server.service.world), runDatabase)
   await lab.serve(runDatabase, server.service.switches, server.service.poolSize)
 }
@@ -55,13 +58,8 @@ async function stop(lab: Lab, server: Server): Promise<void> {
     await lab.stopBare()
     return
   }
-  if ('bprototype' in server) {
-    await lab.stopBPrototype()
-    await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${bPrototypeDatabase} WITH (FORCE)`)
-    return
-  }
-  await lab.stopService()
-  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${runDatabase} WITH (FORCE)`)
+  await ('bprototype' in server ? lab.stopBPrototype() : lab.stopService())
+  await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${databaseOf(server)} WITH (FORCE)`)
 }
 
 export async function measuredOn<M extends Measurement>(

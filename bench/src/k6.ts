@@ -52,7 +52,7 @@ interface WriteShape {
   seconds: number
 }
 
-export type WriteLoad = (WriteShape & { scheme: 'a'; readsRate?: number }) | (WriteShape & { scheme: 'b' })
+export type WriteLoad = (WriteShape & { scheme: 'a'; readsRate?: number }) | (WriteShape & { scheme: 'b'; readsRate?: never })
 
 export interface CpuRead {
   at: number
@@ -190,7 +190,7 @@ export async function runWrites(lab: Lab, load: WriteLoad, question: ExpectedAns
     SERVICE_URL: load.scheme === 'a' ? serviceUrlInLab : bPrototypeUrlInLab,
     WRITERS: String(load.writers),
     TUPLES: String(load.tuplesPerWrite),
-    READS_RATE: String(load.scheme === 'a' ? (load.readsRate ?? 0) : 0),
+    READS_RATE: String(load.readsRate ?? 0),
   }
   const { before, after, ...run } = await runK6(lab, 'write.ts', settings, load.seconds, rawDir, 'dropped', parseWriteSummary)
   const read = ({ at, payload }: EdgeRead): CpuRead => ({ at, cpuMicros: payload === '' ? undefined : cpuMicrosIn(payload) })

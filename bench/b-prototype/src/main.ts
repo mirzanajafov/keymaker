@@ -9,11 +9,12 @@ function required(name: string): string {
   return value
 }
 
-function poolSize(): number | undefined {
+function poolSize(): number {
   const raw = process.env.DATABASE_POOL_SIZE
-  if (raw === undefined || raw === '') return undefined
-  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`DATABASE_POOL_SIZE must be a positive integer, got "${raw}"`)
-  return Number(raw)
+  if (raw === undefined || raw === '') return 10
+  const value = Number(raw)
+  if (!/^\d+$/.test(raw) || value < 1 || value > 1000) throw new Error(`DATABASE_POOL_SIZE must be an integer between 1 and 1000, got "${raw}"`)
+  return value
 }
 
 const digest = (presented: string) => createHash('sha256').update(presented).digest()

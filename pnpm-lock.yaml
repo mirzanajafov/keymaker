@@ -81,9 +81,6 @@ importers:
 
   bench:
     dependencies:
-      '@keymaker/b-prototype':
-        specifier: workspace:*
-        version: link:b-prototype
       '@keymaker/proof':
         specifier: workspace:*
         version: link:../proof
@@ -97,6 +94,9 @@ importers:
         specifier: ^7.0.0
         version: 7.0.0
     devDependencies:
+      '@keymaker/b-prototype':
+        specifier: workspace:*
+        version: link:b-prototype
       '@types/k6':
         specifier: ~1.7.0
         version: 1.7.0

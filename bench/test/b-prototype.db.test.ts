@@ -95,13 +95,43 @@ describe('the B prototype', () => {
     expect(await store.read('document', 'plan', 'viewer', back)).toEqual(['group:eng#member'])
   })
 
-  it('refuses a snapshot ahead of every one Postgres has taken, and text that is no snapshot', async () => {
+  it('refuses a write that names the same tuple twice, and writes none of it', async () => {
+    const { store } = await aStoreB()
+
+    await expect(store.write([touch('document:plan#viewer@user:ann'), remove('document:plan#viewer@user:ann')])).rejects.toThrow(
+      'tuple document:plan#viewer@user:ann is named more than once in one write',
+    )
+    expect(await store.read('document', 'plan', 'viewer', await store.snapshot())).toEqual([])
+  })
+
+  it('refuses a snapshot ahead of the current one, since it would answer differently once the xids below its xmax commit', async () => {
     const { store } = await aStoreB()
     const [xmin = '', xmax = ''] = (await store.snapshot()).split(':')
     const ahead = `${xmin}:${String(Number(xmax) + 1000)}:`
 
-    await expect(store.read('document', 'plan', 'viewer', ahead)).rejects.toThrow(`snapshot '${ahead}' is ahead of every snapshot Postgres has taken`)
-    await expect(store.read('document', 'plan', 'viewer', 'yesterday')).rejects.toThrow("'yesterday' isn't a snapshot")
+    await expect(store.read('document', 'plan', 'viewer', ahead)).rejects.toThrow(`snapshot '${ahead}' isn't one Postgres took`)
+  })
+
+  it('refuses a snapshot that counts a running transaction as finished, which would answer differently once it commits', async () => {
+    const { store, url } = await aStoreB()
+    const running = await aClient(url)
+    await running.query('BEGIN')
+    await applyUpdates(running, [touch('document:plan#viewer@user:ann')])
+    const forged =
+      (await running.query<{ forged: string }>("SELECT format('%1$s:%1$s:', pg_current_xact_id()::text::bigint + 1) AS forged")).rows[0]?.forged ?? ''
+    await store.write([touch('document:other#viewer@user:ben')])
+    const taken = await store.snapshot()
+
+    await expect(store.read('document', 'plan', 'viewer', forged)).rejects.toThrow(`snapshot '${forged}' isn't one Postgres took`)
+    expect(await store.read('document', 'plan', 'viewer', taken)).toEqual([])
+    await running.query('COMMIT')
+    expect(await store.read('document', 'plan', 'viewer', taken)).toEqual([])
+  })
+
+  it.each(['yesterday', '1:2:\u0000', '10:5:'])('refuses %j, which is no snapshot', async (text) => {
+    const { store } = await aStoreB()
+
+    await expect(store.read('document', 'plan', 'viewer', text)).rejects.toThrow(`'${text}' isn't a snapshot`)
   })
 
   it('carries on after Postgres ends its connections', async () => {

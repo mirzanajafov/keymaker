@@ -26,6 +26,14 @@ export function parseObjectB(text: string): { type: string; id: string } {
   return { type, id: objectId }
 }
 
+export function formatSubjectB(type: string, id: string, relation: string): string {
+  return relation === '' ? `${type}:${id}` : `${type}:${id}#${relation}`
+}
+
+export function formatTupleB({ objectType, objectId, relation, subjectType, subjectId, subjectRelation }: TupleB): string {
+  return `${objectType}:${objectId}#${relation}@${formatSubjectB(subjectType, subjectId, subjectRelation)}`
+}
+
 export function parseTupleB(text: string): TupleB {
   const [, objectType, objectId, relation, subjectType, subjectId, subjectRelation = ''] = tuplePattern.exec(text) ?? []
   if (objectType === undefined || objectId === undefined || relation === undefined || subjectType === undefined || subjectId === undefined) {

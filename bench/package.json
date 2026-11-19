@@ -7,13 +7,13 @@
     "typecheck": "tsc && tsc -p k6"
   },
   "dependencies": {
-    "@keymaker/b-prototype": "workspace:*",
     "@keymaker/proof": "workspace:*",
     "@keymaker/service": "workspace:*",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0"
   },
   "devDependencies": {
+    "@keymaker/b-prototype": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
     "@types/k6": "~1.7.0",

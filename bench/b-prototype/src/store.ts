@@ -1,5 +1,5 @@
 import pg from 'pg'
-import { InvalidInput, type TupleB } from './tuples.ts'
+import { formatSubjectB, formatTupleB, InvalidInput, type TupleB } from './tuples.ts'
 
 export interface UpdateB {
   op: 'touch' | 'delete'
@@ -47,8 +47,12 @@ export const readSql = `SELECT subject_type, subject_id, subject_relation FROM t
   ORDER BY subject_type, subject_id, subject_relation`
 
 const snapshotSql = 'SELECT pg_current_snapshot()::text AS snapshot'
-const aheadSql = 'SELECT pg_snapshot_xmax($1::pg_snapshot) > pg_snapshot_xmax(pg_current_snapshot()) AS ahead'
+const neverTakenSql = `SELECT pg_snapshot_xmax($1::pg_snapshot) > pg_snapshot_xmax(pg_current_snapshot())
+  OR EXISTS (SELECT 1 FROM pg_snapshot_xip(pg_current_snapshot()) AS running (xid) WHERE pg_visible_in_snapshot(running.xid, $1::pg_snapshot)) AS never_taken`
+const snapshotPattern = /^\d+:\d+:(\d+(,\d+)*)?$/
 const invalidTextRepresentation = '22P02'
+
+const notASnapshot = (snapshot: string) => new InvalidInput(`'${snapshot}' isn't a snapshot`)
 
 function columns(tuples: readonly TupleB[]): string[][] {
   return [
@@ -66,6 +70,15 @@ export async function applyUpdates(client: pg.ClientBase, updates: readonly Upda
   const touched = updates.filter(({ op }) => op === 'touch').map(({ tuple }) => tuple)
   if (deleted.length > 0) await client.query(deleteSql, columns(deleted))
   if (touched.length > 0) await client.query(touchSql, columns(touched))
+}
+
+function refuseRepeatedTuples(updates: readonly UpdateB[]): void {
+  const named = new Set<string>()
+  for (const { tuple } of updates) {
+    const key = formatTupleB(tuple)
+    if (named.has(key)) throw new InvalidInput(`tuple ${key} is named more than once in one write`)
+    named.add(key)
+  }
 }
 
 export class BStore {
@@ -94,6 +107,7 @@ export class BStore {
   }
 
   async write(updates: readonly UpdateB[]): Promise<string> {
+    refuseRepeatedTuples(updates)
     const client = await this.pool.connect()
     let broken = false
     try {
@@ -113,26 +127,29 @@ export class BStore {
   }
 
   async read(objectType: string, objectId: string, relation: string, snapshot: string): Promise<string[]> {
-    if (await this.isAhead(snapshot)) throw new InvalidInput(`snapshot '${snapshot}' is ahead of every snapshot Postgres has taken`)
+    if (await this.neverTaken(snapshot)) {
+      throw new InvalidInput(`snapshot '${snapshot}' isn't one Postgres took: it is ahead of the current one or counts a running transaction as finished`)
+    }
     const { rows } = await this.pool.query<{ subject_type: string; subject_id: string; subject_relation: string }>(readSql, [
       objectType,
       objectId,
       relation,
       snapshot,
     ])
-    return rows.map(({ subject_type, subject_id, subject_relation }) => `${subject_type}:${subject_id}${subject_relation === '' ? '' : `#${subject_relation}`}`)
+    return rows.map(({ subject_type, subject_id, subject_relation }) => formatSubjectB(subject_type, subject_id, subject_relation))
   }
 
   async close(): Promise<void> {
     await this.pool.end()
   }
 
-  private async isAhead(snapshot: string): Promise<boolean> {
+  private async neverTaken(snapshot: string): Promise<boolean> {
+    if (!snapshotPattern.test(snapshot)) throw notASnapshot(snapshot)
     try {
-      const [row] = (await this.pool.query<{ ahead: boolean }>(aheadSql, [snapshot])).rows
-      return row?.ahead === true
+      const [row] = (await this.pool.query<{ never_taken: boolean }>(neverTakenSql, [snapshot])).rows
+      return row?.never_taken === true
     } catch (error) {
-      if (error instanceof pg.DatabaseError && error.code === invalidTextRepresentation) throw new InvalidInput(`'${snapshot}' isn't a snapshot`)
+      if (error instanceof pg.DatabaseError && error.code === invalidTextRepresentation) throw notASnapshot(snapshot)
       throw error
     }
   }
