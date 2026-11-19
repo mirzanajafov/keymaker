@@ -1,13 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type Outcome, rerunInAttempts } from './cell.ts'
-import { type ClientResult, type K6Script, type Latencies, questionSettings, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
-import { adminUrl, bPrototypeUrlInLab, type Lab, serviceUrlInLab } from './lab.ts'
+import { type ClientResult, type K6Script, type Latencies, runWrites, type WriteEdges, type WriteLoad } from './k6.ts'
+import { adminUrl, type Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, databaseOf, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, statsDuring } from './stats.ts'
 import { onAdmin } from './templates.ts'
-import { smallWorld } from './worlds.ts'
 
 export interface WalCounters {
   bytes: number
@@ -69,19 +68,14 @@ export function serviceDuring(edges: WriteEdges): WriteService | undefined {
   return during === undefined ? undefined : { scheme: 'a', cpuSeconds: during.cpuMicros / 1e6, poolWait: latencyOf(during.database.poolWait) }
 }
 
-export function writesScript(load: WriteLoad): K6Script {
-  const settings = {
-    ...questionSettings({ ...smallWorld(writeWorld).asked.allowed, allowed: true }),
-    SERVICE_URL: load.scheme === 'a' ? serviceUrlInLab : bPrototypeUrlInLab,
-    WRITERS: String(load.writers),
-    TUPLES: String(load.tuplesPerWrite),
-    READS_RATE: String(load.readsRate ?? 0),
-  }
-  return { script: 'write.ts', settings, seconds: load.seconds }
-}
-
-export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<{ result: WriteResult }> {
-  const k6 = writesScript(cell)
+export async function runWriteCell(
+  lab: Lab,
+  sampling: Sampling,
+  cell: WriteLoad,
+  k6: K6Script,
+  rawDir: string,
+  cellClock?: number,
+): Promise<{ result: WriteResult }> {
   const server: Exclude<Server, 'bare'> =
     cell.scheme === 'a'
       ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' }, poolSize: writePoolSize } }
@@ -131,6 +125,13 @@ export async function runWriteCell(lab: Lab, sampling: Sampling, cell: WriteLoad
   }
 }
 
-export function writesUntilQuiet(lab: Lab, sampling: Sampling, cell: WriteLoad, rawDir: string, cellClock?: number): Promise<Outcome<{ result: WriteResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, cell, attemptDir, cellClock))
+export function writesUntilQuiet(
+  lab: Lab,
+  sampling: Sampling,
+  cell: WriteLoad,
+  k6: K6Script,
+  rawDir: string,
+  cellClock?: number,
+): Promise<Outcome<{ result: WriteResult }>> {
+  return rerunInAttempts(rawDir, (attemptDir) => runWriteCell(lab, sampling, cell, k6, attemptDir, cellClock))
 }

@@ -10,7 +10,7 @@ run="keymaker-ci-$(date +%s)-$$"
 commit=$(git rev-parse HEAD)
 cleanup() {
   trap '' INT TERM HUP
-  docker rm -f "$run-checks" "$run-keymaker" "$run-postgres" > /dev/null 2>&1 || true
+  docker rm -f "$run-checks" "$run-k6" "$run-keymaker" "$run-postgres" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
   docker volume rm "$run" > /dev/null 2>&1 || true
   docker image rm keymaker:"$run" > /dev/null 2>&1 || true
@@ -56,7 +56,7 @@ git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm -
   echo "checks passed on $(node -v), $(uname -sr)"
 '
 
-docker run --rm --label keymaker-ci -v "$run:/k6-inits" --entrypoint sh "$k6_image" /k6-inits/inspect.sh
+docker run --rm --init --label keymaker-ci --name "$run-k6" -v "$run:/k6-inits" --entrypoint sh "$k6_image" /k6-inits/inspect.sh
 echo "every k6 script starts with the settings its runner passes"
 
 git -c core.autocrlf=false archive --format=tar "$commit" |

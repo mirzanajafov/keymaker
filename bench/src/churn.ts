@@ -2,12 +2,11 @@ import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { IndexEntries } from '@keymaker/service/groups/group-index'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
-import { type ChurnLoad, type ClientResult, type K6Script, type Latencies, questionSettings, runChurn } from './k6.ts'
-import { type Lab, serviceUrlInLab } from './lab.ts'
+import { type ChurnLoad, type ClientResult, type K6Script, type Latencies, runChurn } from './k6.ts'
+import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
-import { smallWorld } from './worlds.ts'
 
 export type CountedLatency = Latency & { count: number }
 
@@ -53,23 +52,14 @@ export function indexSummaryOf({ groupIndex }: Pick<RunStats, 'groupIndex'>): In
   }
 }
 
-export function churnScript(load: ChurnLoad): K6Script {
-  const { asked, churnGroup } = smallWorld(load.world)
-  if (churnGroup === undefined) throw new Error(`${load.world} has no group to churn`)
-  const settings = {
-    SERVICE_URL: serviceUrlInLab,
-    ...questionSettings({ ...asked.allowed, allowed: true }),
-    ...questionSettings({ ...asked.denied, allowed: false }, 'DENIED_'),
-    CHURN: load.mode,
-    CHURN_GROUP: churnGroup,
-    WRITES_RATE: String(load.writesRate),
-    QUESTION_RATE: String(load.questionRate),
-  }
-  return { script: 'churn.ts', settings, seconds: load.seconds }
-}
-
-export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad, rawDir: string, cellClock?: number): Promise<{ result: ChurnResult }> {
-  const k6 = churnScript(load)
+export async function runChurnCell(
+  lab: Lab,
+  sampling: Sampling,
+  load: ChurnLoad,
+  k6: K6Script,
+  rawDir: string,
+  cellClock?: number,
+): Promise<{ result: ChurnResult }> {
   const server: Server = { service: { world: load.world, switches: churnSwitches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
@@ -101,6 +91,13 @@ export async function runChurnCell(lab: Lab, sampling: Sampling, load: ChurnLoad
   }
 }
 
-export function churnUntilQuiet(lab: Lab, sampling: Sampling, load: ChurnLoad, rawDir: string, cellClock?: number): Promise<Outcome<{ result: ChurnResult }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runChurnCell(lab, sampling, load, attemptDir, cellClock))
+export function churnUntilQuiet(
+  lab: Lab,
+  sampling: Sampling,
+  load: ChurnLoad,
+  k6: K6Script,
+  rawDir: string,
+  cellClock?: number,
+): Promise<Outcome<{ result: ChurnResult }>> {
+  return rerunInAttempts(rawDir, (attemptDir) => runChurnCell(lab, sampling, load, k6, attemptDir, cellClock))
 }

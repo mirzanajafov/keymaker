@@ -23,10 +23,16 @@ export function setting(name: string): string {
   return value
 }
 
+export function numberSetting(name: string): number {
+  const value = Number(setting(name))
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number of zero or more, got "${setting(name)}"`)
+  return value
+}
+
 const at = (ms: number) => `${String(ms)}ms`
 
 function schedule(): Schedule {
-  return { warmUpMs: Number(setting('WARM_UP_SECONDS')) * 1000, measuredMs: Number(setting('SECONDS')) * 1000 }
+  return { warmUpMs: numberSetting('WARM_UP_SECONDS') * 1000, measuredMs: numberSetting('SECONDS') * 1000 }
 }
 
 function arrivals(exec: string, rate: number, startMs: number, durationMs: number, vus: number): ConstantArrivalRateScenario {
@@ -54,7 +60,7 @@ function counted(scenario: string): Record<string, string[]> {
 }
 
 export function measuredOptions(exec: string): Options {
-  const rate = Number(setting('RATE'))
+  const rate = numberSetting('RATE')
   const times = schedule()
   return {
     scenarios: {
@@ -68,8 +74,8 @@ export function measuredOptions(exec: string): Options {
 }
 
 export function writeOptions(): Options {
-  const writers = Number(setting('WRITERS'))
-  const readsRate = Number(setting('READS_RATE'))
+  const writers = numberSetting('WRITERS')
+  const readsRate = numberSetting('READS_RATE')
   const asks = readsRate > 0
   const times = schedule()
   const writing = (startMs: number, durationMs: number, gracefulStop: string): ConstantVUsScenario => ({
@@ -93,8 +99,8 @@ export function writeOptions(): Options {
 }
 
 export function churnOptions(): Options {
-  const writesRate = Number(setting('WRITES_RATE'))
-  const questionRate = Number(setting('QUESTION_RATE'))
+  const writesRate = numberSetting('WRITES_RATE')
+  const questionRate = numberSetting('QUESTION_RATE')
   const questionVus = { warmUp: Math.ceil(questionRate * questionVuSeconds.warmUp), measured: Math.ceil(questionRate * questionVuSeconds.measured) }
   const times = schedule()
   return {
@@ -113,9 +119,9 @@ export function orgOptions(): Options {
   const times = schedule()
   return {
     scenarios: {
-      ...writeArrivals(Number(setting('WRITES_RATE')), times),
+      ...writeArrivals(numberSetting('WRITES_RATE'), times),
       ...edges(times),
-      ...asking('ask', 'reads', Number(setting('RATE')), times, { warmUp: warmUpVus, measured: measuredVus }),
+      ...asking('ask', 'reads', numberSetting('RATE'), times, { warmUp: warmUpVus, measured: measuredVus }),
     },
     thresholds: writeThresholds(['reads']),
     summaryTrendStats,

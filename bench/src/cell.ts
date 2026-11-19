@@ -1,13 +1,12 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, type K6Script, questionSettings, type RequestLog, runChecks } from './k6.ts'
-import { adminUrl, type Lab, serviceUrlInLab, type Switches } from './lab.ts'
+import { type ClientResult, type K6Script, type RequestLog, runChecks } from './k6.ts'
+import { adminUrl, type Lab, type Switches } from './lab.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
-import { smallWorld } from './worlds.ts'
 
 export interface Cell {
   world: string
@@ -49,20 +48,15 @@ export interface CellResult {
 
 const noiseRetries = 3
 
-export function checksScript(cell: Cell): K6Script {
-  const question = { ...smallWorld(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
-  return { script: 'check.ts', settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) }, seconds: cell.seconds }
-}
-
 export async function runCell(
   lab: Lab,
   sampling: Sampling,
   cell: Cell,
+  k6: K6Script,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
-  const k6 = checksScript(cell)
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, async () => {
@@ -133,11 +127,12 @@ export function runUntilQuiet(
   lab: Lab,
   sampling: Sampling,
   cell: Cell,
+  k6: K6Script,
   rawDir: string,
   requests: RequestLog,
   cellClock?: number,
 ): Promise<Outcome<{ result: CellResult; stats: RunStats | undefined }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, attemptDir, requests, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runCell(lab, sampling, cell, k6, attemptDir, requests, cellClock))
 }
 
 export function rerunInAttempts<T extends { result: { quiet: { noise: readonly string[] } } }>(

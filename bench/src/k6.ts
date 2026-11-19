@@ -3,7 +3,7 @@ import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ChurnMode } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { bareUrlInLab, type Lab, serviceToken, serviceUrlInLab } from './lab.ts'
+import { type Lab, serviceToken } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
 import { parseStats, type RunStats, statsDuring } from './stats.ts'
@@ -234,29 +234,8 @@ export function questionsFor({ rate, seconds }: Pick<OrgCell, 'rate' | 'seconds'
   return rate * (warmUpSeconds + seconds)
 }
 
-export function orgScript({ rate, seconds }: OrgCell, readsDir: string): K6Script {
-  if (rate % orgChecksPerWrite !== 0) {
-    throw new Error(
-      `an org run's rate must be a multiple of ${String(orgChecksPerWrite)}, so its writes come to a whole number a second, and ${String(rate)} isn't`,
-    )
-  }
-  return {
-    script: 'org.ts',
-    settings: { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, RATE: String(rate), WRITES_RATE: String(rate / orgChecksPerWrite) },
-    seconds,
-  }
-}
-
 export async function runOrg(lab: Lab, k6: K6Script, rawDir: string): Promise<OrgRun> {
   return withStats(await runK6(lab, k6, rawDir, 'dropped', parseWriteSummary))
-}
-
-export function emptyScript(target: EmptyTarget, rate: number, seconds: number): K6Script {
-  const urls =
-    target === 'nest'
-      ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
-      : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
-  return { script: 'empty.ts', settings: { ...urls, RATE: String(rate) }, seconds }
 }
 
 export function runEmpty(lab: Lab, k6: K6Script, rawDir: string): Promise<Measured<ClientResult>> {

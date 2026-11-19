@@ -3,7 +3,7 @@ import { oracleEvery, orgCheck, type OrgPair } from '../k6/keys.ts'
 import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type OrgCell, orgScript, runOrg, type WriteClient } from './k6.ts'
+import { type ClientResult, type K6Script, type OrgCell, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
@@ -92,10 +92,10 @@ export async function runOrgCell(
   sampling: Sampling,
   cell: OrgCell,
   questions: OrgQuestions,
+  k6: K6Script,
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
-  const k6 = orgScript(cell, `/raw/${questions.dir}`)
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
   const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
@@ -129,8 +129,9 @@ export function orgUntilQuiet(
   sampling: Sampling,
   cell: OrgCell,
   questions: OrgQuestions,
+  k6: K6Script,
   rawDir: string,
   cellClock?: number,
 ): Promise<Outcome<{ result: OrgResult; stats: RunStats | undefined }>> {
-  return rerunInAttempts(rawDir, (attemptDir) => runOrgCell(lab, sampling, cell, questions, attemptDir, cellClock))
+  return rerunInAttempts(rawDir, (attemptDir) => runOrgCell(lab, sampling, cell, questions, k6, attemptDir, cellClock))
 }

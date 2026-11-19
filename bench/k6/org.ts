@@ -3,7 +3,7 @@ import { SharedArray } from 'k6/data'
 import exec from 'k6/execution'
 import http from 'k6/http'
 import { oracleEvery, orgCheck, orgGrant, type OrgPair } from './keys.ts'
-import { orgOptions, setting, summarizeWrites, warmUpOf } from './measured.ts'
+import { numberSetting, orgOptions, setting, summarizeWrites, warmUpOf } from './measured.ts'
 import { headers, serviceUrl, toggledWriter } from './service.ts'
 
 export { edgeAfter, edgeBefore } from './service.ts'
@@ -27,7 +27,7 @@ const questions = new SharedArray('questions', () =>
 )
 const expected = new SharedArray('expected', () => listIn('expected.json', (item) => typeof item === 'boolean'))
 const folders = new SharedArray('folders', () => listIn('folders.json', (item) => typeof item === 'string'))
-const warmUpFrom = Number(setting('RATE')) * Number(setting('SECONDS'))
+const warmUpFrom = numberSetting('RATE') * numberSetting('SECONDS')
 
 export const options = orgOptions()
 export const handleSummary = summarizeWrites
