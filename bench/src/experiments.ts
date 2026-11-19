@@ -1,11 +1,11 @@
 import { groupModes } from '@keymaker/service/config'
-import { type ChurnMode, churnModes } from '../k6/keys.ts'
+import { type ChurnMode, churnModes, hotTargets } from '../k6/keys.ts'
 import type { Cell } from './cell.ts'
-import type { ChurnLoad, EmptyTarget, OrgCell, WriteLoad } from './k6.ts'
+import type { ChurnLoad, EmptyTarget, Freshness, HotCell, OrgCell, WriteLoad } from './k6.ts'
 
 export type Ladder = { rates: number[] } & ({ cell: Omit<Cell, 'rate'> } | { org: Omit<OrgCell, 'rate'> })
 
-export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad }
+export type MeasuredRun = { check: Cell } | { empty: EmptyTarget } | { write: WriteLoad } | { churn: ChurnLoad } | { org: OrgCell } | { hot: HotCell }
 
 export type Run = MeasuredRun | { ladder: Ladder }
 
@@ -54,6 +54,13 @@ export const churnLoad = (world: string, mode: ChurnMode): ChurnLoad => ({ world
 const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[]): Run[] =>
   worlds.flatMap(([world, modes]) => modes.map((mode) => ({ churn: churnLoad(world, mode) })))
 
+const freshnesses: Freshness[] = ['fully_consistent', { quantumMs: 100 }, { quantumMs: 1000 }, { quantumMs: 5000 }, { quantumMs: 10_000 }]
+
+export const e4Runs = (rate: number): Run[] => [
+  ...freshnesses.map((freshness) => ({ org: { rate, seconds: 70, freshness, dedup: true } })),
+  ...hotTargets.flatMap((target) => [true, false].map((dedup) => ({ hot: { target, dedup } }))),
+]
+
 export const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
   {
@@ -93,7 +100,7 @@ export const experiments: Experiment[] = [
     ]),
     idleWindow: false,
   },
-  { name: 'e4l', runs: [{ ladder: { org: { seconds: 70, quantumMs: 1000, dedup: true }, rates: ladderRates } }], idleWindow: false },
+  { name: 'e4l', runs: [{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true }, rates: ladderRates } }], idleWindow: false },
   { name: 'e6', runs: writeLadder(), idleWindow: false },
 ]
 

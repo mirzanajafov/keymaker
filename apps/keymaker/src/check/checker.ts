@@ -108,6 +108,13 @@ export interface CacheOccupancy {
   sharedReadEntries: number
   sharedReadSubjects: number
   sharedReadWeight: number
+  answerEvictions: number
+  sharedReadEvictions: number
+}
+
+export interface CacheCapacities {
+  answers: number
+  sharedReads: number
 }
 
 interface CheckerOptions {
@@ -115,18 +122,25 @@ interface CheckerOptions {
   caches?: boolean
   dedup?: boolean
   groupMode?: GroupMode
+  capacities?: CacheCapacities
 }
 
 export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
-const cachedAnswers = 100_000
-const cachedSubjects = 200_000
+export const cacheCapacities: CacheCapacities = { answers: 100_000, sharedReads: 200_000 }
 const longestCachedList = 1000
 
-function nodeKey(type: string, id: string, relation: string): string {
+export function nodeKey(type: string, id: string, relation: string): string {
   return `${type}:${id}#${relation}`
 }
+
+export const revisionPrefix = (snapshot: Revision) => `${String(snapshot)}|`
+
+export const questionKey = (prefix: string, asked: string, subject: string) => `${prefix}${asked}@${subject}`
+
+export const readKey = (prefix: string, type: string, id: string, relation: string, kind: 'usersets' | 'objects') =>
+  `${prefix}${nodeKey(type, id, relation)}|${kind}`
 
 function fanOut(here: Frame, type: string, objectId: string, signal: AbortSignal): Frame {
   return {
@@ -193,12 +207,8 @@ export class Checker {
     cteAnswers: 0,
   }
   readonly evaluation = new Histogram()
-  private readonly answers = new Lru<boolean>(cachedAnswers)
-  private readonly sharedReads = new Lru<HeldSubject[]>(
-    cachedSubjects,
-    (held) => Math.max(1, held.length),
-    (held) => held.length,
-  )
+  private readonly answers: Lru<boolean>
+  private readonly sharedReads: Lru<HeldSubject[]>
   private readonly answerKeysWithoutRevision: boolean
   private readonly readKeysWithoutRevision: boolean
   private readonly cachesInexactAnswers: boolean
@@ -220,8 +230,14 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index' }: CheckerOptions = {},
+    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index', capacities = cacheCapacities }: CheckerOptions = {},
   ) {
+    this.answers = new Lru<boolean>(capacities.answers)
+    this.sharedReads = new Lru<HeldSubject[]>(
+      capacities.sharedReads,
+      (held) => Math.max(1, held.length),
+      (held) => held.length,
+    )
     this.deadlineMs = deadlineMs
     this.caches = caches
     this.dedup = dedup
@@ -242,6 +258,8 @@ export class Checker {
       sharedReadEntries: this.sharedReads.count,
       sharedReadSubjects: this.sharedReads.items,
       sharedReadWeight: this.sharedReads.weight,
+      answerEvictions: this.answers.evictions,
+      sharedReadEvictions: this.sharedReads.evictions,
     }
   }
 
@@ -277,7 +295,7 @@ export class Checker {
   ): Walk {
     refuseUnknownMember(this.schema, objectType, permission)
     this.checks += 1
-    const revision = `${String(snapshot)}|`
+    const revision = revisionPrefix(snapshot)
     return {
       check: this.checks,
       subject,
@@ -327,13 +345,13 @@ export class Checker {
     for (const id of ids) {
       const asked = nodeKey(type, id, relation)
       const onPath = frame.ancestors.get(asked)
-      const answerKey = `${walk.answerPrefix}${asked}@${walk.subjectKey}`
+      const answerKey = questionKey(walk.answerPrefix, asked, walk.subjectKey)
       const cached = onPath === undefined && walk.reusesAnswers ? this.answers.get(answerKey) : undefined
       if (onPath !== undefined) {
         outcome.denied.set(id, onPath)
         node?.cut.push(id)
       } else if (cached === undefined) {
-        open.push({ id, answerKey, flightKey: `${walk.flightPrefix}${asked}@${walk.subjectKey}` })
+        open.push({ id, answerKey, flightKey: questionKey(walk.flightPrefix, asked, walk.subjectKey) })
       } else {
         this.stats.answerHits += 1
         node?.cached.push(id)
@@ -633,7 +651,7 @@ export class Checker {
     const joining: [Unread, Flight<HeldSubject[]>][] = []
     const missing: Unread[] = []
     for (const id of ids) {
-      const key = `${walk.readPrefix}${nodeKey(type, id, relation)}|${kind}`
+      const key = readKey(walk.readPrefix, type, id, relation, kind)
       const cached = this.sharedReads.get(key)
       const flight = cached === undefined && this.dedup ? this.readsInFlight.get(key) : undefined
       if (cached !== undefined) {

@@ -38,3 +38,37 @@ export function orgCheck([document, user]: OrgPair): { resource: string; permiss
 export function orgGrant(vu: number, folder: string, present: boolean): WriteUpdate[] {
   return [{ op: present ? 'delete' : 'touch', tuple: `folder:${folder}#viewer@user:writer_${String(vu)}` }]
 }
+
+export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']
+
+export const hotWarmUpDocument = 'd_5'
+
+export const hotSubjects = 10_000
+
+export const hotWarmUpChecks = 1000
+
+export const hotLeadInMs = 1000
+
+export const hotBurstNames = hotDocuments.map((_, burst) => `burst${String(burst)}`)
+
+export const hotUser = (index: number) => `u_${String(index)}`
+
+export const hotFolder = 'f_49999'
+
+export const hotFolderDocuments = Array.from({ length: 200 }, (_, n) => `hot_${String(n)}`)
+
+export const hotFolderRate = 2
+
+export const hotFolderSeconds = 70
+
+export const hotFolderBatches = hotFolderRate * hotFolderSeconds
+
+export const hotFolderWarmUpBatches = 2
+
+export const hotTargets = ['document', 'folder'] as const
+
+export type HotTarget = (typeof hotTargets)[number]
+
+export function hotTargetOf(asked: string): HotTarget | undefined {
+  return hotTargets.find((target) => target === asked)
+}

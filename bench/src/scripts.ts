@@ -1,15 +1,28 @@
 import type { Cell } from './cell.ts'
-import { anchor, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
-import { type ChurnLoad, type EmptyTarget, k6Environment, type K6Script, type OrgCell, orgChecksPerWrite, questionSettings, type WriteLoad } from './k6.ts'
+import { hotFolderRate, hotFolderSeconds } from '../k6/keys.ts'
+import { anchor, e4Runs, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
+import {
+  type ChurnLoad,
+  type EmptyTarget,
+  type HotCell,
+  k6Environment,
+  type K6Script,
+  type OrgCell,
+  orgChecksPerWrite,
+  questionSettings,
+  warmUpSeconds,
+  type WriteLoad,
+} from './k6.ts'
 import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab } from './lab.ts'
+import { shortestRunSeconds } from './sampling.ts'
 import { type SmallWorld, smallWorld, writeWorld } from './worlds.ts'
 
-export type ScriptedRun = MeasuredRun | { org: OrgCell }
-
-export interface Scripted<R extends ScriptedRun> {
+export interface Scripted<R extends MeasuredRun> {
   run: R
   k6: K6Script
 }
+
+const hotFolderWarmUpSeconds = 10
 
 type Asking = Pick<SmallWorld, 'asked' | 'churnGroup'>
 
@@ -25,7 +38,12 @@ function askingIn(world: string): Asking {
 
 export function checksScript(cell: Cell): K6Script {
   const question = { ...askingIn(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
-  return { script: 'check.ts', settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) }, seconds: cell.seconds }
+  return {
+    script: 'check.ts',
+    settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) },
+    seconds: cell.seconds,
+    warmUpSeconds,
+  }
 }
 
 export function writesScript(load: WriteLoad): K6Script {
@@ -36,7 +54,7 @@ export function writesScript(load: WriteLoad): K6Script {
     TUPLES: String(load.tuplesPerWrite),
     READS_RATE: String(load.readsRate ?? 0),
   }
-  return { script: 'write.ts', settings, seconds: load.seconds }
+  return { script: 'write.ts', settings, seconds: load.seconds, warmUpSeconds }
 }
 
 export function churnScript(load: ChurnLoad): K6Script {
@@ -51,17 +69,35 @@ export function churnScript(load: ChurnLoad): K6Script {
     WRITES_RATE: String(load.writesRate),
     QUESTION_RATE: String(load.questionRate),
   }
-  return { script: 'churn.ts', settings, seconds: load.seconds }
+  return { script: 'churn.ts', settings, seconds: load.seconds, warmUpSeconds }
 }
 
-export function orgScript({ rate, seconds }: OrgCell, readsDir: string): K6Script {
+export function orgScript({ rate, seconds, freshness }: OrgCell, readsDir: string): K6Script {
   if (rate % orgChecksPerWrite !== 0) {
     throw new Error(
       `an org run's rate must be a multiple of ${String(orgChecksPerWrite)}, so its writes come to a whole number a second, and ${String(rate)} isn't`,
     )
   }
-  const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, RATE: String(rate), WRITES_RATE: String(rate / orgChecksPerWrite) }
-  return { script: 'org.ts', settings, seconds }
+  const settings = {
+    SERVICE_URL: serviceUrlInLab,
+    READS_DIR: readsDir,
+    RATE: String(rate),
+    WRITES_RATE: String(rate / orgChecksPerWrite),
+    CONSISTENCY: freshness === 'fully_consistent' ? 'fully_consistent' : 'minimize_latency',
+  }
+  return { script: 'org.ts', settings, seconds, warmUpSeconds }
+}
+
+export function hotScript({ target }: HotCell, readsDir: string): K6Script {
+  const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, HOT: target }
+  const k6 =
+    target === 'document'
+      ? { script: 'hot.ts', settings, seconds: shortestRunSeconds, warmUpSeconds }
+      : { script: 'hot.ts', settings: { ...settings, RATE: String(hotFolderRate) }, seconds: hotFolderSeconds, warmUpSeconds: hotFolderWarmUpSeconds }
+  if (k6.seconds < shortestRunSeconds) {
+    throw new Error(`the hot ${target}'s measured part is ${String(k6.seconds)} s, under the ${String(shortestRunSeconds)} s the quiet check needs`)
+  }
+  return k6
 }
 
 export function emptyScript(target: EmptyTarget): K6Script {
@@ -69,18 +105,19 @@ export function emptyScript(target: EmptyTarget): K6Script {
     target === 'nest'
       ? { URL: `${serviceUrlInLab}/internal/empty`, CPU_URL: `${serviceUrlInLab}/internal/stats` }
       : { URL: `${bareUrlInLab}/empty`, CPU_URL: `${bareUrlInLab}/cpu` }
-  return { script: 'empty.ts', settings: { ...urls, RATE: String(floor.rate) }, seconds: floor.seconds }
+  return { script: 'empty.ts', settings: { ...urls, RATE: String(floor.rate) }, seconds: floor.seconds, warmUpSeconds }
 }
 
-export function scriptOf(run: ScriptedRun, readsDir: string): K6Script {
+export function scriptOf(run: MeasuredRun, readsDir: string): K6Script {
   if ('check' in run) return checksScript(run.check)
   if ('write' in run) return writesScript(run.write)
   if ('churn' in run) return churnScript(run.churn)
   if ('empty' in run) return emptyScript(run.empty)
-  return orgScript(run.org, readsDir)
+  if ('org' in run) return orgScript(run.org, readsDir)
+  return hotScript(run.hot, readsDir)
 }
 
-export function scripted<R extends ScriptedRun>(run: R, readsDir: string): Scripted<R> {
+export function scripted<R extends MeasuredRun>(run: R, readsDir: string): Scripted<R> {
   return { run, k6: scriptOf(run, readsDir) }
 }
 
@@ -88,9 +125,11 @@ export function stepOf(ladder: Ladder, rate: number): { check: Cell } | { org: O
   return 'org' in ladder ? { org: { ...ladder.org, rate } } : { check: { ...ladder.cell, rate } }
 }
 
+export const e4RateToCheck = 400
+
 export function sessionScripts(readsDir: string): K6Script[] {
-  const runs = experiments.flatMap(({ runs: planned }) =>
-    planned.flatMap((run): ScriptedRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run])),
+  const runs = [...experiments.flatMap(({ runs: planned }) => planned), ...e4Runs(e4RateToCheck)].flatMap((run): MeasuredRun[] =>
+    'ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run],
   )
   const scripts = [{ check: anchor }, ...runs].map((run) => scriptOf(run, readsDir))
   return [...new Map(scripts.map((k6) => [JSON.stringify([k6.script, k6Environment(k6)]), k6])).values()]

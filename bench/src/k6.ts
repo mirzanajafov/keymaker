@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
-import type { ChurnMode } from '../k6/keys.ts'
+import type { ChurnMode, HotTarget } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
 import { type Lab, serviceToken } from './lab.ts'
@@ -38,6 +38,7 @@ export interface ServiceRun<C> {
   after: StatsRead
   startedAt: number
   endedAt: number
+  warmUpMs: number
   stats: RunStats | undefined
   serverCpuMicros: number | undefined
 }
@@ -64,7 +65,7 @@ export interface CpuRead {
 
 export type WriteEdges = { scheme: 'a'; before: StatsRead; after: StatsRead } | { scheme: 'b'; before: CpuRead; after: CpuRead }
 
-export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number }
+export type WriteRun = WriteEdges & { client: WriteClient; startedAt: number; endedAt: number; warmUpMs: number }
 
 export interface ChurnLoad {
   world: string
@@ -82,18 +83,37 @@ export interface ChurnClient {
 
 export type ChurnRun = ServiceRun<ChurnClient>
 
+export type Freshness = { quantumMs: number } | 'fully_consistent'
+
 export interface OrgCell {
   rate: number
   seconds: number
-  quantumMs: number
+  freshness: Freshness
   dedup: boolean
 }
+
+export interface HotCell {
+  target: HotTarget
+  dedup: boolean
+}
+
+export interface Drain {
+  requests: number
+  drainMs: number
+}
+
+export interface HotClient extends ClientResult {
+  warmUp: Drain
+  bursts: Drain[]
+}
+
+export type HotRun = ServiceRun<HotClient>
 
 export type OrgRun = ServiceRun<WriteClient>
 
 export const orgChecksPerWrite = 100
 
-const warmUpSeconds = 2
+export const warmUpSeconds = 2
 
 function number(fields: Record<string, unknown>, name: string): number {
   const value = fields[name]
@@ -138,6 +158,18 @@ export function parseWriteSummary(text: string): WriteClient {
   return { writes: writesIn(fieldsOf(writes)), reads: number(asked, 'requests') === 0 ? undefined : clientIn(asked) }
 }
 
+export function parseHotSummary(text: string): HotClient {
+  const parsed: unknown = JSON.parse(text)
+  const fields = fieldsOf(parsed)
+  const { warmUp, bursts } = fields
+  if (!Array.isArray(bursts)) throw new Error(`k6's summary has no bursts: ${text}`)
+  const drainOf = (burst: unknown): Drain => {
+    const counts = fieldsOf(burst)
+    return { requests: number(counts, 'requests'), drainMs: number(counts, 'drainMs') }
+  }
+  return { ...clientIn(fields), warmUp: drainOf(warmUp), bursts: bursts.map(drainOf) }
+}
+
 export function parseChurnSummary(text: string): ChurnClient {
   const parsed: unknown = JSON.parse(text)
   const { writes, allowed, denied } = fieldsOf(parsed)
@@ -155,6 +187,7 @@ export interface Measured<C> {
   after: EdgeRead
   startedAt: number
   endedAt: number
+  warmUpMs: number
 }
 
 export type EmptyTarget = 'nest' | 'fastify'
@@ -171,10 +204,11 @@ export interface K6Script {
   script: string
   settings: Record<string, string>
   seconds: number
+  warmUpSeconds: number
 }
 
-export function k6Environment({ settings, seconds }: K6Script): Record<string, string> {
-  return { ...settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(warmUpSeconds), SECONDS: String(seconds) }
+export function k6Environment(k6: K6Script): Record<string, string> {
+  return { ...k6.settings, SERVICE_TOKEN: serviceToken, WARM_UP_SECONDS: String(k6.warmUpSeconds), SECONDS: String(k6.seconds) }
 }
 
 async function runK6<C>(lab: Lab, k6: K6Script, rawDir: string, requests: RequestLog, parse: (summary: string) => C): Promise<Measured<C>> {
@@ -189,7 +223,14 @@ async function runK6<C>(lab: Lab, k6: K6Script, rawDir: string, requests: Reques
     `/scripts/${k6.script}`,
   ])
   const consoleText = await readFile(`${rawPath(rawDir)}k6-console.log`, 'utf8')
-  return { client: parse(output), before: edgeLogged(consoleText, 'before'), after: edgeLogged(consoleText, 'after'), startedAt, endedAt: Date.now() }
+  return {
+    client: parse(output),
+    before: edgeLogged(consoleText, 'before'),
+    after: edgeLogged(consoleText, 'after'),
+    startedAt,
+    endedAt: Date.now(),
+    warmUpMs: k6.warmUpSeconds * 1000,
+  }
 }
 
 export function questionSettings({ resource, permission, subject, allowed }: ExpectedAnswer, prefix: '' | 'DENIED_' = ''): Record<string, string> {
@@ -238,17 +279,20 @@ export async function runOrg(lab: Lab, k6: K6Script, rawDir: string): Promise<Or
   return withStats(await runK6(lab, k6, rawDir, 'dropped', parseWriteSummary))
 }
 
+export async function runHot(lab: Lab, k6: K6Script, rawDir: string): Promise<HotRun> {
+  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseHotSummary))
+}
+
 export function runEmpty(lab: Lab, k6: K6Script, rawDir: string): Promise<Measured<ClientResult>> {
   return runK6(lab, k6, rawDir, 'kept', parseK6Summary)
 }
 
 export function measuredWindow(
-  run: { before: { at: number }; after: { at: number }; startedAt: number; endedAt: number },
+  run: { before: { at: number }; after: { at: number }; startedAt: number; endedAt: number; warmUpMs: number },
   { offsetMs, uncertaintyMs }: ClockOffset,
 ): Window {
   const window = { startedAt: run.before.at - offsetMs, endedAt: run.after.at - offsetMs }
-  const warmUpMs = warmUpSeconds * 1000
-  if (window.startedAt < run.startedAt + warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
+  if (window.startedAt < run.startedAt + run.warmUpMs - uncertaintyMs || window.endedAt > run.endedAt + uncertaintyMs) {
     throw new Error(
       `with the VM's clock ${String(Math.round(offsetMs))} ms off Windows', k6's reads at the measured part's edges land at ${String(window.startedAt)} and ${String(window.endedAt)}, outside its run from ${String(run.startedAt)} to ${String(run.endedAt)} and past its warm-up`,
     )

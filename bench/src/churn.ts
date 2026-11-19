@@ -1,10 +1,9 @@
 import type { HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { IndexEntries } from '@keymaker/service/groups/group-index'
-import { type Outcome, rerunInAttempts, type ServiceSummary, summaryOf } from './cell.ts'
-import type { ClockOffset } from './clock.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
 import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k6.ts'
 import type { Lab } from './lab.ts'
-import type { QuietRun, Sampling } from './sampling.ts'
+import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
@@ -19,21 +18,13 @@ export interface IndexSummary {
   builtInMs: number
 }
 
-export interface ChurnResult {
+export interface ChurnResult extends ServedRun {
   load: ChurnLoad
-  commit: string
-  startedAt: string
-  clock: ClockOffset
-  labBusyCores: number | undefined
-  generatorCores: number
-  clockReference: number | undefined
   valid: boolean
   writes: Latencies & { perSecond: number; requests: number; failedRequests: number; dropped: number }
   checks: { allowed: ClientResult; denied: ClientResult }
   service: ServiceSummary | undefined
   index: IndexSummary | undefined
-  quiet: QuietRun
-  postgres: { cpuSecondsWholeRun: number }
 }
 
 const churnSwitches = { checkCaches: false, groupMode: 'index' } as const
@@ -62,7 +53,8 @@ export async function runChurnCell(
 ): Promise<{ result: ChurnResult }> {
   const server: Server = { service: { world: load.world, switches: churnSwitches } }
   const startedAt = new Date().toISOString()
-  const { measured, clock, quiet } = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
+  const { measured } = served
   const { writes, allowed, denied } = measured.client
   const wrongAnswers = allowed.wrongAnswers + denied.wrongAnswers
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} checks of ${load.world} wrong during the churn`)
@@ -70,23 +62,16 @@ export async function runChurnCell(
   const statsReadFailed = stats === undefined
   return {
     result: {
+      ...servedRunOf(lab.commit, startedAt, served),
       load,
-      commit: lab.commit,
-      startedAt,
-      clock,
-      labBusyCores: measured.busyCores,
-      generatorCores: measured.generatorCores,
-      clockReference: measured.reference,
+      service: serviceOf(served.measured),
       valid:
         writesNotValidBecause(writes) === undefined &&
         notValidBecause(allowed, statsReadFailed) === undefined &&
         notValidBecause(denied, statsReadFailed) === undefined,
       writes: { ...writes, perSecond: writes.requests / load.seconds },
       checks: { allowed, denied },
-      service: stats === undefined ? undefined : summaryOf(stats, measured.serverMemoryBytes),
       index: stats === undefined ? undefined : indexSummaryOf(stats),
-      quiet,
-      postgres: { cpuSecondsWholeRun: measured.postgresCpuUsec / 1e6 },
     },
   }
 }

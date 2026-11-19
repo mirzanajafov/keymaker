@@ -35,7 +35,7 @@ function isChoices(value: unknown): value is Choices {
 function isServiceStats(value: unknown): value is ServiceStats {
   const { checks, database, groupIndex, checkSnapshots, eventLoopDelay, cpuMicros, heapUsedBytes } = fieldsOf(value)
   const { evaluation, cache, occupancy } = fieldsOf(checks)
-  const { answerEntries, sharedReadEntries, sharedReadSubjects, sharedReadWeight } = fieldsOf(occupancy)
+  const { answerEntries, sharedReadEntries, sharedReadSubjects, sharedReadWeight, answerEvictions, sharedReadEvictions } = fieldsOf(occupancy)
   const byMode = fieldsOf(checkSnapshots)
   const { checkQueries, poolWait } = fieldsOf(database)
   return (
@@ -43,7 +43,17 @@ function isServiceStats(value: unknown): value is ServiceStats {
     isHistogram(poolWait) &&
     isGroupIndexStats(groupIndex) &&
     isHistogram(eventLoopDelay) &&
-    [checkQueries, cpuMicros, heapUsedBytes, answerEntries, sharedReadEntries, sharedReadSubjects, sharedReadWeight].every(isNumber) &&
+    [
+      checkQueries,
+      cpuMicros,
+      heapUsedBytes,
+      answerEntries,
+      sharedReadEntries,
+      sharedReadSubjects,
+      sharedReadWeight,
+      answerEvictions,
+      sharedReadEvictions,
+    ].every(isNumber) &&
     consistencyModes.every((mode) => isChoices(byMode[mode])) &&
     Object.values(fieldsOf(cache)).every(isNumber)
   )
@@ -80,6 +90,8 @@ function occupancySince(before: CacheOccupancy, after: CacheOccupancy): CacheOcc
     sharedReadEntries: after.sharedReadEntries - before.sharedReadEntries,
     sharedReadSubjects: after.sharedReadSubjects - before.sharedReadSubjects,
     sharedReadWeight: after.sharedReadWeight - before.sharedReadWeight,
+    answerEvictions: after.answerEvictions - before.answerEvictions,
+    sharedReadEvictions: after.sharedReadEvictions - before.sharedReadEvictions,
   }
 }
 

@@ -1,17 +1,13 @@
 import encoding from 'k6/encoding'
 import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
+import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf } from './keys.ts'
+import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
 }
 
-interface Schedule {
-  warmUpMs: number
-  measuredMs: number
-}
-
 const warmUpVus = 50
-const measuredVus = 200
 const writerVus = 10
 const questionVuSeconds = { warmUp: 0.5, measured: 2 }
 const settledAfterMs = 200
@@ -128,6 +124,58 @@ export function orgOptions(): Options {
   }
 }
 
+export function hotTarget(): HotTarget {
+  const target = hotTargetOf(setting('HOT'))
+  if (target === undefined) throw new Error(`HOT must be document or folder, got "${setting('HOT')}"`)
+  return target
+}
+
+const measuredHotScenarios = (target: HotTarget) => (target === 'document' ? hotBurstNames : ['measured'])
+
+const drainedIn = (target: HotTarget) => (target === 'document' ? ['warmUp', ...hotBurstNames] : ['warmUp'])
+
+function scenarioOf(scheduled: Burst | Arrivals): SharedIterationsScenario | ConstantArrivalRateScenario {
+  if (scheduled.executor === 'arrivals') {
+    const { exec, rate, startMs, durationMs, vus, tags } = scheduled
+    return { ...arrivals(exec, rate, startMs, durationMs, vus), tags }
+  }
+  const { exec, vus, iterations, startMs, maxDurationMs, gracefulStopMs, env, tags } = scheduled
+  return {
+    executor: 'shared-iterations',
+    exec,
+    vus,
+    iterations,
+    startTime: at(startMs),
+    maxDuration: at(maxDurationMs),
+    gracefulStop: at(gracefulStopMs),
+    env,
+    tags,
+  }
+}
+
+export function hotOptions(target: HotTarget): Options {
+  const times = schedule()
+  const planned = target === 'document' ? hotDocumentBursts(times) : hotFolderScenarios(times, countSetting('RATE'))
+  return {
+    scenarios: { ...Object.fromEntries(Object.entries(planned).map(([name, scheduled]) => [name, scenarioOf(scheduled)])), ...edges(times) },
+    thresholds: {
+      'http_req_duration{phase:measured}': ['max>=0'],
+      'http_reqs{phase:measured}': ['count>=0'],
+      'http_req_failed{phase:measured}': ['rate>=0'],
+      ...Object.fromEntries(measuredHotScenarios(target).map((name) => [`dropped_iterations{scenario:${name}}`, ['count>=0']])),
+      ...Object.fromEntries(
+        drainedIn(target).flatMap((name) => [
+          [`http_reqs{scenario:${name}}`, ['count>=0']],
+          [`burst_ms{scenario:${name}}`, ['max>=0']],
+        ]),
+      ),
+    },
+    summaryTrendStats,
+    batch: hotFolderDocuments.length,
+    batchPerHost: hotFolderDocuments.length,
+  }
+}
+
 function writeArrivals(rate: number, times: Schedule): Record<string, ConstantArrivalRateScenario> {
   return {
     warmUp: { ...arrivals('write', rate, 0, times.warmUpMs, writerVus), gracefulStop: '0s' },
@@ -215,3 +263,21 @@ export function summarizeChurn(summary: Summary): Record<string, string> {
   const values = valuesIn(summary)
   return { stdout: JSON.stringify({ writes: writesIn(values), allowed: checksIn(values, 'reads'), denied: checksIn(values, 'readsDenied') }) }
 }
+
+export const summarizeHot =
+  (target: HotTarget) =>
+  (summary: Summary): Record<string, string> => {
+    const values = valuesIn(summary)
+    const drain = (name: string) => ({ requests: values(`http_reqs{scenario:${name}}`).count ?? 0, drainMs: values(`burst_ms{scenario:${name}}`).max ?? 0 })
+    return {
+      stdout: JSON.stringify({
+        latencyMs: values('http_req_duration{phase:measured}'),
+        requests: values('http_reqs{phase:measured}').count ?? 0,
+        failedRequests: values('http_req_failed{phase:measured}').passes ?? 0,
+        wrongAnswers: values('checks').fails ?? 0,
+        dropped: measuredHotScenarios(target).reduce((sum, name) => sum + (values(`dropped_iterations{scenario:${name}}`).count ?? 0), 0),
+        warmUp: drain('warmUp'),
+        bursts: target === 'document' ? hotBurstNames.map(drain) : [],
+      }),
+    }
+  }
