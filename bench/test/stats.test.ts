@@ -2,6 +2,7 @@ import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histo
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { describe, expect, it } from 'vitest'
 import { latencyOf, percentileMs, statsSince } from '../src/stats.ts'
+import { aServiceStats } from './builders.ts'
 
 function aHistogram(...times: number[]): HistogramSnapshot {
   const histogram = new Histogram()
@@ -20,17 +21,23 @@ function indexStats(lagMs: number[], unnestMs: number[], memberships: number, la
 }
 
 function someStats(evaluationMs: number[], checkQueries: number, answerHits: number, groupIndex = indexStats([], [], 0)): ServiceStats {
-  return {
-    checks: { evaluation: aHistogram(...evaluationMs), cache: { answerHits } },
+  return aServiceStats({
+    checks: {
+      evaluation: aHistogram(...evaluationMs),
+      cache: { answerHits },
+      occupancy: { answerEntries: answerHits, sharedReadEntries: 1, sharedReadSubjects: 3 },
+    },
     database: { checkQueries, poolWait: aHistogram(0.02) },
     groupIndex,
+    snapshots: { window: checkQueries, head: 1, zookie: 0, exact: 0, horizon: 0 },
     eventLoopDelay: aHistogram(0.5),
     cpuMicros: checkQueries * 1000,
-  }
+    heapUsedBytes: checkQueries * 1e5,
+  })
 }
 
 describe("a run's service stats", () => {
-  it('are the difference between the reads before and after the run', () => {
+  it('are the difference between the reads before and after the run, with what the caches and the heap hold as of the read after it', () => {
     const run = statsSince(someStats([1, 1], 10, 3), someStats([1, 1, 5, 5, 5], 40, 7))
 
     expect(run.checks.evaluation).toMatchObject({ count: 3, sumMs: 15 })
@@ -39,6 +46,8 @@ describe("a run's service stats", () => {
     expect(run.database.checkQueries).toBe(30)
     expect(run.cpuMicros).toBe(30_000)
     expect([run.database.poolWait.count, run.eventLoopDelay.count]).toEqual([0, 0])
+    expect(run.snapshots).toEqual({ window: 30, head: 0, zookie: 0, exact: 0, horizon: 0 })
+    expect([run.checks.occupancy.answerEntries, run.heapUsedBytes]).toEqual([7, 4e6])
   })
 
   it("carry the group index's apply times and lag as differences, and what it holds as of the read after the run", () => {

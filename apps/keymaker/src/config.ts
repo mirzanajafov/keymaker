@@ -15,6 +15,7 @@ export interface Config {
   gcWindowMs: number
   gcSweepMs: number
   checkCaches: boolean
+  checkDedup: boolean
   groupMode: GroupMode
 }
 
@@ -36,6 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     gcWindowMs: readInteger(env, 'GC_WINDOW_MS', 3_600_000, shortestGcWindowInQuanta * quantumMs, 604_800_000),
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
     checkCaches: readSwitch(env, 'CHECK_CACHES'),
+    checkDedup: readSwitch(env, 'CHECK_DEDUP'),
     groupMode: readGroupMode(env),
   }
 }

@@ -1,3 +1,5 @@
+import { Histogram } from '@keymaker/service/stats/histogram'
+import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { Cell, CellResult } from '../src/cell.ts'
 import type { EmptyResult } from '../src/floors.ts'
 import type { EmptyTarget, RequestLog, WriteLoad } from '../src/k6.ts'
@@ -5,6 +7,26 @@ import type { Measurer } from '../src/session.ts'
 import type { WriteResult } from '../src/writes.ts'
 
 export const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
+
+export function aServiceStats(overrides: Partial<ServiceStats> = {}): ServiceStats {
+  const empty = new Histogram().snapshot()
+  return {
+    checks: { evaluation: empty, cache: {}, occupancy: { answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0 } },
+    database: { checkQueries: 0, poolWait: empty },
+    groupIndex: {
+      apply: { member: empty, nest: empty, unnest: empty },
+      lag: empty,
+      lagsBelowZero: 0,
+      entries: { memberships: 0, descendantPairs: 0, history: 0 },
+      builtInMs: 0,
+    },
+    snapshots: { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 },
+    eventLoopDelay: empty,
+    cpuMicros: 0,
+    heapUsedBytes: 0,
+    ...overrides,
+  }
+}
 
 export const aCell = (world: string, subject: 'allowed' | 'denied', rate = 50): Cell => ({ world, subject, rate, seconds: 70, switches: walkOnly })
 

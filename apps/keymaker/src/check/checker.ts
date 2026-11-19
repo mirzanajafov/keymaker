@@ -103,9 +103,16 @@ interface Shared {
   exact: boolean
 }
 
+export interface CacheOccupancy {
+  answerEntries: number
+  sharedReadEntries: number
+  sharedReadSubjects: number
+}
+
 interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
+  dedup?: boolean
   groupMode?: GroupMode
 }
 
@@ -194,8 +201,8 @@ export class Checker {
   private readonly waitsForAnyCheck: boolean
   private readonly usesInexactShares: boolean
   private readonly servesStaleIndex: boolean
-  private readonly answersInFlight = new InFlight<Shared>()
-  private readonly readsInFlight = new InFlight<HeldSubject[]>()
+  private readonly answersInFlight: InFlight<Shared>
+  private readonly readsInFlight: InFlight<HeldSubject[]>
   private readonly deadlineMs: number
   private readonly caches: boolean
   private readonly cteRelations: ReadonlySet<string>
@@ -207,10 +214,12 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, groupMode = 'index' }: CheckerOptions = {},
+    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index' }: CheckerOptions = {},
   ) {
     this.deadlineMs = deadlineMs
     this.caches = caches
+    this.answersInFlight = new InFlight<Shared>(dedup)
+    this.readsInFlight = new InFlight<HeldSubject[]>(dedup)
     this.cteRelations = new Set(groupMode === 'cte' ? schema.groupLike.map(({ type, relation }) => `${type}#${relation}`) : [])
     this.index = groupMode === 'index' ? groups : undefined
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
@@ -220,6 +229,10 @@ export class Checker {
     this.waitsForAnyCheck = planted.bugs.has('dedup-any-check')
     this.usesInexactShares = planted.bugs.has('cut-shared')
     this.servesStaleIndex = planted.bugs.has('stale-index')
+  }
+
+  occupancy(): CacheOccupancy {
+    return { answerEntries: this.answers.size, sharedReadEntries: this.sharedReads.size, sharedReadSubjects: this.sharedReads.weight }
   }
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {

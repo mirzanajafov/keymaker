@@ -17,6 +17,14 @@ export class Lru<V> {
     private readonly weigh: (value: V) => number = () => 1,
   ) {}
 
+  get size(): number {
+    return this.entries.size
+  }
+
+  get weight(): number {
+    return this.total
+  }
+
   get(key: string): V | undefined {
     const entry = this.entries.get(key)
     if (!entry) return undefined

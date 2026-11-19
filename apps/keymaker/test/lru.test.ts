@@ -40,6 +40,16 @@ describe('the LRU', () => {
     expect([lru.get('a'), lru.get('b'), lru.get('c')]).toEqual([undefined, undefined, ['1', '2', '3', '4']])
   })
 
+  it('reports how many entries it holds and their total weight, after evictions and re-sets', () => {
+    const lru = new Lru<string[]>(5, (list) => Math.max(1, list.length))
+    lru.set('a', [])
+    lru.set('b', ['1', '2'])
+    lru.set('b', ['1', '2', '3'])
+    lru.set('c', ['1', '2'])
+
+    expect([lru.size, lru.weight]).toEqual([2, 5])
+  })
+
   it('keeps a stored false, which is an answer and not a miss', () => {
     const lru = new Lru<boolean>(1)
     lru.set('denied', false)

@@ -23,6 +23,7 @@ export class Snapshots {
   private window: { endsAt: number; revision: Revision } | undefined
   private refreshing: Promise<Revision> | undefined
   private knownCommitted: Revision = 0n
+  readonly chosen: Record<HeldSnapshot['chosenBy'], number> = { window: 0, head: 0, zookie: 0, exact: 0, horizon: 0 }
   private readonly held = new Map<Revision, number>()
   private readonly ignoreZookies: boolean
 
@@ -56,6 +57,7 @@ export class Snapshots {
     }
     const revision = below ? this.gcHorizon : resolved.revision
     const chosenBy = below ? 'horizon' : resolved.chosenBy
+    this.chosen[chosenBy] += 1
     this.held.set(revision, (this.held.get(revision) ?? 0) + 1)
     if (this.planted.pause) await this.planted.pause('between-snapshot-and-evaluation', String(revision))
     return {

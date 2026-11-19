@@ -1,5 +1,7 @@
+import { getHeapStatistics } from 'node:v8'
 import { Controller, Get, HttpCode, Inject, UseGuards } from '@nestjs/common'
 import { Checker } from '../check/checker.ts'
+import { Snapshots } from '../check/snapshots.ts'
 import { IndexConsumer } from '../groups/index-consumer.ts'
 import { EventLoopMonitor } from '../stats/event-loop-monitor.ts'
 import type { ServiceStats } from '../stats/service-stats.ts'
@@ -15,6 +17,7 @@ export class StatsController {
     @Inject(CheckReads) private readonly reads: CheckReads,
     @Inject(Database) private readonly database: Database,
     @Inject(IndexConsumer) private readonly consumer: IndexConsumer,
+    @Inject(Snapshots) private readonly snapshots: Snapshots,
     @Inject(EventLoopMonitor) private readonly eventLoop: EventLoopMonitor,
   ) {}
 
@@ -30,7 +33,7 @@ export class StatsController {
     const { index, lag, lagsBelowZero, builtInMs } = this.consumer
     const { member, nest, unnest } = index.applyTimes
     return {
-      checks: { evaluation: this.checker.evaluation.snapshot(), cache: { ...this.checker.stats } },
+      checks: { evaluation: this.checker.evaluation.snapshot(), cache: { ...this.checker.stats }, occupancy: this.checker.occupancy() },
       database: { checkQueries: this.reads.queries, poolWait: this.database.poolWait.snapshot() },
       groupIndex: {
         apply: { member: member.snapshot(), nest: nest.snapshot(), unnest: unnest.snapshot() },
@@ -39,8 +42,10 @@ export class StatsController {
         entries: index.entries(),
         builtInMs,
       },
+      snapshots: { ...this.snapshots.chosen },
       eventLoopDelay: this.eventLoop.delay.snapshot(),
       cpuMicros: user + system,
+      heapUsedBytes: getHeapStatistics().used_heap_size,
     }
   }
 }

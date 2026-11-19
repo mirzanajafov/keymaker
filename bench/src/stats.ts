@@ -23,16 +23,17 @@ function isGroupIndexStats(value: unknown): value is ServiceStats['groupIndex'] 
 }
 
 function isServiceStats(value: unknown): value is ServiceStats {
-  const { checks, database, groupIndex, eventLoopDelay, cpuMicros } = fieldsOf(value)
-  const { evaluation, cache } = fieldsOf(checks)
+  const { checks, database, groupIndex, snapshots, eventLoopDelay, cpuMicros, heapUsedBytes } = fieldsOf(value)
+  const { evaluation, cache, occupancy } = fieldsOf(checks)
+  const { answerEntries, sharedReadEntries, sharedReadSubjects } = fieldsOf(occupancy)
+  const { window, head, zookie, exact, horizon } = fieldsOf(snapshots)
   const { checkQueries, poolWait } = fieldsOf(database)
   return (
     isHistogram(evaluation) &&
     isHistogram(poolWait) &&
     isGroupIndexStats(groupIndex) &&
     isHistogram(eventLoopDelay) &&
-    isNumber(checkQueries) &&
-    isNumber(cpuMicros) &&
+    [checkQueries, cpuMicros, heapUsedBytes, answerEntries, sharedReadEntries, sharedReadSubjects, window, head, zookie, exact, horizon].every(isNumber) &&
     Object.values(fieldsOf(cache)).every(isNumber)
   )
 }
@@ -57,6 +58,7 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
     checks: {
       evaluation: histogramSince(before.checks.evaluation, after.checks.evaluation),
       cache: Object.fromEntries(Object.entries(after.checks.cache).map(([name, count]) => [name, count - (before.checks.cache[name] ?? 0)])),
+      occupancy: after.checks.occupancy,
     },
     database: {
       checkQueries: after.database.checkQueries - before.database.checkQueries,
@@ -73,8 +75,16 @@ export function statsSince(before: ServiceStats, after: ServiceStats): ServiceSt
       entries: after.groupIndex.entries,
       builtInMs: after.groupIndex.builtInMs,
     },
+    snapshots: {
+      window: after.snapshots.window - before.snapshots.window,
+      head: after.snapshots.head - before.snapshots.head,
+      zookie: after.snapshots.zookie - before.snapshots.zookie,
+      exact: after.snapshots.exact - before.snapshots.exact,
+      horizon: after.snapshots.horizon - before.snapshots.horizon,
+    },
     eventLoopDelay: histogramSince(before.eventLoopDelay, after.eventLoopDelay),
     cpuMicros: after.cpuMicros - before.cpuMicros,
+    heapUsedBytes: after.heapUsedBytes,
   }
 }
 

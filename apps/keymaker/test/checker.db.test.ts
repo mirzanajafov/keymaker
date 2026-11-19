@@ -373,6 +373,40 @@ describe('deduplication', () => {
     expect(checker.stats.joinedAnswers).toBe(1)
   })
 
+  it('lets identical checks that arrive together each run their own queries when deduplication is off, and still caches their answers', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const alone = aCheckerWith(url)
+    await alone.checker.check(question('document:roadmap#view@user:bob'), head)
+    const { checker, reads } = aCheckerWith(url, { dedup: false })
+
+    const answers = await Promise.all([
+      checker.check(question('document:roadmap#view@user:bob'), head),
+      checker.check(question('document:roadmap#view@user:bob'), head),
+    ])
+    const afterBoth = reads.queries
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    expect(answers.map(({ allowed }) => allowed)).toEqual([true, true])
+    expect(afterBoth).toBeGreaterThan(alone.reads.queries)
+    expect([checker.stats.joinedAnswers, checker.stats.joinedReads]).toEqual([0, 0])
+    expect([reads.queries, checker.stats.answerHits]).toEqual([afterBoth, 1])
+  })
+
+  it('reports how many answers and shared reads its caches hold', async () => {
+    const url = await aMigratedDatabase()
+    const head = await aStore(url).write(company.map(create))
+    const { checker } = aCheckerWith(url)
+
+    expect(checker.occupancy()).toEqual({ answerEntries: 0, sharedReadEntries: 0, sharedReadSubjects: 0 })
+    await checker.check(question('document:roadmap#view@user:bob'), head)
+
+    const { answerEntries, sharedReadEntries, sharedReadSubjects } = checker.occupancy()
+    expect(answerEntries).toBeGreaterThan(0)
+    expect(sharedReadEntries).toBeGreaterThan(0)
+    expect(sharedReadSubjects).toBeGreaterThanOrEqual(sharedReadEntries)
+  })
+
   it('walks a traced check itself while the same question is in flight', async () => {
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(company.map(create))

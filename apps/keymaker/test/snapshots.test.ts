@@ -86,6 +86,21 @@ describe('holding a snapshot', () => {
     expect(await snapshots.hold({ mode: 'fully_consistent' })).toMatchObject({ revision: 10n, chosenBy: 'head' })
   })
 
+  it('counts every snapshot it holds by how it was chosen', async () => {
+    const snapshots = await snapshotsAt(2n)
+
+    await aSnapshot(snapshots, { mode: 'minimize_latency' })
+    await aSnapshot(snapshots, { mode: 'minimize_latency' })
+    await aSnapshot(snapshots, { mode: 'fully_consistent' })
+    await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 8n } })
+    await aSnapshot(snapshots, { mode: 'at_least_as_fresh', zookie: { epoch: 1, revision: 3n } })
+    await aSnapshot(snapshots, { mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 4n } })
+    snapshots.raiseHorizon(5n)
+    await aSnapshot(snapshots, { mode: 'minimize_latency' })
+
+    expect(snapshots.chosen).toEqual({ window: 3, head: 1, zookie: 1, exact: 1, horizon: 1 })
+  })
+
   it('reports the oldest snapshot still held until every holder of it lets go', async () => {
     const snapshots = await snapshotsAt(0n)
     const window = await snapshots.hold({ mode: 'minimize_latency' })
