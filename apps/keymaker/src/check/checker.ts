@@ -103,9 +103,17 @@ interface Shared {
   exact: boolean
 }
 
+export interface CacheOccupancy {
+  answerEntries: number
+  sharedReadEntries: number
+  sharedReadSubjects: number
+  sharedReadWeight: number
+}
+
 interface CheckerOptions {
   deadlineMs?: number
   caches?: boolean
+  dedup?: boolean
   groupMode?: GroupMode
 }
 
@@ -186,7 +194,11 @@ export class Checker {
   }
   readonly evaluation = new Histogram()
   private readonly answers = new Lru<boolean>(cachedAnswers)
-  private readonly sharedReads = new Lru<HeldSubject[]>(cachedSubjects, (held) => Math.max(1, held.length))
+  private readonly sharedReads = new Lru<HeldSubject[]>(
+    cachedSubjects,
+    (held) => Math.max(1, held.length),
+    (held) => held.length,
+  )
   private readonly answerKeysWithoutRevision: boolean
   private readonly readKeysWithoutRevision: boolean
   private readonly cachesInexactAnswers: boolean
@@ -198,6 +210,7 @@ export class Checker {
   private readonly readsInFlight = new InFlight<HeldSubject[]>()
   private readonly deadlineMs: number
   private readonly caches: boolean
+  private readonly dedup: boolean
   private readonly cteRelations: ReadonlySet<string>
   private readonly index: GroupIndex | undefined
   private checks = 0
@@ -207,10 +220,11 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, groupMode = 'index' }: CheckerOptions = {},
+    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index' }: CheckerOptions = {},
   ) {
     this.deadlineMs = deadlineMs
     this.caches = caches
+    this.dedup = dedup
     this.cteRelations = new Set(groupMode === 'cte' ? schema.groupLike.map(({ type, relation }) => `${type}#${relation}`) : [])
     this.index = groupMode === 'index' ? groups : undefined
     this.answerKeysWithoutRevision = planted.bugs.has('cache-no-revision')
@@ -220,6 +234,15 @@ export class Checker {
     this.waitsForAnyCheck = planted.bugs.has('dedup-any-check')
     this.usesInexactShares = planted.bugs.has('cut-shared')
     this.servesStaleIndex = planted.bugs.has('stale-index')
+  }
+
+  occupancy(): CacheOccupancy {
+    return {
+      answerEntries: this.answers.count,
+      sharedReadEntries: this.sharedReads.count,
+      sharedReadSubjects: this.sharedReads.items,
+      sharedReadWeight: this.sharedReads.weight,
+    }
   }
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
@@ -322,7 +345,7 @@ export class Checker {
       const joinable: [Open, Flight<Shared>][] = []
       const mine: Open[] = []
       for (const asked of open) {
-        const flight = walk.reusesAnswers ? this.answersInFlight.get(asked.flightKey) : undefined
+        const flight = this.dedup && walk.reusesAnswers ? this.answersInFlight.get(asked.flightKey) : undefined
         if (flight && (flight.owner < walk.check || this.waitsForAnyCheck)) {
           joinable.push([asked, flight])
         } else {
@@ -363,26 +386,28 @@ export class Checker {
     if (open.length === 0) return { allowed: new Set(), denied: new Map() }
     const ids = open.map(({ id }) => id)
     if (!this.caches) return this.compute(walk, type, relation, ids, frame, need, node)
+    const computeAndFill = async (share: (key: string, value: Shared) => void) => {
+      if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
+      const computed = await this.compute(walk, type, relation, ids, frame, need, node)
+      for (const { id, answerKey, flightKey } of open) {
+        const low = computed.denied.get(id)
+        if (computed.allowed.has(id)) {
+          this.answers.set(answerKey, true)
+          share(flightKey, { allowed: true, exact: true })
+        } else if (low !== undefined) {
+          const exact = low >= frame.depth
+          if (exact || this.cachesInexactAnswers) this.answers.set(answerKey, false)
+          else this.stats.inexactRefused += 1
+          share(flightKey, { allowed: false, exact })
+        }
+      }
+      return computed
+    }
+    if (!this.dedup) return computeAndFill(() => undefined)
     return this.answersInFlight.run(
       open.map(({ flightKey }) => flightKey),
       walk.check,
-      async (share) => {
-        if (this.planted.pause) await this.planted.pause('between-miss-and-fill', `${type}#${relation}:${ids.join(',')}`)
-        const computed = await this.compute(walk, type, relation, ids, frame, need, node)
-        for (const { id, answerKey, flightKey } of open) {
-          const low = computed.denied.get(id)
-          if (computed.allowed.has(id)) {
-            this.answers.set(answerKey, true)
-            share(flightKey, { allowed: true, exact: true })
-          } else if (low !== undefined) {
-            const exact = low >= frame.depth
-            if (exact || this.cachesInexactAnswers) this.answers.set(answerKey, false)
-            else this.stats.inexactRefused += 1
-            share(flightKey, { allowed: false, exact })
-          }
-        }
-        return computed
-      },
+      computeAndFill,
     )
   }
 
@@ -610,7 +635,7 @@ export class Checker {
     for (const id of ids) {
       const key = `${walk.readPrefix}${nodeKey(type, id, relation)}|${kind}`
       const cached = this.sharedReads.get(key)
-      const flight = cached === undefined ? this.readsInFlight.get(key) : undefined
+      const flight = cached === undefined && this.dedup ? this.readsInFlight.get(key) : undefined
       if (cached !== undefined) {
         this.stats.readHits += 1
         node?.readCached.push(id)
@@ -642,19 +667,21 @@ export class Checker {
   ): Promise<HeldSubject[]> {
     if (unread.length === 0) return []
     const ids = unread.map(({ id }) => id)
+    const readAndFill = async (share: (key: string, value: HeldSubject[]) => void) => {
+      const rows = await this.read(walk, signal, () => this.reads.subjects(type, ids, relation, walk.snapshot, kind))
+      const byObject = Map.groupBy(rows, ({ objectId }) => objectId)
+      for (const { id, key } of unread) {
+        const held = byObject.get(id) ?? []
+        if (held.length <= longestCachedList) this.sharedReads.set(key, held)
+        share(key, held)
+      }
+      return rows
+    }
+    if (!this.dedup) return readAndFill(() => undefined)
     return this.readsInFlight.run(
       unread.map(({ key }) => key),
       walk.check,
-      async (share) => {
-        const rows = await this.read(walk, signal, () => this.reads.subjects(type, ids, relation, walk.snapshot, kind))
-        const byObject = Map.groupBy(rows, ({ objectId }) => objectId)
-        for (const { id, key } of unread) {
-          const held = byObject.get(id) ?? []
-          if (held.length <= longestCachedList) this.sharedReads.set(key, held)
-          share(key, held)
-        }
-        return rows
-      },
+      readAndFill,
     )
   }
 

@@ -20,12 +20,13 @@ export function aCheckerWith(
     groups = new GroupIndex([], [], 0n, nothingPlanted),
     groupMode = 'index',
     statementTimeoutMs = checkDeadlineMs,
-  }: { source?: string; deadlineMs?: number; groups?: GroupIndex; groupMode?: GroupMode; statementTimeoutMs?: number } = {},
+    dedup = true,
+  }: { source?: string; deadlineMs?: number; groups?: GroupIndex; groupMode?: GroupMode; statementTimeoutMs?: number; dedup?: boolean } = {},
 ): { checker: Checker; reads: CheckReads; database: Database } {
   const database = new Database(url, statementTimeoutMs)
   onTestFinished(() => database.close())
   const reads = new CheckReads(database)
-  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode }), reads, database }
+  return { checker: new Checker(compileSchema(source), reads, nothingPlanted, groups, { deadlineMs, groupMode, dedup }), reads, database }
 }
 
 export function aChecker(url: string, source = documentsSchema, deadlineMs = checkDeadlineMs): Checker {

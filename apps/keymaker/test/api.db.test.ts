@@ -349,7 +349,7 @@ describe('the HTTP API', () => {
       status: 200,
       body: { checks: { evaluation: { count: 2 }, cache: { answerHits: 0, readHits: 0, joinedReads: 0, indexAnswers: 0 } } },
     })
-    expect(Object.keys(off.body)).toEqual(['checks', 'database', 'groupIndex', 'eventLoopDelay', 'cpuMicros'])
+    expect(Object.keys(off.body)).toEqual(['checks', 'database', 'groupIndex', 'checkSnapshots', 'eventLoopDelay', 'cpuMicros', 'heapUsedBytes'])
   })
 
   it('answers 400 for a body that is not JSON', async () => {

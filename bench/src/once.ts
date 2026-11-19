@@ -1,12 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { groupModes } from '@keymaker/service/config'
-import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import { type Cell, type CellResult, type Outcome, runUntilQuiet } from './cell.ts'
 import type { WriteLoad } from './k6.ts'
 import { type Lab, withLab } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
+import type { RunStats } from './stats.ts'
 import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
@@ -71,7 +71,7 @@ const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
 const directory = rawPath(rawDir)
 
 interface Measuring {
-  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: ServiceStats | undefined }>>
+  measure: (lab: Lab, sampling: Sampling) => Promise<Outcome<{ result: CellResult | WriteResult; stats?: RunStats | undefined }>>
   bPrototype: boolean
 }
 

@@ -18,6 +18,7 @@ export function aConfig(url: string, overrides: Partial<Config> = {}): Config {
     gcWindowMs: 7_200_000,
     gcSweepMs: 60_000,
     checkCaches: true,
+    checkDedup: true,
     groupMode: 'index',
     ...overrides,
   }
