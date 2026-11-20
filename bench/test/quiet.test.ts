@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { clockReference, labBusyCores, noiseDuring, outsidePeakDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
+import { clockReference, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
 import { parseVmReading, type VmSample, vmSamples } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
@@ -22,6 +22,7 @@ const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => (
   othersCores: 0.1,
   unattributedCores: 0.05,
   busiestOther: undefined,
+  othersVanished: false,
   othersIoMBps: 0.2,
   cpuSome: 0.5,
   ioSome: 0.5,
@@ -120,6 +121,18 @@ describe('a run on a quiet laptop', () => {
     expect(burst(0.2)).toEqual([])
   })
 
+  it('stops judging a run in which a cgroup outside the lab went away, since its last interval is lost', () => {
+    const times = everyInterval(14)
+    const quiet = quietDuring(
+      times.map((at) => aWindowsSample(at)),
+      times.map((at) => aVmSample(at, { othersCores: at === 30_000 ? 0.5 : 0.01, othersVanished: at === 30_000 })),
+      { startedAt: 0, endedAt: 65_000 },
+      intervalMs,
+    )
+
+    expect(noiseDuring(quiet)).toEqual(['a cgroup outside the lab went away during the run, so the load outside the lab in its last interval is unknown'])
+  })
+
   it(`doesn't judge a run with fewer than ${String(quietLimits.minSamples)} samples`, () => {
     const [windows, vm] = samplesOver(6)
     const short = quietDuring(windows, vm, { startedAt: 0, endedAt: 30_000 }, intervalMs)
@@ -129,20 +142,29 @@ describe('a run on a quiet laptop', () => {
 })
 
 describe("the load outside the lab at a run's peak", () => {
-  it('names the busiest other cgroup at the peak sample inside the run, for the raw record', () => {
+  it('keeps the peak sample inside the run for the raw record, with the busiest other cgroup and whether it broke the limit', () => {
+    const peakOf = (vm: VmSample[]) =>
+      quietDuring(
+        vm.map(({ at }) => aWindowsSample(at)),
+        vm,
+        { startedAt: 0, endedAt: 15_000 },
+        intervalMs,
+      ).outsidePeak
     const vm = [
       aVmSample(0, { othersCores: 0.9, busiestOther: { cgroup: '/docker', cores: 0.85 } }),
-      aVmSample(5000, { othersCores: 0.1, busiestOther: { cgroup: '/init.scope', cores: 0.08 } }),
+      aVmSample(5000, { othersCores: 0.2, busiestOther: { cgroup: '/init.scope', cores: 0.18 } }),
       aVmSample(10_000, { othersCores: 0.5, busiestOther: { cgroup: '/docker', cores: 0.46 } }),
-      aVmSample(15_000, { othersCores: 0.02, busiestOther: undefined }),
+      aVmSample(15_000, { othersCores: 0.02 }),
     ]
 
-    expect(outsidePeakDuring(vm, { startedAt: 0, endedAt: 15_000 }, intervalMs)).toEqual({
-      at: new Date(10_000).toISOString(),
-      othersCores: 0.5,
-      busiest: { cgroup: '/docker', cores: 0.46 },
+    expect(peakOf(vm)).toEqual({ at: new Date(10_000).toISOString(), othersCores: 0.5, overLimit: true, busiest: { cgroup: '/docker', cores: 0.46 } })
+    expect(peakOf(vm.slice(0, 2))).toEqual({
+      at: new Date(5000).toISOString(),
+      othersCores: 0.2,
+      overLimit: false,
+      busiest: { cgroup: '/init.scope', cores: 0.18 },
     })
-    expect(outsidePeakDuring(vm, { startedAt: 20_000, endedAt: 40_000 }, intervalMs)).toBeUndefined()
+    expect(peakOf(vm.slice(0, 1))).toBeUndefined()
   })
 })
 

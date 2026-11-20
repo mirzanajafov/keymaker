@@ -2,17 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { withCleanup } from './lab.ts'
-import {
-  noiseDuring,
-  type OutsidePeak,
-  outsidePeakDuring,
-  quietDuring,
-  quietLimits,
-  type RunQuiet,
-  sessionVerdict,
-  type SessionVerdict,
-  type Window,
-} from './quiet.ts'
+import { noiseDuring, type OutsidePeak, quietDuring, quietLimits, type RunQuiet, sessionVerdict, type SessionVerdict, type Window } from './quiet.ts'
 import type { Sampler } from './sampler.ts'
 import { labServices, startVmSampler, type VmReading, vmSamples } from './vm.ts'
 import { readWindowsState, startWindowsSampler, type WindowsSample, type WindowsState } from './windows.ts'
@@ -49,7 +39,7 @@ export interface Waiting {
   say: (line: string) => void
 }
 
-export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak'> {
+export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak' | 'outsidePeak'> {
   memoryPeakBytes: Record<string, number>
   noise: string[]
 }
@@ -150,7 +140,7 @@ export function refuseLowMemory(sampling: Sampling): void {
 export async function idleWindow(sampling: Sampling): Promise<QuietRun> {
   const startedAt = Date.now()
   await sleep(shortestRunSeconds * 1000)
-  return quietOfRun(sampling, { startedAt, endedAt: Date.now() })
+  return (await quietOfRun(sampling, { startedAt, endedAt: Date.now() })).quiet
 }
 
 export async function sampledPast(sampling: Sampled, time: number, waitMs = lateSampleWaitMs): Promise<void> {
@@ -163,18 +153,20 @@ export async function sampledPast(sampling: Sampled, time: number, waitMs = late
   }
 }
 
-export async function outsidePeakOfRun(sampling: Sampling, window: Window): Promise<OutsidePeak | undefined> {
+export async function quietOfRun(
+  sampling: Sampling,
+  window: Window,
+  referenceProcessorPerformance?: number,
+): Promise<{ quiet: QuietRun; outsidePeak: OutsidePeak | undefined }> {
   await sampledPast(sampling, window.endedAt)
-  return outsidePeakDuring(vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
-}
-
-export async function quietOfRun(sampling: Sampling, window: Window, referenceProcessorPerformance?: number): Promise<QuietRun> {
-  await sampledPast(sampling, window.endedAt)
-  const { labMemoryPeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
+  const { labMemoryPeak, outsidePeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
   const services = await labServices()
   return {
-    ...quiet,
-    memoryPeakBytes: Object.fromEntries(Object.entries(labMemoryPeak).map(([id, bytes]) => [services[id] ?? id, bytes])),
-    noise: noiseDuring(quiet, referenceProcessorPerformance),
+    quiet: {
+      ...quiet,
+      memoryPeakBytes: Object.fromEntries(Object.entries(labMemoryPeak).map(([id, bytes]) => [services[id] ?? id, bytes])),
+      noise: noiseDuring(quiet, referenceProcessorPerformance),
+    },
+    outsidePeak,
   }
 }
