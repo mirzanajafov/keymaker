@@ -1,9 +1,10 @@
 import { Histogram } from '@keymaker/service/stats/histogram'
 import { describe, expect, it } from 'vitest'
-import { writeUpdates } from '../k6/keys.ts'
+import { writeTimedOut, writeUpdates } from '../k6/keys.ts'
 import { experiment } from '../src/experiments.ts'
 import { parseWriteSummary, writeEdges } from '../src/k6.ts'
 import { measureCells, newSession } from '../src/session.ts'
+import { writesNotValidBecause } from '../src/stage.ts'
 import { runName } from '../src/session-rules.ts'
 import { latencyOf } from '../src/stats.ts'
 import { serviceDuring, writePoolSize } from '../src/writes.ts'
@@ -13,11 +14,11 @@ const latencyMs = { med: 2, 'p(99)': 6, 'p(99.9)': 9, max: 20 }
 
 describe('the write load', () => {
   it("reads a write run's summary, with the checks only when some ran beside the writes", () => {
-    const writes = { latencyMs, requests: 28_000, failedRequests: 0, dropped: 0, succeededWholeRun: 28_900 }
+    const writes = { latencyMs, requests: 28_000, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 28_900 }
     const noReads = { latencyMs: {}, requests: 0, failedRequests: 0, wrongAnswers: 0, dropped: 0 }
 
     expect(parseWriteSummary(JSON.stringify({ writes, reads: noReads }))).toEqual({
-      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, dropped: 0, succeededWholeRun: 28_900 },
+      writes: { p50Ms: 2, p99Ms: 6, p999Ms: 9, maxMs: 20, requests: 28_000, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 28_900 },
       reads: undefined,
     })
     expect(parseWriteSummary(JSON.stringify({ writes, reads: { ...noReads, latencyMs, requests: 7000 } })).reads).toEqual({
@@ -59,6 +60,30 @@ describe('the write load', () => {
       cpuSeconds: 0.0007,
     })
     expect(() => writeEdges('a', { at: 1, payload: '{"cpuMicros":700}' }, after)).toThrow("the service's stats read back as")
+  })
+
+  it("counts a write the service ended at its own deadline as timed out, by the service's status and code, and nothing else", () => {
+    const timedOut = (code: string) => JSON.stringify({ code, message: 'a query ran past the 5000 ms statement timeout' })
+
+    expect(writeTimedOut(504, timedOut('deadline_exceeded'))).toBe(true)
+    expect(writeTimedOut(504, JSON.stringify({ code: 'deadline_exceeded', message: 'the check ran past its 5000 ms deadline' }))).toBe(true)
+    expect(writeTimedOut(504, timedOut('unavailable'))).toBe(false)
+    expect(writeTimedOut(503, JSON.stringify({ code: 'unavailable', message: 'the database is gone' }))).toBe(false)
+    expect(writeTimedOut(500, JSON.stringify({ code: 'internal', message: 'internal error' }))).toBe(false)
+    expect(writeTimedOut(504, '<html>gateway timeout</html>')).toBe(false)
+    expect(writeTimedOut(0, null)).toBe(false)
+    expect(writeTimedOut(200, JSON.stringify({ writtenAt: 'z1.4567' }))).toBe(false)
+  })
+
+  it('reports timed-out writes apart from failed ones, and lets only failed or dropped writes make a run not valid', () => {
+    const summary = (failedRequests: number, timedOut: number) =>
+      parseWriteSummary(
+        JSON.stringify({ writes: { latencyMs, requests: 6456, failedRequests, timedOut, dropped: 0, succeededWholeRun: 6618 }, reads: { requests: 0 } }),
+      ).writes
+
+    expect(summary(0, 7)).toMatchObject({ failedRequests: 0, timedOut: 7 })
+    expect(writesNotValidBecause(summary(0, 7))).toBeUndefined()
+    expect(writesNotValidBecause(summary(2, 7))).toBe('2 failed writes')
   })
 
   it('gives every writer keys of its own and alternates touching and deleting them, so no two writes ever conflict', () => {

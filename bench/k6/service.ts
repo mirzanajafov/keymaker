@@ -1,11 +1,13 @@
 import { check } from 'k6'
 import http, { type Response } from 'k6/http'
-import type { WriteUpdate } from './keys.ts'
+import { Counter } from 'k6/metrics'
+import { type WriteUpdate, writeTimedOut } from './keys.ts'
 import { logEdge, setting } from './measured.ts'
 
 export const serviceUrl = setting('SERVICE_URL')
 const authorization = `Bearer ${setting('SERVICE_TOKEN')}`
 export const headers = { 'content-type': 'application/json', authorization }
+const timedOutWrites = new Counter('timed_out_writes')
 
 function statsAt(edge: 'before' | 'after'): void {
   const response = http.get(`${serviceUrl}/internal/stats`, { headers: { authorization } })
@@ -36,6 +38,7 @@ export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[], t
   return () => {
     const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates: updatesFor(present) }), { headers, tags })
     if (response.status === 200) present = !present
+    if (writeTimedOut(response.status, response.body)) timedOutWrites.add(1, tags)
     return response
   }
 }

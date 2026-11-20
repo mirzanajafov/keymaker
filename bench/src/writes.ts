@@ -19,7 +19,7 @@ export type WriteService = { scheme: 'a'; cpuSeconds: number; poolWait: Latency 
 export interface WriteResult extends ServedRun {
   cell: WriteLoad
   valid: boolean
-  writes: Latencies & { perSecond: number; requests: number; failedRequests: number }
+  writes: Latencies & { perSecond: number; requests: number; failedRequests: number; timedOut: number; timedOutShare: number }
   reads: ClientResult | undefined
   wal: WalCounters & { flushesPerWrite: number | undefined }
   service: WriteService | undefined
@@ -101,7 +101,7 @@ export async function runWriteCell(
         writesNotValidBecause(writes) === undefined &&
         (cell.readsRate === undefined || (reads !== undefined && notValidBecause(reads, false) === undefined)) &&
         service !== undefined,
-      writes: { ...writes, perSecond: writes.requests / cell.seconds },
+      writes: { ...writes, perSecond: writes.requests / cell.seconds, timedOutShare: writes.timedOut / writes.requests },
       reads,
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },
       service,

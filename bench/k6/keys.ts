@@ -87,21 +87,24 @@ export function orgModeOf(asked: string): OrgMode | undefined {
 
 export type FreshConsistency = { mode: OrgMode } | { mode: 'at_least_as_fresh'; zookie: string }
 
-function writtenAtIn(body: string): unknown {
+function fieldIn(body: unknown, name: string): unknown {
+  if (typeof body !== 'string') return undefined
   try {
-    const written: unknown = JSON.parse(body)
-    return typeof written === 'object' && written !== null && 'writtenAt' in written ? written.writtenAt : undefined
+    const parsed: unknown = JSON.parse(body)
+    return typeof parsed === 'object' && parsed !== null ? new Map<string, unknown>(Object.entries(parsed)).get(name) : undefined
   } catch {
     return undefined
   }
 }
 
 export function freshCheckAfter(mode: OrgMode, status: number, body: unknown): FreshConsistency | undefined {
-  if (status !== 200 || typeof body !== 'string') return undefined
-  const writtenAt = writtenAtIn(body)
+  if (status !== 200) return undefined
+  const writtenAt = fieldIn(body, 'writtenAt')
   if (typeof writtenAt !== 'string') return undefined
   return mode === 'minimize_latency' ? { mode: 'at_least_as_fresh', zookie: writtenAt } : { mode }
 }
+
+export const writeTimedOut = (status: number, body: unknown) => status === 504 && fieldIn(body, 'code') === 'deadline_exceeded'
 
 export const hotDocuments = ['d_0', 'd_1', 'd_2', 'd_3', 'd_4']
 

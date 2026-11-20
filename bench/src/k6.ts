@@ -46,7 +46,7 @@ export interface ServiceRun<C> {
 export type ChecksRun = ServiceRun<ClientResult>
 
 export interface WriteClient {
-  writes: Latencies & { requests: number; failedRequests: number; dropped: number; succeededWholeRun: number }
+  writes: Latencies & { requests: number; failedRequests: number; timedOut: number; dropped: number; succeededWholeRun: number }
   reads: ClientResult | undefined
 }
 
@@ -113,7 +113,7 @@ export type HotRun = ServiceRun<HotClient>
 
 export interface FreshClient {
   checks: ClientResult | undefined
-  writes: Omit<WriteClient['writes'], 'succeededWholeRun'>
+  writes: Omit<WriteClient['writes'], 'succeededWholeRun' | 'timedOut'>
 }
 
 export interface OrgClient extends WriteClient {
@@ -157,6 +157,7 @@ function writesIn(fields: Record<string, unknown>): WriteClient['writes'] {
     ...latenciesIn(fields),
     requests: number(fields, 'requests'),
     failedRequests: number(fields, 'failedRequests'),
+    timedOut: number(fields, 'timedOut'),
     dropped: number(fields, 'dropped'),
     succeededWholeRun: number(fields, 'succeededWholeRun'),
   }
