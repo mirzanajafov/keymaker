@@ -2,7 +2,17 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { withCleanup } from './lab.ts'
-import { noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict, type SessionVerdict, type Window } from './quiet.ts'
+import {
+  noiseDuring,
+  type OutsidePeak,
+  outsidePeakDuring,
+  quietDuring,
+  quietLimits,
+  type RunQuiet,
+  sessionVerdict,
+  type SessionVerdict,
+  type Window,
+} from './quiet.ts'
 import type { Sampler } from './sampler.ts'
 import { labServices, startVmSampler, type VmReading, vmSamples } from './vm.ts'
 import { readWindowsState, startWindowsSampler, type WindowsSample, type WindowsState } from './windows.ts'
@@ -151,6 +161,11 @@ export async function sampledPast(sampling: Sampled, time: number, waitMs = late
     if (Date.now() > deadline) throw new Error(`the samplers had nothing from after ${new Date(time).toISOString()} within ${String(waitMs / 1000)} s`)
     await sleep(250)
   }
+}
+
+export async function outsidePeakOfRun(sampling: Sampling, window: Window): Promise<OutsidePeak | undefined> {
+  await sampledPast(sampling, window.endedAt)
+  return outsidePeakDuring(vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
 }
 
 export async function quietOfRun(sampling: Sampling, window: Window, referenceProcessorPerformance?: number): Promise<QuietRun> {

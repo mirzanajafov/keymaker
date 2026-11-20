@@ -14,8 +14,8 @@ describe('a cell run on a noisy laptop', () => {
   })
 
   it('stops after three reruns and counts nothing when every attempt was noisy', async () => {
-    const outcome = await rerunWhileNoisy((number) => Promise.resolve(anAttempt(number, ['the VM outside the lab averaged 1.20 cores'])))
+    const outcome = await rerunWhileNoisy((number) => Promise.resolve(anAttempt(number, ['the VM outside the lab reached 1.20 cores'])))
 
-    expect(outcome).toEqual({ quiet: false, attempts: [1, 2, 3, 4].map((number) => anAttempt(number, ['the VM outside the lab averaged 1.20 cores'])) })
+    expect(outcome).toEqual({ quiet: false, attempts: [1, 2, 3, 4].map((number) => anAttempt(number, ['the VM outside the lab reached 1.20 cores'])) })
   })
 })

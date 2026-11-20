@@ -141,6 +141,7 @@ describe('judging a start', () => {
     cpuSome: 0,
     ioSome: 0,
     othersUsec: 0,
+    othersUsecByCgroup: {},
     labMemory: {},
   })
 

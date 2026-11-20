@@ -225,7 +225,7 @@ export async function runOrgCell(
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
   const server = orgServer(cell)
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
   const { client, stats } = served.measured
   const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)

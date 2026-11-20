@@ -53,7 +53,7 @@ export async function runChurnCell(
 ): Promise<{ result: ChurnResult }> {
   const server: Server = { service: { world: load.world, switches: churnSwitches } }
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runChurn(lab, k6, rawDir), cellClock))
   const { measured } = served
   const { writes, allowed, denied } = measured.client
   const wrongAnswers = allowed.wrongAnswers + denied.wrongAnswers

@@ -1,11 +1,10 @@
-import type { VmSample } from './vm.ts'
+import type { Neighbour, VmSample } from './vm.ts'
 import type { BusyProcess, WindowsSample, WindowsState } from './windows.ts'
 
 export const quietLimits = {
   windowsMeanPercent: 12,
   windowsMaxPercent: 30,
-  othersMeanCores: 0.25,
-  othersMaxCores: 1,
+  othersMaxCores: 0.25,
   othersMaxIoMBps: 3,
   clockDrift: 0.1,
   clockBusyCores: 0.5,
@@ -38,6 +37,12 @@ export interface RunQuiet {
   labMemoryPeak: Record<string, number>
 }
 
+export interface OutsidePeak {
+  at: string
+  othersCores: number
+  busiest: Neighbour | undefined
+}
+
 export interface SessionVerdict {
   setup: string[]
   noise: string[]
@@ -56,10 +61,12 @@ function byName(processes: readonly BusyProcess[]): BusyProcess[] {
   return [...totals].map(([name, percentOfMachine]) => ({ name, percentOfMachine }))
 }
 
-export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSample[], { startedAt, endedAt }: Window, intervalMs: number): RunQuiet {
-  const inside = <T extends { at: number }>(samples: readonly T[]) => samples.filter(({ at }) => at - intervalMs >= startedAt && at <= endedAt)
-  const windowsInside = inside(windows)
-  const vmInside = inside(vm)
+const insideWindow = <T extends { at: number }>(samples: readonly T[], { startedAt, endedAt }: Window, intervalMs: number) =>
+  samples.filter(({ at }) => at - intervalMs >= startedAt && at <= endedAt)
+
+export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSample[], window: Window, intervalMs: number): RunQuiet {
+  const windowsInside = insideWindow(windows, window, intervalMs)
+  const vmInside = insideWindow(vm, window, intervalMs)
   const labMemoryPeak: Record<string, number> = {}
   for (const { labMemory } of vmInside) for (const [id, bytes] of Object.entries(labMemory)) labMemoryPeak[id] = Math.max(labMemoryPeak[id] ?? 0, bytes)
   return {
@@ -79,6 +86,11 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
   }
 }
 
+export function outsidePeakDuring(vm: readonly VmSample[], window: Window, intervalMs: number): OutsidePeak | undefined {
+  const [peak] = insideWindow(vm, window, intervalMs).sort((a, b) => b.othersCores - a.othersCores)
+  return peak === undefined ? undefined : { at: new Date(peak.at).toISOString(), othersCores: peak.othersCores, busiest: peak.busiestOther }
+}
+
 export function labBusyCores(serviceCpuMicros: number, windowMs: number, postgresCpuUsec: number, runMs: number): number {
   return serviceCpuMicros / 1000 / windowMs + postgresCpuUsec / 1000 / runMs
 }
@@ -96,7 +108,6 @@ export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referencePro
   const noise: [boolean, string][] = [
     [quiet.outsideVmMeanPercent >= quietLimits.windowsMeanPercent, `Windows outside the VM averaged ${quiet.outsideVmMeanPercent.toFixed(1)}% of the machine`],
     [quiet.outsideVmMaxPercent >= quietLimits.windowsMaxPercent, `Windows outside the VM reached ${quiet.outsideVmMaxPercent.toFixed(1)}% of the machine`],
-    [quiet.othersCoresMean >= quietLimits.othersMeanCores, `the VM outside the lab averaged ${quiet.othersCoresMean.toFixed(2)} cores`],
     [quiet.othersCoresMax >= quietLimits.othersMaxCores, `the VM outside the lab reached ${quiet.othersCoresMax.toFixed(2)} cores`],
     [quiet.othersIoMBpsMax >= quietLimits.othersMaxIoMBps, `the VM outside the lab reached ${quiet.othersIoMBpsMax.toFixed(1)} MB/s of IO`],
     [

@@ -12,7 +12,13 @@ export interface VmReading {
   cpuSome: number
   ioSome: number
   othersUsec: number
+  othersUsecByCgroup: Record<string, number>
   labMemory: Record<string, number>
+}
+
+export interface Neighbour {
+  cgroup: string
+  cores: number
 }
 
 export interface VmSample {
@@ -20,6 +26,7 @@ export interface VmSample {
   vmCores: number
   othersCores: number
   unattributedCores: number
+  busiestOther: Neighbour | undefined
   othersIoMBps: number
   cpuSome: number
   ioSome: number
@@ -39,7 +46,7 @@ awk '$3 ~ /^sd[a-z]+$/ { total += $6 + $10 } END { printf "%.0f ", total }' /pro
 awk '/^usage_usec/ { printf "%s ", $2 }' ${lab}/cpu.stat
 awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^[rw]bytes=/) { split($i, kv, "="); total += kv[2] } } END { printf "%.0f ", total }' ${lab}/io.stat
 awk '/^some/ { split($2, kv, "="); printf "%s ", kv[2] }' /proc/pressure/cpu /proc/pressure/io
-others=0; for f in /cg/*/cpu.stat; do case "$f" in ${lab}/*) continue ;; esac; others=$((others + $(awk '/^usage_usec/ { print $2 }' "$f"))); done; printf "%s " "$others"
+others=0; cgroups=""; for f in /cg/*/cpu.stat; do case "$f" in ${lab}/*) continue ;; esac; usec=$(awk '/^usage_usec/ { print $2 }' "$f"); others=$((others + usec)); cgroups="$cgroups /$(basename "$(dirname "$f")")=$usec"; done; printf "%s%s " "$others" "$cgroups"
 for f in ${lab}/*/memory.current; do [ -e "$f" ] && printf "%s=%s " "$(basename "$(dirname "$f")")" "$(cat "$f")"; done
 echo
 sleep ${String(intervalSeconds)}
@@ -51,13 +58,21 @@ export function parseVmReading(line: string, at: number): VmReading | undefined 
   const values = tokens.slice(0, 8).map(Number)
   if (values.length !== 8 || values.some(Number.isNaN)) return undefined
   const [uptimeSeconds = 0, busyTicks = 0, diskSectors = 0, labUsec = 0, labIoBytes = 0, cpuSome = 0, ioSome = 0, othersUsec = 0] = values
-  const labMemory = Object.fromEntries(
-    tokens.slice(8).map((entry) => {
-      const [id = '', bytes = ''] = entry.split('=')
-      return [id, Number(bytes)]
-    }),
-  )
-  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, othersUsec, labMemory }
+  const named = tokens.slice(8).map((entry): [string, number] => {
+    const [name = '', value = ''] = entry.split('=')
+    return [name, Number(value)]
+  })
+  const othersUsecByCgroup = Object.fromEntries(named.filter(([name]) => name.startsWith('/')))
+  const labMemory = Object.fromEntries(named.filter(([name]) => !name.startsWith('/')))
+  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, othersUsec, othersUsecByCgroup, labMemory }
+}
+
+function busiestBetween(previous: VmReading, next: VmReading, seconds: number): Neighbour | undefined {
+  const neighbours = Object.entries(next.othersUsecByCgroup).flatMap(([cgroup, usec]) => {
+    const before = previous.othersUsecByCgroup[cgroup]
+    return before === undefined ? [] : [{ cgroup, cores: (usec - before) / 1e6 / seconds }]
+  })
+  return neighbours.sort((a, b) => b.cores - a.cores)[0]
 }
 
 export function vmSamples(readings: readonly VmReading[]): VmSample[] {
@@ -76,6 +91,7 @@ export function vmSamples(readings: readonly VmReading[]): VmSample[] {
         vmCores,
         othersCores,
         unattributedCores: vmCores - labCores - othersCores,
+        busiestOther: busiestBetween(previous, next, seconds),
         othersIoMBps: (vmIoBytes - labIoBytes) / 1e6 / seconds,
         cpuSome: next.cpuSome,
         ioSome: next.ioSome,
