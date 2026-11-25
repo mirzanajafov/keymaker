@@ -4,6 +4,7 @@ import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { queryRows, waitingOnLock } from '@keymaker/service/test-support/databases'
+import { acceptedSchemas } from '@keymaker/service/test-support/schemas'
 import { aHold } from '@keymaker/service/test-support/holds'
 import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
@@ -24,17 +25,7 @@ const remove = (text: string): Update => ({ op: 'delete', tuple: tuple(text) })
 const bob = { type: 'user', id: 'bob', relation: '' }
 const bobViewsRoadmap = { objectType: 'document', objectId: 'roadmap', permission: 'view', subject: bob }
 
-const teams = compileSchema(
-  [
-    'definition user {}',
-    'definition team {',
-    '  relation member: user',
-    '}',
-    'definition group {',
-    '  relation member: user | group#member | team#member',
-    '}',
-  ].join('\n'),
-)
+const teams = compileSchema(acceptedSchemas.teamsInGroups)
 const una = { type: 'user', id: 'una', relation: '' }
 const aGroupCycle = [
   touch('group:aaa#member@group:bbb#member'),
@@ -564,21 +555,7 @@ describe('lookup-skips-usersets', () => {
 })
 
 describe('Expand and LookupResources through an intersection, an exclusion and a userset that names a permission', () => {
-  const seniors = compileSchema(
-    [
-      'definition user {}',
-      'definition team {',
-      '  relation member: user',
-      '  relation lead: user',
-      '  permission senior = member & lead',
-      '}',
-      'definition doc {',
-      '  relation reader: user | team#senior',
-      '  relation blocked: user',
-      '  permission read = reader - blocked',
-      '}',
-    ].join('\n'),
-  )
+  const seniors = compileSchema(acceptedSchemas.seniorTeams)
   const asked = (id: string) => ({ resourceType: 'doc', permission: 'read', subject: { type: 'user', id, relation: '' } })
 
   async function readersOfThreeDocs(bugs: readonly PlantedBug[]) {

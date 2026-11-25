@@ -7,6 +7,7 @@ import { compileSchema } from '../src/schema/compile.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { aChecker, aCheckerWith, documentsSchema, flatten, question } from './support/checks.ts'
 import { queryRows } from './support/databases.ts'
+import { acceptedSchemas } from './support/schemas.ts'
 import { aMigratedDatabase, aStore, create, remove, tuple } from './support/stores.ts'
 import { until } from './support/until.ts'
 
@@ -24,18 +25,6 @@ const company = [
   'document:notes#owner@user:dana',
   'document:notes#banned@user:dana',
 ]
-
-const viewersThroughGroups = `definition user {}
-
-definition group {
-  relation member: user | group#member
-}
-
-definition document {
-  relation viewer: user | group#member
-  permission view = viewer
-}
-`
 
 async function aWorld(tuples: readonly string[], source?: string): Promise<{ checker: Checker; head: Revision }> {
   const url = await aMigratedDatabase()
@@ -72,8 +61,7 @@ describe('checking a permission', () => {
   })
 
   it('needs every part of an intersection', async () => {
-    const schema = 'definition user {}\ndefinition document {\n  relation viewer: user\n  relation staff: user\n  permission view = viewer & staff\n}'
-    const { checker, head } = await aWorld(['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'], schema)
+    const { checker, head } = await aWorld(['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'], acceptedSchemas.viewersWhoAreStaff)
 
     expect((await checker.check(question('document:roadmap#view@user:bob'), head)).allowed).toBe(true)
     expect((await checker.check(question('document:roadmap#view@user:erin'), head)).allowed).toBe(false)
@@ -200,28 +188,6 @@ describe('the walk', () => {
 })
 
 describe('stopping early', () => {
-  const groupsOnly = [
-    'definition user {}',
-    'definition group {',
-    '  relation member: user | group#member',
-    '}',
-    'definition document {',
-    '  relation viewer: user | group#member',
-    '  permission view = viewer',
-    '}',
-  ].join('\n')
-  const foldersOnly = [
-    'definition user {}',
-    'definition folder {',
-    '  relation parent: folder',
-    '  relation viewer: user',
-    '  permission view = viewer + parent->view',
-    '}',
-    'definition document {',
-    '  relation folder: folder',
-    '  permission view = folder->view',
-    '}',
-  ].join('\n')
   const twenty = Array.from({ length: 20 }, (_, n) => String(n).padStart(2, '0'))
 
   async function checkCounting(tuples: readonly string[], source: string, check: string) {
@@ -239,7 +205,7 @@ describe('stopping early', () => {
         ...twenty.flatMap((team) => [`group:all#member@group:t${team}#member`, `group:t${team}#member@group:s${team}#member`]),
         'group:t00#member@user:una',
       ],
-      groupsOnly,
+      acceptedSchemas.viewersThroughGroups,
       'document:roadmap#view@user:una',
     )
 
@@ -250,7 +216,7 @@ describe('stopping early', () => {
   it('stops at the first folder that allows the subject instead of following the other folders up', async () => {
     const { allowed, reads } = await checkCounting(
       [...twenty.flatMap((n) => [`document:roadmap#folder@folder:f${n}`, `folder:f${n}#parent@folder:p${n}`]), 'folder:f00#viewer@user:una'],
-      foldersOnly,
+      acceptedSchemas.foldersOnly,
       'document:roadmap#view@user:una',
     )
 
@@ -263,7 +229,7 @@ describe('stopping early', () => {
       `document:roadmap#viewer@group:c${String(chain)}l0#member`,
       ...Array.from({ length: 15 }, (_, level) => `group:c${String(chain)}l${String(level)}#member@group:c${String(chain)}l${String(level + 1)}#member`),
     ]).flat()
-    const { allowed, reads } = await checkCounting([...chains, 'group:c0l1#member@user:una'], groupsOnly, 'document:roadmap#view@user:una')
+    const { allowed, reads } = await checkCounting([...chains, 'group:c0l1#member@user:una'], acceptedSchemas.viewersThroughGroups, 'document:roadmap#view@user:una')
     await sleep(300)
 
     expect(allowed).toBe(true)
@@ -271,10 +237,6 @@ describe('stopping early', () => {
   })
 
   it('orders each node of the trace by type, relation and objects, not by the order the walk asked', async () => {
-    const viewersThenEditors = groupsOnly.replace(
-      '  relation viewer: user | group#member\n  permission view = viewer',
-      '  relation viewer: user | group#member\n  relation editor: user | group#member\n  permission view = viewer + editor',
-    )
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(
       ['www', 'vvv', 'uuu', 'ttt']
@@ -287,7 +249,7 @@ describe('stopping early', () => {
     )
     const order = ({ type, relation, objectIds }: TraceNode) => `${type}#${relation}:${objectIds.join(',')}`
 
-    const { allowed, trace } = await aChecker(url, viewersThenEditors).check(question('document:roadmap#view@user:una'), head, { trace: true })
+    const { allowed, trace } = await aChecker(url, acceptedSchemas.viewersAndEditorsThroughGroups).check(question('document:roadmap#view@user:una'), head, { trace: true })
 
     expect(allowed).toBe(false)
     expect(flatten(trace).filter(({ children }) => children.length > 1)).not.toEqual([])
@@ -353,13 +315,11 @@ describe('the caches', () => {
   })
 
   it('leaves a denial a cut made out of the cache, so the group on the other side of the cycle still answers right', async () => {
-    const teams =
-      'definition user {}\ndefinition team {\n  relation member: user\n}\ndefinition group {\n  relation member: user | group#member | team#member\n}'
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(
       ['group:aaa#member@group:bbb#member', 'group:bbb#member@group:aaa#member', 'group:aaa#member@team:ccc#member', 'team:ccc#member@user:una'].map(create),
     )
-    const { checker } = aCheckerWith(url, { source: teams })
+    const { checker } = aCheckerWith(url, { source: acceptedSchemas.teamsInGroups })
 
     expect((await checker.check(question('group:aaa#member@user:una'), head)).allowed).toBe(true)
     expect(checker.stats.inexactRefused).toBe(1)
@@ -408,7 +368,7 @@ describe('deduplication', () => {
   it('reports the answers and shared reads its caches hold, counting an empty list in the weight but not among the subjects, and what they evicted', async () => {
     const url = await aMigratedDatabase()
     const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
-    const { checker } = aCheckerWith(url, { source: viewersThroughGroups })
+    const { checker } = aCheckerWith(url, { source: acceptedSchemas.viewersThroughGroups })
 
     expect(checker.occupancy()).toEqual({
       answerEntries: 0,
@@ -439,7 +399,7 @@ describe('deduplication', () => {
     async ({ capacities, held }) => {
       const url = await aMigratedDatabase()
       const head = await aStore(url).write(['document:plan#viewer@group:eng#member', 'group:eng#member@user:bob'].map(create))
-      const { checker } = aCheckerWith(url, { source: viewersThroughGroups, capacities })
+      const { checker } = aCheckerWith(url, { source: acceptedSchemas.viewersThroughGroups, capacities })
 
       await checker.check(question('document:plan#view@user:bob'), head)
       await checker.check(question('document:plan#view@user:carol'), head)

@@ -4,21 +4,10 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { describe, expect, it } from 'vitest'
 import { evaluate } from '../src/reference.ts'
+import { acceptedSchemas } from '@keymaker/service/test-support/schemas'
 import { tuple } from '@keymaker/service/test-support/stores'
 
 const documents = readFileSync(documentsSchemaFile, 'utf8')
-const groupsAndDocuments = [
-  'definition user {}',
-  'definition group {',
-  '  relation member: user | group#member',
-  '}',
-  'definition document {',
-  '  relation viewer: user | group#member',
-  '  relation staff: user',
-  '  permission view = viewer',
-  '  permission staff_view = viewer & staff',
-  '}',
-].join('\n')
 
 function answers(source: string, tuples: readonly string[]): (question: string) => boolean {
   const model = evaluate(compileSchema(source), tuples.map(tuple))
@@ -58,14 +47,14 @@ describe('the reference evaluator', () => {
   })
 
   it('needs every part of an intersection', () => {
-    const allows = answers(groupsAndDocuments, ['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'])
+    const allows = answers(acceptedSchemas.groupsAndStaff, ['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'])
 
     expect(allows('document:roadmap#staff_view@user:bob')).toBe(true)
     expect(allows('document:roadmap#staff_view@user:erin')).toBe(false)
   })
 
   it('finds members through groups that contain each other, and nobody else', () => {
-    const allows = answers(groupsAndDocuments, [
+    const allows = answers(acceptedSchemas.groupsAndStaff, [
       'group:aaa#member@group:bbb#member',
       'group:bbb#member@group:aaa#member',
       'group:aaa#member@group:ccc#member',

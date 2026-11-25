@@ -1,7 +1,6 @@
-import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { compileSchema } from '../src/schema/compile.ts'
-import { documentsSchemaFile } from '../src/schema/documents.ts'
+import { acceptedSchemas } from './support/schemas.ts'
 
 const lines = (...rows: string[]) => rows.join('\n')
 const users = 'definition user {}'
@@ -10,8 +9,8 @@ const keyword = "is a keyword of SpiceDB's schema language, so it can't be a nam
 const invalidName = 'is not a valid name: names have 3 to 64 lowercase letters, digits and underscores, start with a letter and end with a letter or digit'
 
 describe('compiling a schema', () => {
-  it('compiles the documents schema, with group#member as its only group-like relation', async () => {
-    const schema = compileSchema(await readFile(documentsSchemaFile, 'utf8'))
+  it('compiles the documents schema, with group#member as its only group-like relation', () => {
+    const schema = compileSchema(acceptedSchemas.documents)
 
     expect([...schema.types.keys()]).toEqual(['user', 'group', 'folder', 'document'])
     expect(schema.groupLike).toEqual([{ type: 'group', relation: 'member' }])
@@ -33,21 +32,7 @@ describe('compiling a schema', () => {
   })
 
   it('accepts types used before they are defined, and different operators kept apart by parentheses', () => {
-    const schema = compileSchema(
-      lines(
-        'definition document {',
-        '  relation folder: folder',
-        '  relation viewer: user',
-        '  relation staff: user',
-        '  permission view = (viewer + folder->view) & staff',
-        '}',
-        'definition folder {',
-        '  relation viewer: user',
-        '  permission view = viewer',
-        '}',
-        users,
-      ),
-    )
+    const schema = compileSchema(acceptedSchemas.typesUsedBeforeTheirDefinition)
 
     expect(schema.types.get('document')?.members.get('view')).toMatchObject({
       rewrite: { kind: 'intersection', children: [{ kind: 'union' }, { kind: 'computed', name: 'staff' }] },
@@ -55,19 +40,7 @@ describe('compiling a schema', () => {
   })
 
   it('accepts recursion on the left side of - and through usersets and arrows', () => {
-    expect(() =>
-      compileSchema(
-        lines(
-          groups,
-          'definition folder {',
-          '  relation parent: folder',
-          '  relation viewer: user | group#member',
-          '  relation banned: user',
-          '  permission view = (viewer + parent->view) - banned',
-          '}',
-        ),
-      ),
-    ).not.toThrow()
+    expect(() => compileSchema(acceptedSchemas.recursionThroughArrows)).not.toThrow()
   })
 
   it('reports the same positions for a schema saved with CRLF line endings', () => {
@@ -81,21 +54,7 @@ describe('compiling a schema', () => {
   })
 
   it('treats a relation as group-like only when it allows just plain types without relations and usersets of itself', () => {
-    const schema = compileSchema(
-      lines(
-        users,
-        'definition team {',
-        '  relation member: user | team#member',
-        '  relation owner: user',
-        '}',
-        'definition group {',
-        '  relation member: user | group#member | team#member',
-        '}',
-        'definition org {',
-        '  relation member: user | team | org#member',
-        '}',
-      ),
-    )
+    const schema = compileSchema(acceptedSchemas.groupLikeAmongLookalikes)
 
     expect(schema.groupLike).toEqual([{ type: 'team', relation: 'member' }])
   })
