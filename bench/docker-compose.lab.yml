@@ -65,8 +65,9 @@ services:
     cgroup_parent: /keymaker-lab
     cpuset: "0-11"
     mem_limit: 2g
-    command: [serve, --datastore-engine=postgres, --telemetry-endpoint=, --http-enabled]
+    command: [serve, --telemetry-endpoint=, --http-enabled]
     environment:
+      SPICEDB_DATASTORE_ENGINE: postgres
       SPICEDB_DATASTORE_CONN_URI: postgres://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker_spicedb}
       SPICEDB_GRPC_PRESHARED_KEY: ${SERVICE_TOKEN:-}
     ports:

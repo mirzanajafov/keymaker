@@ -198,7 +198,7 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
       await compose(['rm', '--stop', '--force', 'bprototype'])
     },
     migrateSpiceDb: async (database) => {
-      await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head', '--datastore-engine=postgres'], { DATABASE: database })
+      await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head'], { DATABASE: database })
     },
     startSpiceDb: async (database) => {
       await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], { DATABASE: database, SERVICE_TOKEN: serviceToken })
