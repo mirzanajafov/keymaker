@@ -8,8 +8,8 @@ import { onAdmin } from '../src/templates.ts'
 const conformanceDatabase = 'keymaker_spicedb_conformance'
 const dropConformanceDatabase = () => onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${conformanceDatabase} WITH (FORCE)`)
 
-describe('the schemas Keymaker accepts, read by SpiceDB', () => {
-  it("are every one accepted by SpiceDB's own schema compiler", async () => {
+describe('the schema subset', () => {
+  it("SpiceDB accepts every schema Keymaker's tests accept", async () => {
     const refused = await withLab(async (lab) => {
       await dropConformanceDatabase()
       await onAdmin(adminUrl, `CREATE DATABASE ${conformanceDatabase}`)

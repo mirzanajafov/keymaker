@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Schema } from '@keymaker/service/schema/schema'
-import { describe, expect, it } from 'vitest'
-import { evaluate } from '../src/reference.ts'
 import { acceptedSchemas } from '@keymaker/service/test-support/schemas'
 import { tuple } from '@keymaker/service/test-support/stores'
+import { describe, expect, it } from 'vitest'
+import { evaluate } from '../src/reference.ts'
 
 const documents = readFileSync(documentsSchemaFile, 'utf8')
 

@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compileSchema } from '../src/schema/compile.ts'
-import { acceptedSchemas } from './support/schemas.ts'
+import { acceptedSchemas, groups, lines, users } from './support/schemas.ts'
 
-const lines = (...rows: string[]) => rows.join('\n')
-const users = 'definition user {}'
-const groups = lines(users, 'definition group {', '  relation member: user | group#member', '}')
 const keyword = "is a keyword of SpiceDB's schema language, so it can't be a name"
 const invalidName = 'is not a valid name: names have 3 to 64 lowercase letters, digits and underscores, start with a letter and end with a letter or digit'
 

@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { documentsSchemaFile } from '../../src/schema/documents.ts'
+import { documentsSchema } from './checks.ts'
 
-const lines = (...rows: string[]) => rows.join('\n')
-const users = 'definition user {}'
-const groups = lines(users, 'definition group {', '  relation member: user | group#member', '}')
+export const lines = (...rows: string[]) => rows.join('\n')
+export const users = 'definition user {}'
+export const groups = lines(users, 'definition group {', '  relation member: user | group#member', '}')
 
 export const acceptedSchemas = {
-  documents: readFileSync(documentsSchemaFile, 'utf8'),
+  documents: documentsSchema,
   typesUsedBeforeTheirDefinition: lines(
     'definition document {',
     '  relation folder: folder',
