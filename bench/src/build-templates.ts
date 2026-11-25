@@ -1,7 +1,16 @@
 import { parseArgs } from 'node:util'
 import { adminUrl, bPrototypeUrl, serviceToken, serviceUrl, withLab } from './lab.ts'
 import { loadIntoSpiceDb, spiceDbAddress } from './spicedb.ts'
-import { bPrototypeTemplateName, buildTemplate, loadOrg, loadThroughService, type ServiceForLoading, spiceDbTemplateName, templateName, templates } from './templates.ts'
+import {
+  bPrototypeTemplateName,
+  buildTemplate,
+  loadOrg,
+  loadThroughService,
+  type ServiceForLoading,
+  spiceDbTemplateName,
+  templateName,
+  templates,
+} from './templates.ts'
 import { orgSeed, orgWorld, orgWorldName, smallWorld, smallWorldNames, writeWorld } from './worlds.ts'
 
 const { values } = parseArgs({ options: { org: { type: 'boolean', default: false }, spicedb: { type: 'boolean', default: false } } })
@@ -42,10 +51,20 @@ await withLab(
     if (values.spicedb) {
       for (const world of smallWorldNames) {
         const template = spiceDbTemplateName(world)
-        if (!built.has(template)) await buildTemplate(adminUrl, template, loadIntoSpiceDb(spiceDb, serviceToken, () => smallWorld(world).tuples))
+        if (!built.has(template))
+          await buildTemplate(
+            adminUrl,
+            template,
+            loadIntoSpiceDb(spiceDb, serviceToken, () => smallWorld(world).tuples),
+          )
       }
       const spiceDbOrg = spiceDbTemplateName(orgWorldName)
-      if (values.org && !built.has(spiceDbOrg)) await buildTemplate(adminUrl, spiceDbOrg, loadIntoSpiceDb(spiceDb, serviceToken, () => orgWorld(orgSeed)))
+      if (values.org && !built.has(spiceDbOrg))
+        await buildTemplate(
+          adminUrl,
+          spiceDbOrg,
+          loadIntoSpiceDb(spiceDb, serviceToken, () => orgWorld(orgSeed)),
+        )
     }
     for (const { name, bytes } of await templates(adminUrl)) console.info(`${name}\t${(bytes / 2 ** 20).toFixed(1)} MiB`)
   },

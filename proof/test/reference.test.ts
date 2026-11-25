@@ -47,7 +47,11 @@ describe('the reference evaluator', () => {
   })
 
   it('needs every part of an intersection', () => {
-    const allows = answers(acceptedSchemas.groupsAndStaff, ['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'])
+    const allows = answers(acceptedSchemas.groupsAndStaff, [
+      'document:roadmap#viewer@user:bob',
+      'document:roadmap#staff@user:bob',
+      'document:roadmap#viewer@user:erin',
+    ])
 
     expect(allows('document:roadmap#staff_view@user:bob')).toBe(true)
     expect(allows('document:roadmap#staff_view@user:erin')).toBe(false)

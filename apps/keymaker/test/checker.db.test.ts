@@ -61,7 +61,10 @@ describe('checking a permission', () => {
   })
 
   it('needs every part of an intersection', async () => {
-    const { checker, head } = await aWorld(['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'], acceptedSchemas.viewersWhoAreStaff)
+    const { checker, head } = await aWorld(
+      ['document:roadmap#viewer@user:bob', 'document:roadmap#staff@user:bob', 'document:roadmap#viewer@user:erin'],
+      acceptedSchemas.viewersWhoAreStaff,
+    )
 
     expect((await checker.check(question('document:roadmap#view@user:bob'), head)).allowed).toBe(true)
     expect((await checker.check(question('document:roadmap#view@user:erin'), head)).allowed).toBe(false)
@@ -229,7 +232,11 @@ describe('stopping early', () => {
       `document:roadmap#viewer@group:c${String(chain)}l0#member`,
       ...Array.from({ length: 15 }, (_, level) => `group:c${String(chain)}l${String(level)}#member@group:c${String(chain)}l${String(level + 1)}#member`),
     ]).flat()
-    const { allowed, reads } = await checkCounting([...chains, 'group:c0l1#member@user:una'], acceptedSchemas.viewersThroughGroups, 'document:roadmap#view@user:una')
+    const { allowed, reads } = await checkCounting(
+      [...chains, 'group:c0l1#member@user:una'],
+      acceptedSchemas.viewersThroughGroups,
+      'document:roadmap#view@user:una',
+    )
     await sleep(300)
 
     expect(allowed).toBe(true)
@@ -249,7 +256,9 @@ describe('stopping early', () => {
     )
     const order = ({ type, relation, objectIds }: TraceNode) => `${type}#${relation}:${objectIds.join(',')}`
 
-    const { allowed, trace } = await aChecker(url, acceptedSchemas.viewersAndEditorsThroughGroups).check(question('document:roadmap#view@user:una'), head, { trace: true })
+    const { allowed, trace } = await aChecker(url, acceptedSchemas.viewersAndEditorsThroughGroups).check(question('document:roadmap#view@user:una'), head, {
+      trace: true,
+    })
 
     expect(allowed).toBe(false)
     expect(flatten(trace).filter(({ children }) => children.length > 1)).not.toEqual([])

@@ -64,7 +64,15 @@ export const acceptedSchemas = {
     '  permission view = folder->view',
     '}',
   ),
-  teamsInGroups: lines(users, 'definition team {', '  relation member: user', '}', 'definition group {', '  relation member: user | group#member | team#member', '}'),
+  teamsInGroups: lines(
+    users,
+    'definition team {',
+    '  relation member: user',
+    '}',
+    'definition group {',
+    '  relation member: user | group#member | team#member',
+    '}',
+  ),
   oneViewer: lines(users, 'definition document {', '  relation viewer: user', '}', ''),
   seniorTeams: lines(
     users,

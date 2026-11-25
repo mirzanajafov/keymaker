@@ -11,8 +11,8 @@ describe("SpiceDB's view of a tuple", () => {
         subject: { object: { objectType: 'user', objectId: 'u_7' }, optionalRelation: '' },
       }),
     )
-    expect(relationshipOf({ objectType: 'folder', objectId: 'f_2', relation: 'editor', subjectType: 'group', subjectId: 'g_3', subjectRelation: 'member' }).subject).toEqual(
-      v1.SubjectReference.create({ object: { objectType: 'group', objectId: 'g_3' }, optionalRelation: 'member' }),
-    )
+    expect(
+      relationshipOf({ objectType: 'folder', objectId: 'f_2', relation: 'editor', subjectType: 'group', subjectId: 'g_3', subjectRelation: 'member' }).subject,
+    ).toEqual(v1.SubjectReference.create({ object: { objectType: 'group', objectId: 'g_3' }, optionalRelation: 'member' }))
   })
 })
