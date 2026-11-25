@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
+import type { Writable } from 'node:stream'
 import { v1 } from '@authzed/authzed-node'
 import { parseCheck } from '@keymaker/service/api/requests'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
@@ -9,7 +10,6 @@ import type { Question } from './worlds.ts'
 
 export const spiceDbAddress = '127.0.0.1:3175'
 const relationshipsPerMessage = 1000
-const relationshipsPerStream = 500_000
 
 const objectOf = (type: string, id: string) => v1.ObjectReference.create({ objectType: type, objectId: id })
 const subjectOf = ({ type, id, relation }: SubjectRef) => v1.SubjectReference.create({ object: objectOf(type, id), optionalRelation: relation })
@@ -36,7 +36,11 @@ function* messagesOf(tuples: Iterable<Tuple>): Generator<v1.Relationship[]> {
   if (message.length > 0) yield message
 }
 
-function openImport(client: v1.ZedClientInterface) {
+export interface BulkImporter {
+  importBulkRelationships(answered: (error: Error | null, response?: v1.ImportBulkRelationshipsResponse) => void): Writable
+}
+
+function openImport(client: BulkImporter) {
   const { promise, resolve, reject } = Promise.withResolvers<v1.ImportBulkRelationshipsResponse>()
   const call = client.importBulkRelationships((error, response) => {
     if (response === undefined) reject(error ?? new Error('the bulk import ended without an answer'))
@@ -45,23 +49,17 @@ function openImport(client: v1.ZedClientInterface) {
   return { call, answer: promise }
 }
 
-export async function importRelationships(client: v1.ZedClientInterface, tuples: Iterable<Tuple>): Promise<number> {
-  const messages = messagesOf(tuples)
-  let next = messages.next()
-  let loaded = 0
-  while (next.done !== true) {
-    const { call, answer } = openImport(client)
-    let sent = 0
-    for (; next.done !== true && sent < relationshipsPerStream; next = messages.next()) {
-      sent += next.value.length
-      if (!call.write(v1.ImportBulkRelationshipsRequest.create({ relationships: next.value }))) await once(call, 'drain')
-    }
-    call.end()
-    const { numLoaded } = await answer
-    if (Number(numLoaded) !== sent) throw new Error(`SpiceDB loaded ${numLoaded} of the ${String(sent)} relationships sent in one import`)
-    loaded += sent
+export async function importRelationships(client: BulkImporter, tuples: Iterable<Tuple>): Promise<number> {
+  const { call, answer } = openImport(client)
+  let sent = 0
+  for (const relationships of messagesOf(tuples)) {
+    sent += relationships.length
+    if (!call.write(v1.ImportBulkRelationshipsRequest.create({ relationships }))) await Promise.race([once(call, 'drain'), answer])
   }
-  return loaded
+  call.end()
+  const { numLoaded } = await answer
+  if (Number(numLoaded) !== sent) throw new Error(`SpiceDB loaded ${numLoaded} of the ${String(sent)} relationships sent`)
+  return sent
 }
 
 export function loadIntoSpiceDb(service: ServiceForLoading, token: string, tuples: () => Iterable<Tuple>): (target: BuildTarget) => Promise<void> {
