@@ -3,6 +3,7 @@ import { adminUrl, bPrototypeUrl, serviceToken, serviceUrl, withLab } from './la
 import { loadIntoSpiceDb, spiceDbAddress } from './spicedb.ts'
 import {
   bPrototypeTemplateName,
+  type BuildTarget,
   buildTemplate,
   loadOrg,
   loadThroughService,
@@ -40,33 +41,32 @@ await withLab(
       stop: () => lab.stopSpiceDb(),
     }
     const built = new Set((await templates(adminUrl)).map(({ name }) => name))
-    for (const world of smallWorldNames) {
-      const template = templateName(world)
-      if (!built.has(template)) await buildTemplate(adminUrl, template, loadThroughService(labService, serviceToken, smallWorld(world)))
+    const seconds = new Map<string, number>()
+    const build = async (name: string, load: (target: BuildTarget) => Promise<void>) => {
+      if (built.has(name)) return
+      const startedAt = performance.now()
+      await buildTemplate(adminUrl, name, load)
+      seconds.set(name, (performance.now() - startedAt) / 1000)
     }
-    const bTemplate = bPrototypeTemplateName(writeWorld)
-    if (!built.has(bTemplate)) await buildTemplate(adminUrl, bTemplate, loadThroughService(bPrototype, serviceToken, smallWorld(writeWorld)))
-    const org = templateName(orgWorldName)
-    if (values.org && !built.has(org)) await buildTemplate(adminUrl, org, ({ url }) => loadOrg(url, orgSeed))
+    for (const world of smallWorldNames) await build(templateName(world), loadThroughService(labService, serviceToken, smallWorld(world)))
+    await build(bPrototypeTemplateName(writeWorld), loadThroughService(bPrototype, serviceToken, smallWorld(writeWorld)))
+    if (values.org) await build(templateName(orgWorldName), ({ url }) => loadOrg(url, orgSeed))
     if (values.spicedb) {
-      for (const world of smallWorldNames) {
-        const template = spiceDbTemplateName(world)
-        if (!built.has(template))
-          await buildTemplate(
-            adminUrl,
-            template,
-            loadIntoSpiceDb(spiceDb, serviceToken, () => smallWorld(world).tuples),
-          )
-      }
-      const spiceDbOrg = spiceDbTemplateName(orgWorldName)
-      if (values.org && !built.has(spiceDbOrg))
-        await buildTemplate(
-          adminUrl,
-          spiceDbOrg,
+      for (const world of smallWorldNames)
+        await build(
+          spiceDbTemplateName(world),
+          loadIntoSpiceDb(spiceDb, serviceToken, () => smallWorld(world).tuples),
+        )
+      if (values.org)
+        await build(
+          spiceDbTemplateName(orgWorldName),
           loadIntoSpiceDb(spiceDb, serviceToken, () => orgWorld(orgSeed)),
         )
     }
-    for (const { name, bytes } of await templates(adminUrl)) console.info(`${name}\t${(bytes / 2 ** 20).toFixed(1)} MiB`)
+    for (const { name, bytes } of await templates(adminUrl)) {
+      const took = seconds.get(name)
+      console.info(`${name}\t${(bytes / 2 ** 20).toFixed(1)} MiB${took === undefined ? '' : `\t${took.toFixed(1)} s`}`)
+    }
   },
   { bPrototype: true },
 )
