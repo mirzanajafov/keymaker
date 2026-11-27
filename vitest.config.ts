@@ -8,7 +8,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['apps/*/test/**/*.test.ts', 'proof/test/**/*.test.ts', 'bench/test/**/*.test.ts', 'tools/test/*.test.ts'],
-          exclude: [...configDefaults.exclude, '**/*.db.test.ts', '**/*.harness.test.ts'],
+          exclude: [...configDefaults.exclude, '**/*.db.test.ts', '**/*.harness.test.ts', '**/*.spicedb.test.ts'],
         },
       },
       {
@@ -24,6 +24,14 @@ export default defineConfig({
         test: {
           name: 'harness',
           include: ['proof/test/**/*.harness.test.ts'],
+          testTimeout: 900_000,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'spicedb',
+          include: ['bench/test/**/*.spicedb.test.ts'],
           testTimeout: 900_000,
         },
       },

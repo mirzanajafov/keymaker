@@ -5,6 +5,9 @@ packages:
   - "bench/bare"
   - "bench/b-prototype"
 
+allowBuilds:
+  protobufjs: false
+
 catalog:
   "@types/node": ^24.19.2
   typescript: ~6.0.3

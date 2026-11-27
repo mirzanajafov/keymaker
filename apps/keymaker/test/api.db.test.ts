@@ -8,6 +8,7 @@ import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
 import { documentsSchemaFile } from '../src/schema/documents.ts'
 import { anApp, call, getFrom, type Reply, serviceToken } from './support/apps.ts'
 import { adminUrl, disconnectEveryone, queryRows } from './support/databases.ts'
+import { acceptedSchemas } from './support/schemas.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 import { until } from './support/until.ts'
 
@@ -386,7 +387,7 @@ describe('starting the service', () => {
     const url = await aMigratedDatabase()
     const store = aStore(url)
     for (const write of updates) await store.write(write)
-    const schemaFile = await aSchemaFile('definition user {}\ndefinition document {\n  relation viewer: user\n}\n')
+    const schemaFile = await aSchemaFile(acceptedSchemas.oneViewer)
     onTestFinished(() => disconnectEveryone(url))
 
     await expect(anApp(url, { schemaFile })).rejects.toThrow(`stored tuples that ${schemaFile} doesn't allow:\ntype 'document' has no relation 'banned'`)

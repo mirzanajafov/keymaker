@@ -14,7 +14,7 @@ export interface CgroupReading {
   memoryBytes: number
 }
 
-export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype'
+export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype' | 'spicedb'
 
 export interface Lab {
   commit: string
@@ -24,6 +24,9 @@ export interface Lab {
   stopBare(): Promise<void>
   startBPrototype(database: string, poolSize?: number): Promise<void>
   stopBPrototype(): Promise<void>
+  migrateSpiceDb(database: string): Promise<void>
+  startSpiceDb(database: string): Promise<void>
+  stopSpiceDb(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
   clockOffset(service: 'keymaker' | 'bare' | 'bprototype'): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
@@ -34,6 +37,7 @@ export const adminUrl = 'postgresql://keymaker:keymaker@127.0.0.1:5461/postgres'
 export const serviceUrl = 'http://127.0.0.1:3161'
 const bareUrl = 'http://127.0.0.1:3171'
 export const bPrototypeUrl = 'http://127.0.0.1:3174'
+const spiceDbGatewayUrl = 'http://127.0.0.1:3176'
 export const serviceUrlInLab = 'http://keymaker:3160'
 export const bareUrlInLab = 'http://bare:3170'
 export const bPrototypeUrlInLab = 'http://bprototype:3172'
@@ -123,7 +127,7 @@ async function postgresUp(): Promise<void> {
 }
 
 async function labDown(): Promise<void> {
-  await compose(['--profile', 'e0', '--profile', 'e6', '--profile', 'sampler', 'down'])
+  await compose(['--profile', 'e0', '--profile', 'e6', '--profile', 'e7', '--profile', 'sampler', 'down'])
 }
 
 export async function withPostgres<T>(work: (commit: string) => Promise<T>): Promise<T> {
@@ -192,6 +196,21 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     },
     stopBPrototype: async () => {
       await compose(['rm', '--stop', '--force', 'bprototype'])
+    },
+    migrateSpiceDb: async (database) => {
+      await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head'], { DATABASE: database })
+    },
+    startSpiceDb: async (database) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], { DATABASE: database, SERVICE_TOKEN: serviceToken })
+      await waitFor('spicedb', () =>
+        fetch(`${spiceDbGatewayUrl}/healthz`).then(
+          ({ ok }) => ok,
+          () => false,
+        ),
+      )
+    },
+    stopSpiceDb: async () => {
+      await compose(['rm', '--stop', '--force', 'spicedb'])
     },
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
     clockOffset: async (service) => {

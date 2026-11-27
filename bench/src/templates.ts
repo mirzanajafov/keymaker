@@ -29,6 +29,10 @@ export function bPrototypeTemplateName(world: string): string {
   return templateName(`b-prototype-${world}`)
 }
 
+export function spiceDbTemplateName(world: string): string {
+  return templateName(`spicedb-${world}`)
+}
+
 export interface BuildTarget {
   name: string
   url: string

@@ -59,6 +59,22 @@ services:
     ports:
       - "127.0.0.1:3174:3172"
 
+  spicedb:
+    image: authzed/spicedb:v1.57.1-debug@sha256:a73a300059247f4d0246a88ded74d7d260b4b56c00e703c9d5b0dab0612e6dcf
+    profiles: [e7]
+    cgroup_parent: /keymaker-lab
+    cpuset: "0-11"
+    mem_limit: 2g
+    command: [serve, --telemetry-endpoint=, --http-enabled]
+    environment:
+      SPICEDB_DATASTORE_ENGINE: postgres
+      SPICEDB_DATASTORE_CONN_URI: postgres://keymaker:keymaker@postgres:5432/${DATABASE:-keymaker_spicedb}
+      SPICEDB_GRPC_PRESHARED_KEY: ${SERVICE_TOKEN:-}
+    ports:
+      - "127.0.0.1:3175:50051"
+      - "127.0.0.1:3176:8443"
+      - "127.0.0.1:3177:9090"
+
   k6:
     image: grafana/k6:1.8.2
     entrypoint: [sleep, infinity]
