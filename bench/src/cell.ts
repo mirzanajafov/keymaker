@@ -82,7 +82,7 @@ export async function runCell(
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
   const server: Server = { service: { world: cell.world, switches: cell.switches } }
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, async () => {
+  const served = await measuredOn(lab, sampling, server, rawDir, async () => {
     const counted = await accounted(lab, server, () => runChecks(lab, k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,

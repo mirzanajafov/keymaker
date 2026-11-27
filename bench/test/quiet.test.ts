@@ -21,6 +21,8 @@ const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => (
   vmCores: 1,
   othersCores: 0.1,
   unattributedCores: 0.05,
+  busiestOther: undefined,
+  othersVanished: false,
   othersIoMBps: 0.2,
   cpuSome: 0.5,
   ioSome: 0.5,
@@ -87,8 +89,7 @@ describe('a run on a quiet laptop', () => {
       aQuietRun({
         outsideVmMeanPercent: 12,
         outsideVmMaxPercent: 30,
-        othersCoresMean: 0.25,
-        othersCoresMax: 1,
+        othersCoresMax: 0.25,
         othersIoMBpsMax: 3,
         processorPerformanceMean: 120,
       }),
@@ -98,11 +99,38 @@ describe('a run on a quiet laptop', () => {
     expect(noise).toEqual([
       'Windows outside the VM averaged 12.0% of the machine',
       'Windows outside the VM reached 30.0% of the machine',
-      'the VM outside the lab averaged 0.25 cores',
-      'the VM outside the lab reached 1.00 cores',
+      'the VM outside the lab reached 0.25 cores',
       'the VM outside the lab reached 3.0 MB/s of IO',
       'the clock averaged 120% of base against 150% for the same cell in the first session that stood',
     ])
+  })
+
+  it("refuses a burst outside the lab that one sample carries, however low it leaves the mean, since that sample can own a light cell's p99", () => {
+    const times = everyInterval(14)
+    const burst = (peak: number) =>
+      noiseDuring(
+        quietDuring(
+          times.map((at) => aWindowsSample(at)),
+          times.map((at) => aVmSample(at, { othersCores: at === 30_000 ? peak : 0.01 })),
+          { startedAt: 0, endedAt: 65_000 },
+          intervalMs,
+        ),
+      )
+
+    expect(burst(0.45)).toEqual(['the VM outside the lab reached 0.45 cores'])
+    expect(burst(0.2)).toEqual([])
+  })
+
+  it('stops judging a run in which a cgroup outside the lab went away, since its last interval is lost', () => {
+    const times = everyInterval(14)
+    const quiet = quietDuring(
+      times.map((at) => aWindowsSample(at)),
+      times.map((at) => aVmSample(at, { othersCores: at === 30_000 ? 0.5 : 0.01, othersVanished: at === 30_000 })),
+      { startedAt: 0, endedAt: 65_000 },
+      intervalMs,
+    )
+
+    expect(noiseDuring(quiet)).toEqual(['a cgroup outside the lab went away during the run, so the load outside the lab in its last interval is unknown'])
   })
 
   it(`doesn't judge a run with fewer than ${String(quietLimits.minSamples)} samples`, () => {
@@ -110,6 +138,33 @@ describe('a run on a quiet laptop', () => {
     const short = quietDuring(windows, vm, { startedAt: 0, endedAt: 30_000 }, intervalMs)
 
     expect(noiseDuring(short)).toEqual([`only 5 samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`])
+  })
+})
+
+describe("the load outside the lab at a run's peak", () => {
+  it('keeps the peak sample inside the run for the raw record, with the busiest other cgroup and whether it broke the limit', () => {
+    const peakOf = (vm: VmSample[]) =>
+      quietDuring(
+        vm.map(({ at }) => aWindowsSample(at)),
+        vm,
+        { startedAt: 0, endedAt: 15_000 },
+        intervalMs,
+      ).outsidePeak
+    const vm = [
+      aVmSample(0, { othersCores: 0.9, busiestOther: { cgroup: '/docker', cores: 0.85 } }),
+      aVmSample(5000, { othersCores: 0.2, busiestOther: { cgroup: '/init.scope', cores: 0.18 } }),
+      aVmSample(10_000, { othersCores: 0.5, busiestOther: { cgroup: '/docker', cores: 0.46 } }),
+      aVmSample(15_000, { othersCores: 0.02 }),
+    ]
+
+    expect(peakOf(vm)).toEqual({ at: new Date(10_000).toISOString(), othersCores: 0.5, overLimit: true, busiest: { cgroup: '/docker', cores: 0.46 } })
+    expect(peakOf(vm.slice(0, 2))).toEqual({
+      at: new Date(5000).toISOString(),
+      othersCores: 0.2,
+      overLimit: false,
+      busiest: { cgroup: '/init.scope', cores: 0.18 },
+    })
+    expect(peakOf(vm.slice(0, 1))).toBeUndefined()
   })
 })
 
@@ -214,7 +269,7 @@ describe('the load outside the lab, on recorded VM samples', () => {
   it('refuses a busy neighbour container, which runs in a cgroup of its own', () => {
     const quiet = recorded('vm-neighbour')
 
-    expect(noiseDuring(quiet)).toEqual(expect.arrayContaining([expect.stringContaining('the VM outside the lab averaged')]))
+    expect(noiseDuring(quiet)).toEqual(expect.arrayContaining([expect.stringContaining('the VM outside the lab reached')]))
     expect(quiet.othersCoresMax).toBeGreaterThan(0.95)
   })
 

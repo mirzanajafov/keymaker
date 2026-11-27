@@ -71,7 +71,7 @@ export async function runHotCell(
 ): Promise<{ result: HotResult; stats: RunStats | undefined }> {
   const server = hotServer(cell)
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, async () => {
+  const served = await measuredOn(lab, sampling, server, rawDir, async () => {
     if (cell.target === 'folder') await placeHotDocuments(server)
     return accounted(lab, server, () => runHot(lab, k6, rawDir), cellClock)
   })

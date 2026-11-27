@@ -92,6 +92,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
       outsideVmMaxPercent: 8,
       othersCoresMean: 0.01,
       othersCoresMax: 0.02,
+      othersVanishedSamples: 0,
       unattributedCoresMean: 0.03,
       unattributedCoresMax: 0.06,
       othersIoMBpsMax: 0.05,

@@ -72,7 +72,7 @@ export async function runWriteCell(
       ? { service: { world: writeWorld, switches: { checkCaches: true, groupMode: 'index' }, poolSize: writePoolSize } }
       : { bprototype: { world: writeWorld, poolSize: writePoolSize } }
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, async () => {
+  const served = await measuredOn(lab, sampling, server, rawDir, async () => {
     const walBefore = await walCounters(adminUrl)
     const counted = await accounted(
       lab,
