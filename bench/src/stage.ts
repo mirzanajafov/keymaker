@@ -1,7 +1,9 @@
+import { writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow, type WriteClient } from './k6.ts'
 import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
+import { rawPath } from './paths.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
 import { bPrototypeTemplateName, cloneWorld, onAdmin, templateName } from './templates.ts'
@@ -116,6 +118,7 @@ export async function measuredOn<M extends Measurement>(
   lab: Lab,
   sampling: Sampling,
   server: Server,
+  rawDir: string,
   measure: () => Promise<{ measured: M; clockReference: number | undefined }>,
 ): Promise<{ measured: M; clock: ClockOffset; quiet: QuietRun }> {
   return onServer(lab, server, async () => {
@@ -123,7 +126,9 @@ export async function measuredOn<M extends Measurement>(
     refuseLowMemory(sampling)
     const clock = await lab.clockOffset(servedBy(server))
     const { measured, clockReference } = await measure()
-    return { measured, clock, quiet: await quietOfRun(sampling, measuredWindow(measured, clock), clockReference) }
+    const { quiet, outsidePeak } = await quietOfRun(sampling, measuredWindow(measured, clock), clockReference)
+    if (outsidePeak !== undefined) await writeFile(`${rawPath(rawDir)}outside-peak.json`, `${JSON.stringify(outsidePeak, null, 2)}\n`)
+    return { measured, clock, quiet }
   })
 }
 

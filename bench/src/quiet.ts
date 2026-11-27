@@ -1,11 +1,10 @@
-import type { VmSample } from './vm.ts'
+import type { Neighbour, VmSample } from './vm.ts'
 import type { BusyProcess, WindowsSample, WindowsState } from './windows.ts'
 
 export const quietLimits = {
   windowsMeanPercent: 12,
   windowsMaxPercent: 30,
-  othersMeanCores: 0.25,
-  othersMaxCores: 1,
+  othersMaxCores: 0.25,
   othersMaxIoMBps: 3,
   clockDrift: 0.1,
   clockBusyCores: 0.5,
@@ -30,12 +29,21 @@ export interface RunQuiet {
   outsideVmMaxPercent: number
   othersCoresMean: number
   othersCoresMax: number
+  othersVanishedSamples: number
   unattributedCoresMean: number
   unattributedCoresMax: number
   othersIoMBpsMax: number
   vmCoresMean: number
   vmmemCoresMean: number
   labMemoryPeak: Record<string, number>
+  outsidePeak: OutsidePeak | undefined
+}
+
+export interface OutsidePeak {
+  at: string
+  othersCores: number
+  overLimit: boolean
+  busiest: Neighbour | undefined
 }
 
 export interface SessionVerdict {
@@ -56,12 +64,15 @@ function byName(processes: readonly BusyProcess[]): BusyProcess[] {
   return [...totals].map(([name, percentOfMachine]) => ({ name, percentOfMachine }))
 }
 
+const outsideTooBusy = (cores: number) => cores >= quietLimits.othersMaxCores
+
 export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSample[], { startedAt, endedAt }: Window, intervalMs: number): RunQuiet {
   const inside = <T extends { at: number }>(samples: readonly T[]) => samples.filter(({ at }) => at - intervalMs >= startedAt && at <= endedAt)
   const windowsInside = inside(windows)
   const vmInside = inside(vm)
   const labMemoryPeak: Record<string, number> = {}
   for (const { labMemory } of vmInside) for (const [id, bytes] of Object.entries(labMemory)) labMemoryPeak[id] = Math.max(labMemoryPeak[id] ?? 0, bytes)
+  const [peak] = [...vmInside].sort((a, b) => b.othersCores - a.othersCores)
   return {
     windowsSamples: windowsInside.length,
     vmSamples: vmInside.length,
@@ -70,12 +81,17 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
     outsideVmMaxPercent: Math.max(...windowsInside.map(({ outsideVmPercent }) => outsideVmPercent)),
     othersCoresMean: mean(vmInside.map(({ othersCores }) => othersCores)),
     othersCoresMax: Math.max(...vmInside.map(({ othersCores }) => othersCores)),
+    othersVanishedSamples: vmInside.filter(({ othersVanished }) => othersVanished).length,
     unattributedCoresMean: mean(vmInside.map(({ unattributedCores }) => unattributedCores)),
     unattributedCoresMax: Math.max(...vmInside.map(({ unattributedCores }) => unattributedCores)),
     othersIoMBpsMax: Math.max(...vmInside.map(({ othersIoMBps }) => othersIoMBps)),
     vmCoresMean: mean(vmInside.map(({ vmCores }) => vmCores)),
     vmmemCoresMean: mean(windowsInside.map(({ vmCores }) => vmCores)),
     labMemoryPeak,
+    outsidePeak:
+      peak === undefined
+        ? undefined
+        : { at: new Date(peak.at).toISOString(), othersCores: peak.othersCores, overLimit: outsideTooBusy(peak.othersCores), busiest: peak.busiestOther },
   }
 }
 
@@ -89,15 +105,15 @@ export function clockReference(cellClock: number | undefined, busyCores: number)
 
 const holding = (checks: readonly (readonly [boolean, string])[]) => checks.flatMap(([broken, reason]) => (broken ? [reason] : []))
 
-export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak'>, referenceProcessorPerformance?: number): string[] {
+export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak' | 'outsidePeak'>, referenceProcessorPerformance?: number): string[] {
   const fewest = Math.min(quiet.windowsSamples, quiet.vmSamples)
   if (fewest < quietLimits.minSamples) return [`only ${String(fewest)} samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`]
+  if (quiet.othersVanishedSamples > 0) return ['a cgroup outside the lab went away during the run, so the load outside the lab in its last interval is unknown']
   const drift = referenceProcessorPerformance === undefined ? 0 : Math.abs(quiet.processorPerformanceMean / referenceProcessorPerformance - 1)
   const noise: [boolean, string][] = [
     [quiet.outsideVmMeanPercent >= quietLimits.windowsMeanPercent, `Windows outside the VM averaged ${quiet.outsideVmMeanPercent.toFixed(1)}% of the machine`],
     [quiet.outsideVmMaxPercent >= quietLimits.windowsMaxPercent, `Windows outside the VM reached ${quiet.outsideVmMaxPercent.toFixed(1)}% of the machine`],
-    [quiet.othersCoresMean >= quietLimits.othersMeanCores, `the VM outside the lab averaged ${quiet.othersCoresMean.toFixed(2)} cores`],
-    [quiet.othersCoresMax >= quietLimits.othersMaxCores, `the VM outside the lab reached ${quiet.othersCoresMax.toFixed(2)} cores`],
+    [outsideTooBusy(quiet.othersCoresMax), `the VM outside the lab reached ${quiet.othersCoresMax.toFixed(2)} cores`],
     [quiet.othersIoMBpsMax >= quietLimits.othersMaxIoMBps, `the VM outside the lab reached ${quiet.othersIoMBpsMax.toFixed(1)} MB/s of IO`],
     [
       drift > quietLimits.clockDrift,
