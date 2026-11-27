@@ -25,10 +25,10 @@ export interface Lab {
   startBPrototype(database: string, poolSize?: number): Promise<void>
   stopBPrototype(): Promise<void>
   migrateSpiceDb(database: string): Promise<void>
-  startSpiceDb(database: string): Promise<void>
+  startSpiceDb(database: string, settings?: SpiceDbSettings): Promise<void>
   stopSpiceDb(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
-  clockOffset(service: 'keymaker' | 'bare' | 'bprototype'): Promise<ClockOffset>
+  clockOffset(service: 'keymaker' | 'bare' | 'bprototype' | 'spicedb'): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
 }
@@ -42,12 +42,51 @@ export const serviceUrlInLab = 'http://keymaker:3160'
 export const bareUrlInLab = 'http://bare:3170'
 export const bPrototypeUrlInLab = 'http://bprototype:3172'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
+export const spiceDbGrpcInLab = 'spicedb:50051'
+export const spiceDbGatewayInLab = 'http://spicedb:8443'
+export const spiceDbMetricsInLab = 'http://spicedb:9090/metrics'
 
 const readyWithinMs = 300_000
 const laidOutForCpus = 16
 export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 const orDefault = (value: number | undefined) => (value === undefined ? '' : String(value))
+
+const matchedReadConnections = 10
+
+export type SpiceDbTransport = 'grpc' | 'http'
+
+export interface SpiceDbArm {
+  transport: SpiceDbTransport
+  pools: 'matched' | 'shipped'
+  dispatchCacheMaxCostBytes?: number
+}
+
+export interface SpiceDbSettings {
+  quantumMs?: number
+  dispatchCache: boolean
+  dispatchCacheMaxCostBytes?: number
+  readConnections?: number
+}
+
+export function spiceDbSettingsOf(arm: SpiceDbArm, quantumMs: number | undefined, dispatchCache: boolean): SpiceDbSettings {
+  if (!dispatchCache && arm.dispatchCacheMaxCostBytes !== undefined) throw new Error('a cap on the dispatch cache only applies with the cache on')
+  return {
+    ...(quantumMs === undefined ? {} : { quantumMs }),
+    dispatchCache,
+    ...(arm.dispatchCacheMaxCostBytes === undefined ? {} : { dispatchCacheMaxCostBytes: arm.dispatchCacheMaxCostBytes }),
+    ...(arm.pools === 'matched' ? { readConnections: matchedReadConnections } : {}),
+  }
+}
+
+export function spiceDbEnvironment({ quantumMs, dispatchCache, dispatchCacheMaxCostBytes, readConnections }: SpiceDbSettings): Record<string, string> {
+  return {
+    QUANTUM: quantumMs === undefined ? '' : `${String(quantumMs)}ms`,
+    DISPATCH_CACHE: String(dispatchCache),
+    DISPATCH_CACHE_MAX_COST: orDefault(dispatchCacheMaxCostBytes),
+    READ_CONNECTIONS: orDefault(readConnections),
+  }
+}
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -200,8 +239,12 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     migrateSpiceDb: async (database) => {
       await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head'], { DATABASE: database })
     },
-    startSpiceDb: async (database) => {
-      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], { DATABASE: database, SERVICE_TOKEN: serviceToken })
+    startSpiceDb: async (database, settings) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], {
+        DATABASE: database,
+        SERVICE_TOKEN: serviceToken,
+        ...(settings === undefined ? {} : spiceDbEnvironment(settings)),
+      })
       await waitFor('spicedb', () =>
         fetch(`${spiceDbGatewayUrl}/healthz`).then(
           ({ ok }) => ok,
@@ -215,7 +258,22 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
     clockOffset: async (service) => {
       const sentAt = Date.now()
-      const vmNow = Number(await compose(['exec', '-T', service, 'node', '-e', 'process.stdout.write(String(Date.now()))']))
+      const vmNow = Number(
+        await (service === 'spicedb'
+          ? compose([
+              'exec',
+              '-T',
+              'postgres',
+              'psql',
+              '-U',
+              'keymaker',
+              '-d',
+              'postgres',
+              '-tAc',
+              'SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint',
+            ])
+          : compose(['exec', '-T', service, 'node', '-e', 'process.stdout.write(String(Date.now()))'])),
+      )
       return clockOffset(sentAt, vmNow, Date.now())
     },
     nodeInService: (script, args) =>

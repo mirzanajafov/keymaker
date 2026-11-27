@@ -1,11 +1,12 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
-import { adminUrl, type Lab, type Switches } from './lab.ts'
+import { type ClientResult, edgeReadFailed, type RequestLog, runChecks } from './k6.ts'
+import { adminUrl, type Lab, type SpiceDbArm, spiceDbSettingsOf, type Switches } from './lab.ts'
 import type { Scripted } from './scripts.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
-import { type Accounting, accounted, measuredOn, notValidBecause, type Server } from './stage.ts'
+import type { SpiceDbStats } from './spicedb-metrics.ts'
+import { type Accounting, accounted, answeredBy, measuredOn, notValidBecause, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
 
@@ -15,6 +16,7 @@ export interface Cell {
   rate: number
   seconds: number
   switches: Switches
+  spiceDb?: SpiceDbArm
 }
 
 export interface ServiceSummary {
@@ -45,6 +47,8 @@ export interface Served {
   quiet: QuietRun
 }
 
+export type SpiceDbSummary = SpiceDbStats & { memoryBytes: number }
+
 export function servedRunOf(commit: string, startedAt: string, { measured, clock, quiet }: Served): ServedRun {
   return {
     commit,
@@ -62,11 +66,23 @@ export function serviceOf({ stats, serverMemoryBytes }: { stats: RunStats | unde
   return stats === undefined ? undefined : summaryOf(stats, serverMemoryBytes)
 }
 
+export function spiceDbOf({ spiceDb, serverMemoryBytes }: { spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): SpiceDbSummary | undefined {
+  return spiceDb === undefined ? undefined : { ...spiceDb, memoryBytes: serverMemoryBytes }
+}
+
+export function cellServer({ world, switches, spiceDb }: Cell): Exclude<Server, 'bare'> {
+  if (spiceDb === undefined) return { service: { world, switches } }
+  if (switches.groupMode !== 'walk')
+    throw new Error(`SpiceDB walks its groups, so a SpiceDB cell's group mode is walk, and this one on ${world} asks for ${switches.groupMode}`)
+  return { spicedb: { world, settings: spiceDbSettingsOf(spiceDb, switches.quantumMs, switches.checkCaches) } }
+}
+
 export interface CellResult extends ServedRun {
   cell: Cell
   valid: boolean
   client: ClientResult
   service: ServiceSummary | undefined
+  spiceDb: SpiceDbSummary | undefined
   postgres: ServedRun['postgres'] & { settings: Record<string, string> }
 }
 
@@ -80,10 +96,10 @@ export async function runCell(
   requests: RequestLog,
   cellClock?: number,
 ): Promise<{ result: CellResult; stats: RunStats | undefined }> {
-  const server: Server = { service: { world: cell.world, switches: cell.switches } }
+  const server = cellServer(cell)
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, rawDir, async () => {
-    const counted = await accounted(lab, server, () => runChecks(lab, k6, rawDir, requests), cellClock)
+    const counted = await accounted(lab, server, () => runChecks(lab, answeredBy(server), k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",
@@ -99,9 +115,10 @@ export async function runCell(
     result: {
       ...base,
       cell,
-      valid: notValidBecause(client, measured.stats === undefined) === undefined,
+      valid: notValidBecause(client, edgeReadFailed(measured)) === undefined,
       client,
       service: serviceOf(measured),
+      spiceDb: spiceDbOf(measured),
       postgres: { ...base.postgres, settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])) },
     },
     stats: measured.stats,

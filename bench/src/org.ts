@@ -14,16 +14,27 @@ import {
   orgSampled,
   type QuestionKind,
 } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf } from './cell.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf, type SpiceDbSummary, spiceDbOf } from './cell.ts'
 import { fieldsOf } from './json.ts'
-import { type ClientResult, type FreshClient, orgAskingOf, type OrgCell, type OrgClient, questionsFor, runOrg, type WriteClient } from './k6.ts'
-import { type Lab, serviceToken, serviceUrl } from './lab.ts'
+import {
+  type ClientResult,
+  edgeReadFailed,
+  type FreshClient,
+  type Freshness,
+  orgAskingOf,
+  type OrgCell,
+  type OrgClient,
+  questionsFor,
+  runOrg,
+  type WriteClient,
+} from './k6.ts'
+import { type Lab, serviceToken, serviceUrl, type SpiceDbArm, spiceDbSettingsOf } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
-import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
+import { accounted, answeredBy, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
 import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'
 
@@ -58,6 +69,7 @@ export interface OrgResult extends ServedRun {
   writes: WriteClient['writes'] & { perSecond: number }
   fresh: FreshResult | undefined
   service: ServiceSummary | undefined
+  spiceDb: SpiceDbSummary | undefined
   caches: CacheGrowth | undefined
   snapshots: RunStats['checkSnapshots'] | undefined
 }
@@ -71,8 +83,13 @@ interface Asked {
 const oracleConcurrency = 8
 const oracleServer: Server = { service: { world: orgWorldName, switches: { checkCaches: false, groupMode: 'walk' } } }
 
-export function orgServer({ freshness, dedup }: Pick<OrgCell, 'freshness' | 'dedup'>): Extract<Server, { service: unknown }> {
-  const quantum = freshness === 'fully_consistent' ? {} : { quantumMs: freshness.quantumMs }
+export function orgServer(freshness: Freshness, dedup: boolean, spiceDb: SpiceDbArm | undefined): Exclude<Server, 'bare'> {
+  const quantumMs = freshness === 'fully_consistent' ? undefined : freshness.quantumMs
+  if (spiceDb !== undefined) {
+    if (!dedup) throw new Error("SpiceDB always folds identical concurrent dispatches into one, so a SpiceDB cell can't turn deduplication off")
+    return { spicedb: { world: orgWorldName, settings: spiceDbSettingsOf(spiceDb, quantumMs, true) } }
+  }
+  const quantum = quantumMs === undefined ? {} : { quantumMs }
   return { service: { world: orgWorldName, switches: { checkCaches: true, groupMode: 'index', checkDedup: dedup, ...quantum } } }
 }
 
@@ -211,8 +228,12 @@ export function orgNotValidBecause(
   ])
 }
 
-export function orgStepReading({ cell, writes, checks, fresh, service, generatorCores }: OrgResult): StepReading {
-  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, service === undefined), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
+export function orgStepReading({ cell, writes, checks, fresh, service, spiceDb, generatorCores }: OrgResult): StepReading {
+  return {
+    notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, service === undefined && spiceDb === undefined),
+    p99Ms: checks?.p99Ms ?? Number.NaN,
+    generatorCores,
+  }
 }
 
 export async function runOrgCell(
@@ -223,9 +244,9 @@ export async function runOrgCell(
   rawDir: string,
   cellClock?: number,
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
-  const server = orgServer(cell)
+  const server = orgServer(cell.freshness, cell.dedup, cell.spiceDb)
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runOrg(lab, k6, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runOrg(lab, answeredBy(server), k6, rawDir), cellClock))
   const { client, stats } = served.measured
   const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)
@@ -235,7 +256,8 @@ export async function runOrgCell(
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
       service: serviceOf(served.measured),
-      valid: orgNotValidBecause(client, cell, stats === undefined) === undefined,
+      spiceDb: spiceDbOf(served.measured),
+      valid: orgNotValidBecause(client, cell, edgeReadFailed(served.measured)) === undefined,
       allowedShare: allowedShareOf(questions, asking, 'plain'),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },

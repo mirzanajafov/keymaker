@@ -3,9 +3,10 @@ import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { ChurnMode, HotTarget, OrgAsking } from '../k6/keys.ts'
 import type { ClockOffset } from './clock.ts'
 import { fieldsOf } from './json.ts'
-import { type Lab, serviceToken } from './lab.ts'
+import { type Lab, serviceToken, type SpiceDbArm } from './lab.ts'
 import type { Window } from './quiet.ts'
 import { rawPath } from './paths.ts'
+import { parseSpiceDbMetrics, type SpiceDbStats, spiceDbStatsDuring } from './spicedb-metrics.ts'
 import { parseStats, type RunStats, statsDuring } from './stats.ts'
 import type { Question } from './worlds.ts'
 
@@ -32,16 +33,21 @@ export interface StatsRead {
   stats: ServiceStats | undefined
 }
 
+export type Served = 'keymaker' | 'spicedb'
+
 export interface ServiceRun<C> {
   client: C
-  before: StatsRead
-  after: StatsRead
+  before: { at: number }
+  after: { at: number }
   startedAt: number
   endedAt: number
   warmUpMs: number
   stats: RunStats | undefined
+  spiceDb: SpiceDbStats | undefined
   serverCpuMicros: number | undefined
 }
+
+export const edgeReadFailed = ({ stats, spiceDb }: Pick<ServiceRun<unknown>, 'stats' | 'spiceDb'>) => stats === undefined && spiceDb === undefined
 
 export type ChecksRun = ServiceRun<ClientResult>
 
@@ -92,11 +98,13 @@ export interface OrgCell {
   dedup: boolean
   freshShare: number
   settleMs: number
+  spiceDb?: SpiceDbArm
 }
 
 export interface HotCell {
   target: HotTarget
   dedup: boolean
+  spiceDb?: SpiceDbArm
 }
 
 export interface Drain {
@@ -275,14 +283,19 @@ export function questionSettings({ resource, permission, subject, allowed }: Exp
 
 const statsRead = ({ at, payload }: EdgeRead): StatsRead => ({ at, stats: payload === '' ? undefined : parseStats(payload) })
 
-function withStats<C>({ before, after, ...run }: Measured<C>): ServiceRun<C> {
-  const edges = { before: statsRead(before), after: statsRead(after) }
-  const stats = statsDuring(edges)
-  return { ...run, ...edges, stats, serverCpuMicros: stats?.cpuMicros }
+function withStats<C>(served: Served, { before, after, ...run }: Measured<C>): ServiceRun<C> {
+  const edges = { before: { at: before.at }, after: { at: after.at } }
+  if (served === 'spicedb') {
+    const read = before.payload !== '' && after.payload !== ''
+    const spiceDb = read ? spiceDbStatsDuring(parseSpiceDbMetrics(before.payload), parseSpiceDbMetrics(after.payload)) : undefined
+    return { ...run, ...edges, stats: undefined, spiceDb, serverCpuMicros: spiceDb === undefined ? undefined : spiceDb.cpuSeconds * 1e6 }
+  }
+  const stats = statsDuring({ before: statsRead(before), after: statsRead(after) })
+  return { ...run, ...edges, stats, spiceDb: undefined, serverCpuMicros: stats?.cpuMicros }
 }
 
-export async function runChecks(lab: Lab, k6: K6Script, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
-  return withStats(await runK6(lab, k6, rawDir, requests, parseK6Summary))
+export async function runChecks(lab: Lab, served: Served, k6: K6Script, rawDir: string, requests: RequestLog): Promise<ChecksRun> {
+  return withStats(served, await runK6(lab, k6, rawDir, requests, parseK6Summary))
 }
 
 export function cpuMicrosIn(payload: string): number {
@@ -304,7 +317,7 @@ export async function runWrites(lab: Lab, scheme: WriteLoad['scheme'], k6: K6Scr
 }
 
 export async function runChurn(lab: Lab, k6: K6Script, rawDir: string): Promise<ChurnRun> {
-  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseChurnSummary))
+  return withStats('keymaker', await runK6(lab, k6, rawDir, 'dropped', parseChurnSummary))
 }
 
 export function questionsFor({ rate, seconds }: Pick<OrgCell, 'rate' | 'seconds'>): number {
@@ -315,12 +328,12 @@ export function orgAskingOf({ rate, seconds, freshShare }: Pick<OrgCell, 'rate' 
   return { rate, freshRate: (rate * freshShare) / 100, seconds, warmUpSeconds }
 }
 
-export async function runOrg(lab: Lab, k6: K6Script, rawDir: string): Promise<OrgRun> {
-  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseOrgSummary))
+export async function runOrg(lab: Lab, served: Served, k6: K6Script, rawDir: string): Promise<OrgRun> {
+  return withStats(served, await runK6(lab, k6, rawDir, 'dropped', parseOrgSummary))
 }
 
-export async function runHot(lab: Lab, k6: K6Script, rawDir: string): Promise<HotRun> {
-  return withStats(await runK6(lab, k6, rawDir, 'dropped', parseHotSummary))
+export async function runHot(lab: Lab, served: Served, k6: K6Script, rawDir: string): Promise<HotRun> {
+  return withStats(served, await runK6(lab, k6, rawDir, 'dropped', parseHotSummary))
 }
 
 export function runEmpty(lab: Lab, k6: K6Script, rawDir: string): Promise<Measured<ClientResult>> {

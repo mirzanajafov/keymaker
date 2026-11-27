@@ -59,12 +59,13 @@ describe('reading the lab', () => {
       client: parseK6Summary(
         JSON.stringify({ latencyMs: { med: 1, 'p(99)': 1, 'p(99.9)': 1, max: 1 }, requests: 1, failedRequests: 0, wrongAnswers: 0, dropped: 0 }),
       ),
-      before: { at: beforeAt, stats: someStats(0) },
-      after: { at: afterAt, stats: someStats(0) },
+      before: { at: beforeAt },
+      after: { at: afterAt },
       startedAt: 10_000,
       endedAt: 90_000,
       warmUpMs: 2000,
       stats: undefined,
+      spiceDb: undefined,
       serverCpuMicros: undefined,
     })
 

@@ -2,6 +2,7 @@ import { Random } from '@keymaker/service/test-support/random'
 import type { Cell } from './cell.ts'
 import type { Ladder, Run } from './experiments.ts'
 import type { OrgCell } from './k6.ts'
+import type { SpiceDbArm } from './lab.ts'
 import { orgWorldName } from './worlds.ts'
 
 export type AnchorOutcome = { p50Ms: number } | { failure: string }
@@ -17,16 +18,27 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
     .map(({ item }) => item)
 }
 
-export function cellName({ world, subject, switches }: Pick<Cell, 'world' | 'subject' | 'switches'>): string {
+const servedBy = (spiceDb: SpiceDbArm | undefined) =>
+  spiceDb === undefined
+    ? []
+    : [
+        `spicedb-${spiceDb.transport}`,
+        ...(spiceDb.pools === 'shipped' ? ['shipped-pools'] : []),
+        ...(spiceDb.dispatchCacheMaxCostBytes === undefined ? [] : [`cache-${String(spiceDb.dispatchCacheMaxCostBytes)}`]),
+      ]
+
+export function cellName({ world, subject, switches, spiceDb }: Pick<Cell, 'world' | 'subject' | 'switches' | 'spiceDb'>): string {
   const groups = { index: [], walk: ['no-index'], cte: ['cte'] }[switches.groupMode]
-  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups].join('-')
+  const quantum = switches.quantumMs === undefined ? [] : [`q${String(switches.quantumMs)}`]
+  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups, ...quantum, ...servedBy(spiceDb)].join('-')
 }
 
 const noDedup = (dedup: boolean) => (dedup ? [] : ['no-dedup'])
 
-export function orgName({ freshness, dedup, freshShare }: Pick<OrgCell, 'freshness' | 'dedup' | 'freshShare'>): string {
+export function orgName({ freshness, dedup, freshShare, spiceDb }: Pick<OrgCell, 'freshness' | 'dedup' | 'freshShare' | 'spiceDb'>): string {
   const fresh = freshShare > 0 ? [`fresh-${String(freshShare)}`] : []
-  return [orgWorldName, freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`, ...fresh, ...noDedup(dedup)].join('-')
+  const quantum = freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`
+  return [orgWorldName, quantum, ...fresh, ...noDedup(dedup), ...servedBy(spiceDb)].join('-')
 }
 
 const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) : cellName(ladder.cell))
@@ -34,7 +46,7 @@ const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) 
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
   if ('org' in run) return orgName(run.org)
-  if ('hot' in run) return [`hot-${run.hot.target}`, ...noDedup(run.hot.dedup)].join('-')
+  if ('hot' in run) return [`hot-${run.hot.target}`, ...noDedup(run.hot.dedup), ...servedBy(run.hot.spiceDb)].join('-')
   if ('ladder' in run) return `${ladderedName(run.ladder)}-ladder`
   if ('churn' in run) return `churn-${run.churn.mode}-${run.churn.world}`
   if ('write' in run) {
@@ -64,7 +76,9 @@ const sameKind = (one: Cell, other: Cell) =>
   one.subject === other.subject &&
   one.rate === other.rate &&
   one.switches.checkCaches === other.switches.checkCaches &&
-  one.switches.groupMode === other.switches.groupMode
+  one.switches.groupMode === other.switches.groupMode &&
+  one.switches.quantumMs === other.switches.quantumMs &&
+  JSON.stringify(one.spiceDb) === JSON.stringify(other.spiceDb)
 
 export function relativeTo(world: string, cells: readonly CountedCell[]): Record<string, Relative> {
   return Object.fromEntries(

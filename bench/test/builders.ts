@@ -84,6 +84,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
     valid: true,
     client: { p50Ms: 1, p99Ms: 2, p999Ms: 3, maxMs: 9, requests: 3500, failedRequests: 0, wrongAnswers: 0, dropped: 0 },
     service: { checks: 3500, evaluation: latency, queriesPerCheck: 8, poolWait: latency, eventLoopDelay: latency, cache: {}, cpuSeconds: 2, memoryBytes: 1e8 },
+    spiceDb: undefined,
     quiet: {
       windowsSamples: 13,
       vmSamples: 13,
@@ -176,6 +177,7 @@ export function anOrgResult(cell: OrgCell, overrides: Partial<OrgResult> = {}): 
     writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 1, requests: 70, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 72 },
     fresh: undefined,
     service,
+    spiceDb: undefined,
     caches: undefined,
     snapshots: undefined,
     quiet,
@@ -200,6 +202,7 @@ export function aHotResult(cell: HotCell, overrides: Partial<HotResult> = {}): H
     warmUp: cell.target === 'document' ? { requests: 1000, drainMs: 300 } : { requests: 400, drainMs: 600 },
     bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 2000, drainMs: 900 })) : [],
     service,
+    spiceDb: undefined,
     quiet,
     postgres: { cpuSecondsWholeRun: 12, memoryBytes: 2e8 },
     ...overrides,
