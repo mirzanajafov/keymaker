@@ -63,7 +63,7 @@ function refuseGiven(options: readonly Option[], why: string): void {
   if (given.length > 0) throw new Error(`${given.join(', ')}: ${why}\n${usage}`)
 }
 
-function servedBy(): { spiceDb?: SpiceDbArm } {
+function spiceDbAsked(): { spiceDb?: SpiceDbArm } {
   if (values.spicedb === undefined) {
     refuseGiven(['shipped'], 'only for a run SpiceDB serves, with --spicedb')
     return {}
@@ -78,7 +78,7 @@ function aCell(): Cell {
   if (values.world === undefined) throw new Error(usage)
   const subject = values.subject ?? 'allowed'
   if (subject !== 'allowed' && subject !== 'denied') throw new Error(`--subject must be allowed or denied\n${usage}`)
-  const served = servedBy()
+  const served = spiceDbAsked()
   const groupMode = groupModes.find((mode) => mode === (values['group-mode'] ?? (served.spiceDb === undefined ? 'index' : 'walk')))
   if (groupMode === undefined) throw new Error(`--group-mode must be one of ${groupModes.join(', ')}\n${usage}`)
   const quantum = values.quantum === undefined ? {} : { quantumMs: positive(values.quantum, '--quantum') }
@@ -118,7 +118,7 @@ function anOrgCell(): OrgCell {
   )
   const quantum = values.quantum ?? '1000'
   return {
-    ...servedBy(),
+    ...spiceDbAsked(),
     rate: positive(values.rate ?? '100', '--rate'),
     seconds,
     freshness: quantum === '0' ? 'fully_consistent' : { quantumMs: positive(quantum, '--quantum') },
@@ -135,7 +135,7 @@ function aHotCell(asked: string): HotCell {
   )
   const target = hotTargetOf(asked)
   if (target === undefined) throw new Error(`--hot must be one of ${hotTargets.join(', ')}\n${usage}`)
-  return { target, dedup: values.dedup ?? true, ...servedBy() }
+  return { target, dedup: values.dedup ?? true, ...spiceDbAsked() }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`

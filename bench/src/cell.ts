@@ -7,7 +7,7 @@ import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { type SpiceDbArm, spiceDbSettingsOf } from './spicedb-arms.ts'
 import type { SpiceDbStats } from './spicedb-metrics.ts'
-import { type Accounting, accounted, answeredBy, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { type Accounting, accounted, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
 
@@ -111,7 +111,7 @@ export async function runCell(
   const server = cellServer(cell)
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, rawDir, async () => {
-    const counted = await accounted(lab, server, () => runChecks(lab, answeredBy(server), k6, rawDir, requests), cellClock)
+    const counted = await accounted(lab, server, () => runChecks(lab, servedBy(server), k6, rawDir, requests), cellClock)
     const settings = await onAdmin<{ name: string; setting: string }>(
       adminUrl,
       "SELECT name, setting FROM pg_settings WHERE source NOT IN ('default', 'override') ORDER BY name",

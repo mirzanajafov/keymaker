@@ -14,7 +14,9 @@ export interface CgroupReading {
   memoryBytes: number
 }
 
-export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype' | 'spicedb'
+export type Serving = 'keymaker' | 'bare' | 'bprototype' | 'spicedb'
+
+export type LabService = 'postgres' | Serving
 
 export interface Lab {
   commit: string
@@ -28,7 +30,7 @@ export interface Lab {
   startSpiceDb(database: string, settings?: SpiceDbSettings): Promise<void>
   stopSpiceDb(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
-  clockOffset(service: 'keymaker' | 'bare' | 'bprototype' | 'spicedb'): Promise<ClockOffset>
+  clockOffset(service: Serving): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
 }

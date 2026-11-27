@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow, type WriteClient } from './k6.ts'
-import { adminUrl, type Lab, type SpiceDbSettings, type Switches, withCleanup } from './lab.ts'
+import { adminUrl, type Lab, type Serving, type SpiceDbSettings, type Switches, withCleanup } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
@@ -63,9 +63,7 @@ export function databaseOf(server: Exclude<Server, 'bare'>): string {
   return 'spicedb' in server ? spiceDbDatabase : runDatabase
 }
 
-export const answeredBy = (server: Exclude<Server, 'bare'>) => ('spicedb' in server ? 'spicedb' : 'keymaker')
-
-function servedBy(server: Server): 'keymaker' | 'bare' | 'bprototype' | 'spicedb' {
+export function servedBy(server: Server): Serving {
   if (server === 'bare') return 'bare'
   if ('bprototype' in server) return 'bprototype'
   return 'spicedb' in server ? 'spicedb' : 'keymaker'

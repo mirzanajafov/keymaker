@@ -18,13 +18,13 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
     .map(({ item }) => item)
 }
 
-const servedBy = (spiceDb: SpiceDbArm | undefined) =>
+const spiceDbParts = (spiceDb: SpiceDbArm | undefined) =>
   spiceDb === undefined ? [] : [`spicedb-${spiceDb.transport}`, ...(spiceDb.setup === 'shipped' ? ['shipped'] : [])]
 
 export function cellName({ world, subject, switches, spiceDb }: Pick<Cell, 'world' | 'subject' | 'switches' | 'spiceDb'>): string {
   const groups = { index: [], walk: ['no-index'], cte: ['cte'] }[switches.groupMode]
   const quantum = switches.quantumMs === undefined ? [] : [`q${String(switches.quantumMs)}`]
-  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups, ...quantum, ...servedBy(spiceDb)].join('-')
+  return [world, subject, ...(switches.checkCaches ? [] : ['no-caches']), ...groups, ...quantum, ...spiceDbParts(spiceDb)].join('-')
 }
 
 const noDedup = (dedup: boolean) => (dedup ? [] : ['no-dedup'])
@@ -32,7 +32,7 @@ const noDedup = (dedup: boolean) => (dedup ? [] : ['no-dedup'])
 export function orgName({ freshness, dedup, freshShare, spiceDb }: Pick<OrgCell, 'freshness' | 'dedup' | 'freshShare' | 'spiceDb'>): string {
   const fresh = freshShare > 0 ? [`fresh-${String(freshShare)}`] : []
   const quantum = freshness === 'fully_consistent' ? 'fully-consistent' : `q${String(freshness.quantumMs)}`
-  return [orgWorldName, quantum, ...fresh, ...noDedup(dedup), ...servedBy(spiceDb)].join('-')
+  return [orgWorldName, quantum, ...fresh, ...noDedup(dedup), ...spiceDbParts(spiceDb)].join('-')
 }
 
 const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) : cellName(ladder.cell))
@@ -40,7 +40,7 @@ const ladderedName = (ladder: Ladder) => ('org' in ladder ? orgName(ladder.org) 
 export function runName(run: Run): string {
   if ('check' in run) return cellName(run.check)
   if ('org' in run) return orgName(run.org)
-  if ('hot' in run) return [`hot-${run.hot.target}`, ...noDedup(run.hot.dedup), ...servedBy(run.hot.spiceDb)].join('-')
+  if ('hot' in run) return [`hot-${run.hot.target}`, ...noDedup(run.hot.dedup), ...spiceDbParts(run.hot.spiceDb)].join('-')
   if ('ladder' in run) return `${ladderedName(run.ladder)}-ladder`
   if ('churn' in run) return `churn-${run.churn.mode}-${run.churn.world}`
   if ('write' in run) {

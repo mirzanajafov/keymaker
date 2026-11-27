@@ -34,7 +34,7 @@ import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { type SpiceDbArm, spiceDbSettingsOf } from './spicedb-arms.ts'
-import { accounted, answeredBy, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
+import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, servedBy, type Server, writesNotValidBecause } from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
 import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'
 
@@ -243,7 +243,7 @@ export async function runOrgCell(
 ): Promise<{ result: OrgResult; stats: RunStats | undefined }> {
   const server = orgServer(cell.freshness, cell.dedup, cell.spiceDb)
   const startedAt = new Date().toISOString()
-  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runOrg(lab, answeredBy(server), k6, rawDir), cellClock))
+  const served = await measuredOn(lab, sampling, server, rawDir, () => accounted(lab, server, () => runOrg(lab, servedBy(server), k6, rawDir), cellClock))
   const { client, stats } = served.measured
   const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)

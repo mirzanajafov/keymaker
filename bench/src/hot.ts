@@ -10,7 +10,7 @@ import { orgServer } from './org.ts'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { documentsHeld, spiceDbClient, touchInSpiceDb } from './spicedb.ts'
-import { accounted, answeredBy, databaseOf, joinedReasons, measuredOn, notValidBecause, type Server } from './stage.ts'
+import { accounted, databaseOf, joinedReasons, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { databaseUrl, onAdmin } from './templates.ts'
 
@@ -105,7 +105,7 @@ export async function runHotCell(
   const startedAt = new Date().toISOString()
   const served = await measuredOn(lab, sampling, server, rawDir, async () => {
     if (cell.target === 'folder') await placeHotDocuments(server)
-    return accounted(lab, server, () => runHot(lab, answeredBy(server), k6, rawDir), cellClock)
+    return accounted(lab, server, () => runHot(lab, servedBy(server), k6, rawDir), cellClock)
   })
   const { client, stats } = served.measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} of the hot ${cell.target}'s checks unlike the oracle`)
