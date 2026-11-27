@@ -5,8 +5,10 @@ const url = setting('URL')
 const cpuUrl = setting('CPU_URL')
 const authorization = `Bearer ${setting('SERVICE_TOKEN')}`
 
-export const options = measuredOptions('hit')
-export const handleSummary = summarize
+export const options = measuredOptions('hit', 'http')
+export const handleSummary = summarize('http')
+
+export const connect = () => undefined
 
 export function hit(): void {
   http.get(url, { headers: { authorization } })

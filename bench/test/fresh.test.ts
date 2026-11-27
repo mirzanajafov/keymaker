@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freshCheckAfter, type OrgAsking, orgQuestionRange, orgSampled } from '../k6/keys.ts'
+import { freshCheckAfter, type OrgAsking, orgQuestionRange, orgSampled, writtenAtIn } from '../k6/keys.ts'
 import { experiment } from '../src/experiments.ts'
 import { type OrgClient, parseOrgSummary } from '../src/k6.ts'
 import { allowedShareOf, orgNeedsOfCells, orgNotValidBecause, sampledQuestions } from '../src/org.ts'
@@ -79,14 +79,19 @@ describe("an org cell's questions", () => {
 
 describe('a fresh iteration', () => {
   it("checks at least as fresh as its own write's zookie, or fully consistent in a fully consistent cell, and sends no check after a failed write", () => {
-    const written = JSON.stringify({ writtenAt: 'z1.4567' })
+    const written = writtenAtIn(200, JSON.stringify({ writtenAt: 'z1.4567' }))
 
-    expect(freshCheckAfter('minimize_latency', 200, written)).toEqual({ mode: 'at_least_as_fresh', zookie: 'z1.4567' })
-    expect(freshCheckAfter('fully_consistent', 200, written)).toEqual({ mode: 'fully_consistent' })
-    expect(freshCheckAfter('minimize_latency', 503, JSON.stringify({ error: 'unavailable' }))).toBeUndefined()
-    expect(freshCheckAfter('minimize_latency', 0, null)).toBeUndefined()
-    expect(freshCheckAfter('minimize_latency', 200, JSON.stringify({}))).toBeUndefined()
-    expect(freshCheckAfter('minimize_latency', 200, '<html>bad gateway</html>')).toBeUndefined()
+    expect(freshCheckAfter('minimize_latency', written)).toEqual({ mode: 'at_least_as_fresh', zookie: 'z1.4567' })
+    expect(freshCheckAfter('fully_consistent', written)).toEqual({ mode: 'fully_consistent' })
+    expect(freshCheckAfter('minimize_latency', undefined)).toBeUndefined()
+    expect(
+      [
+        writtenAtIn(503, JSON.stringify({ error: 'unavailable' })),
+        writtenAtIn(0, null),
+        writtenAtIn(200, JSON.stringify({})),
+        writtenAtIn(200, '<html>bad gateway</html>'),
+      ].every((writtenAt) => writtenAt === undefined),
+    ).toBe(true)
   })
 })
 

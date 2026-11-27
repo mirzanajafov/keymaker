@@ -63,3 +63,17 @@ export function hotFolderScenarios({ warmUpMs, measuredMs }: Schedule, rate: num
     measured: { executor: 'arrivals', exec: 'askHotFolder', rate, vus: batchVus, startMs: warmUpMs, durationMs: measuredMs, tags: measuring },
   }
 }
+
+export interface Window {
+  startMs: number
+  endMs: number
+  vus: number
+}
+
+export function poolOf(windows: readonly Window[]): number {
+  const moments = windows.map(({ startMs }) => startMs)
+  return Math.max(
+    0,
+    ...moments.map((moment) => windows.filter(({ startMs, endMs }) => startMs <= moment && moment < endMs).reduce((sum, { vus }) => sum + vus, 0)),
+  )
+}

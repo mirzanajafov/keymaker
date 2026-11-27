@@ -1,9 +1,12 @@
+import { askerFor, phasesOf, questionFrom } from './client.ts'
 import { measuredOptions, summarize } from './measured.ts'
-import { askerFor, questionFrom } from './service.ts'
+import { targetFromSettings } from './target.ts'
 
-export { edgeAfter, edgeBefore } from './service.ts'
+const target = targetFromSettings()
 
-export const ask = askerFor(questionFrom(''))
+export const { connect, edgeBefore, edgeAfter } = phasesOf(target)
 
-export const options = measuredOptions('ask')
-export const handleSummary = summarize
+export const ask = askerFor(target, questionFrom(''))
+
+export const options = measuredOptions('ask', target.protocol)
+export const handleSummary = summarize(target.protocol)
