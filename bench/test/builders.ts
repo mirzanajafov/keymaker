@@ -5,7 +5,7 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { Tuple } from '@keymaker/service/store/tuples'
-import type { Cell, CellResult } from '../src/cell.ts'
+import type { Cell, CellResult, SpiceDbSummary } from '../src/cell.ts'
 import type { ChurnResult } from '../src/churn.ts'
 import type { EmptyResult } from '../src/floors.ts'
 import type { HotResult } from '../src/hot.ts'
@@ -70,6 +70,21 @@ export const anOrgCell = (overrides: Partial<OrgCell> = {}): OrgCell => ({
   settleMs: 200,
   ...overrides,
 })
+
+export function aSpiceDbSummary(): SpiceDbSummary {
+  const pool = { acquires: 7000, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 } }
+  return {
+    cpuSeconds: 3,
+    checks: 3500,
+    dispatches: 7000,
+    dispatchCache: { hits: 0, misses: 0 },
+    datastoreQueries: 7000,
+    gcRuns: 0,
+    reflectionCalls: 0,
+    pools: { read: pool, write: { ...pool, acquires: 0 } },
+    memoryBytes: 5e7,
+  }
+}
 
 export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): CellResult {
   const latency = { p50Ms: 1, p99Ms: 2, meanMs: 1 }

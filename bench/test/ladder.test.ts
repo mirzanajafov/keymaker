@@ -5,7 +5,7 @@ import { climb, kneeReason, type StepReading, stepReading } from '../src/ladder.
 import { measureCells, newSession } from '../src/session.ts'
 import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
-import { aCell, aCellResult, aMeasurer, anOrgResult, aWriteResult, walkOnly } from './builders.ts'
+import { aCell, aCellResult, aMeasurer, anOrgResult, aSpiceDbSummary, aWriteResult, walkOnly } from './builders.ts'
 
 const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
 
@@ -54,11 +54,12 @@ describe('a rate ladder', () => {
     expect(await climb([100, 200, 400], (rate) => Promise.resolve(rate === 200 ? undefined : aStep(1)))).toEqual({ kind: 'contaminated', rate: 200 })
   })
 
-  it('reads a step whose stats read failed at an edge as not valid', () => {
+  it("reads a step whose stats read failed at an edge as not valid, and a SpiceDB step with SpiceDB's own edge reads as valid", () => {
     const cell = aCell('depth-8', 'denied', 3200)
 
     expect(stepReading(aCellResult(cell, { service: undefined })).notValid).toBe('a stats read at an edge of the measured part failed')
     expect(stepReading(aCellResult(cell)).notValid).toBeUndefined()
+    expect(stepReading(aCellResult(cell, { service: undefined, spiceDb: aSpiceDbSummary() })).notValid).toBeUndefined()
   })
 
   it('names a ladder and each of its steps by the cell it climbs', () => {

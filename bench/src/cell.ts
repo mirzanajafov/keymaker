@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
-import { type ClientResult, edgeReadFailed, type RequestLog, runChecks } from './k6.ts'
+import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
 import { adminUrl, type Lab, type SpiceDbArm, spiceDbSettingsOf, type Switches } from './lab.ts'
 import type { Scripted } from './scripts.ts'
 import { rawPath } from './paths.ts'
@@ -66,9 +66,20 @@ export function serviceOf({ stats, serverMemoryBytes }: { stats: RunStats | unde
   return stats === undefined ? undefined : summaryOf(stats, serverMemoryBytes)
 }
 
-export function spiceDbOf({ spiceDb, serverMemoryBytes }: { spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): SpiceDbSummary | undefined {
+function spiceDbOf({ spiceDb, serverMemoryBytes }: { spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): SpiceDbSummary | undefined {
   return spiceDb === undefined ? undefined : { ...spiceDb, memoryBytes: serverMemoryBytes }
 }
+
+export interface ServerSummaries {
+  service: ServiceSummary | undefined
+  spiceDb: SpiceDbSummary | undefined
+}
+
+export function serverSummariesOf(measured: { stats: RunStats | undefined; spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): ServerSummaries {
+  return { service: serviceOf(measured), spiceDb: spiceDbOf(measured) }
+}
+
+export const serverStatsMissing = ({ service, spiceDb }: ServerSummaries) => service === undefined && spiceDb === undefined
 
 export function cellServer({ world, switches, spiceDb }: Cell): Exclude<Server, 'bare'> {
   if (spiceDb === undefined) return { service: { world, switches } }
@@ -111,14 +122,14 @@ export async function runCell(
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
 
   const base = servedRunOf(lab.commit, startedAt, served)
+  const summaries = serverSummariesOf(measured)
   return {
     result: {
       ...base,
       cell,
-      valid: notValidBecause(client, edgeReadFailed(measured)) === undefined,
+      valid: notValidBecause(client, serverStatsMissing(summaries)) === undefined,
       client,
-      service: serviceOf(measured),
-      spiceDb: spiceDbOf(measured),
+      ...summaries,
       postgres: { ...base.postgres, settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])) },
     },
     stats: measured.stats,

@@ -47,7 +47,6 @@ export interface ServiceRun<C> {
   serverCpuMicros: number | undefined
 }
 
-export const edgeReadFailed = ({ stats, spiceDb }: Pick<ServiceRun<unknown>, 'stats' | 'spiceDb'>) => stats === undefined && spiceDb === undefined
 
 export type ChecksRun = ServiceRun<ClientResult>
 

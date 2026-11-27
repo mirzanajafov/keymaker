@@ -2,8 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { alive } from '@keymaker/service/store/tuple-sql'
 import type { Tuple } from '@keymaker/service/store/tuples'
 import { hotFolder, hotFolderDocuments, hotFolderWarmUpBatches, hotSubjects, type HotTarget, hotWarmUpChecks } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf, type SpiceDbSummary, spiceDbOf } from './cell.ts'
-import { type ClientResult, edgeReadFailed, type HotCell, type HotClient, runHot } from './k6.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, serverStatsMissing, serverSummariesOf, type ServiceSummary, type SpiceDbSummary } from './cell.ts'
+import { type ClientResult, type HotCell, type HotClient, runHot } from './k6.ts'
 import { adminUrl, type Lab, serviceToken, serviceUrl } from './lab.ts'
 import { loadThroughWrite } from './load.ts'
 import { orgServer } from './org.ts'
@@ -110,7 +110,8 @@ export async function runHotCell(
   const { client, stats } = served.measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} of the hot ${cell.target}'s checks unlike the oracle`)
   const { warmUp, bursts, ...checks } = client
-  const notValid = hotNotValidBecause(client, cell.target, edgeReadFailed(served.measured))
+  const summaries = serverSummariesOf(served.measured)
+  const notValid = hotNotValidBecause(client, cell.target, serverStatsMissing(summaries))
   return {
     result: {
       ...servedRunOf(lab.commit, startedAt, served),
@@ -118,8 +119,7 @@ export async function runHotCell(
       valid: notValid === undefined,
       notValid,
       checks,
-      service: serviceOf(served.measured),
-      spiceDb: spiceDbOf(served.measured),
+      ...summaries,
       warmUp,
       bursts,
     },

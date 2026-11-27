@@ -1,4 +1,4 @@
-import type { CellResult } from './cell.ts'
+import { type CellResult, serverStatsMissing } from './cell.ts'
 import { generatorCpus } from './lab.ts'
 import { notValidBecause } from './stage.ts'
 
@@ -14,8 +14,8 @@ export type ClimbOutcome =
 const kneeFactor = 3
 const saturatedShare = 0.9
 
-export function stepReading({ client, service, generatorCores }: CellResult): StepReading {
-  return { notValid: notValidBecause(client, service === undefined), p99Ms: client.p99Ms, generatorCores }
+export function stepReading(result: CellResult): StepReading {
+  return { notValid: notValidBecause(result.client, serverStatsMissing(result)), p99Ms: result.client.p99Ms, generatorCores: result.generatorCores }
 }
 
 export function kneeReason(step: StepReading, bestP99Ms: number | undefined): string | undefined {

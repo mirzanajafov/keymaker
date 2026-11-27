@@ -14,11 +14,10 @@ import {
   orgSampled,
   type QuestionKind,
 } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, type ServiceSummary, serviceOf, type SpiceDbSummary, spiceDbOf } from './cell.ts'
+import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, serverStatsMissing, serverSummariesOf, type ServiceSummary, type SpiceDbSummary } from './cell.ts'
 import { fieldsOf } from './json.ts'
 import {
   type ClientResult,
-  edgeReadFailed,
   type FreshClient,
   type Freshness,
   orgAskingOf,
@@ -228,12 +227,9 @@ export function orgNotValidBecause(
   ])
 }
 
-export function orgStepReading({ cell, writes, checks, fresh, service, spiceDb, generatorCores }: OrgResult): StepReading {
-  return {
-    notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, service === undefined && spiceDb === undefined),
-    p99Ms: checks?.p99Ms ?? Number.NaN,
-    generatorCores,
-  }
+export function orgStepReading(result: OrgResult): StepReading {
+  const { cell, writes, checks, fresh, generatorCores } = result
+  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, serverStatsMissing(result)), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
 }
 
 export async function runOrgCell(
@@ -251,13 +247,13 @@ export async function runOrgCell(
   const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)
   const asking = orgAskingOf(cell)
+  const summaries = serverSummariesOf(served.measured)
   return {
     result: {
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
-      service: serviceOf(served.measured),
-      spiceDb: spiceDbOf(served.measured),
-      valid: orgNotValidBecause(client, cell, edgeReadFailed(served.measured)) === undefined,
+      ...summaries,
+      valid: orgNotValidBecause(client, cell, serverStatsMissing(summaries)) === undefined,
       allowedShare: allowedShareOf(questions, asking, 'plain'),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },
