@@ -1,3 +1,4 @@
+import { defaultQuantumMs } from '@keymaker/service/config'
 import { describe, expect, it } from 'vitest'
 import { answeredAs, orgCheck } from '../k6/keys.ts'
 import { poolOf } from '../k6/schedules.ts'
@@ -174,6 +175,7 @@ describe('a SpiceDB run', () => {
     const server = cellServer({ ...aCell('depth-8', 'denied'), switches: { checkCaches: false, groupMode: 'walk', quantumMs: 1000 }, spiceDb: grpc })
 
     expect(server).toEqual({ spicedb: { world: 'depth-8', settings: { quantumMs: 1000, dispatchCache: false, readConnections: 10 } } })
+    expect(cellServer({ ...aCell('depth-8', 'denied'), spiceDb: grpc })).toMatchObject({ spicedb: { settings: { quantumMs: defaultQuantumMs } } })
     expect(spiceDbEnvironment({ quantumMs: 1000, dispatchCache: false, readConnections: 10 })).toEqual({
       QUANTUM: '1000ms',
       DISPATCH_CACHE: 'false',
@@ -181,7 +183,7 @@ describe('a SpiceDB run', () => {
       READ_CONNECTIONS: '10',
     })
     expect(orgServer('fully_consistent', true, { transport: 'http', pools: 'shipped', dispatchCacheMaxCostBytes: 62_914_560 })).toEqual({
-      spicedb: { world: 'org-1', settings: { dispatchCache: true, dispatchCacheMaxCostBytes: 62_914_560 } },
+      spicedb: { world: 'org-1', settings: { quantumMs: 1000, dispatchCache: true, dispatchCacheMaxCostBytes: 62_914_560 } },
     })
   })
 

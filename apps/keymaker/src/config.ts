@@ -4,6 +4,8 @@ export const groupModes = ['index', 'walk', 'cte'] as const
 
 export type GroupMode = (typeof groupModes)[number]
 
+export const defaultQuantumMs = 1000
+
 export interface Config {
   port: number
   databaseUrl: string
@@ -25,7 +27,7 @@ const shortestGcWindowInQuanta = 2
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
   if (serviceToken.length < shortestServiceToken) throw new Error(`SERVICE_TOKEN must be at least ${String(shortestServiceToken)} characters`)
-  const quantumMs = readInteger(env, 'QUANTUM_MS', 1000, 1, 3_600_000)
+  const quantumMs = readInteger(env, 'QUANTUM_MS', defaultQuantumMs, 1, 3_600_000)
   const checkCaches = readSwitch(env, 'CHECK_CACHES')
   if (!checkCaches && env.CHECK_DEDUP !== undefined && env.CHECK_DEDUP !== '') {
     throw new Error('CHECK_DEDUP only applies with the check caches on, and CHECK_CACHES is off')
