@@ -1,7 +1,7 @@
 import encoding from 'k6/encoding'
-import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, PerVUIterationsScenario, SharedIterationsScenario } from 'k6/options'
+import type { ConstantArrivalRateScenario, ConstantVUsScenario, Options, SharedIterationsScenario } from 'k6/options'
 import { hotBurstNames, hotFolderDocuments, type HotTarget, hotTargetOf, type OrgAsking, type OrgMode, orgModeOf, settledAfterMs } from './keys.ts'
-import { type Arrivals, type Burst, hotDocumentBursts, hotFolderScenarios, measuredVus, poolOf, type Schedule, type Window } from './schedules.ts'
+import { type Arrivals, at, type Burst, connectedFirst, hotDocumentBursts, hotFolderScenarios, measuredVus, type Schedule } from './schedules.ts'
 
 interface Summary {
   metrics: Partial<Record<string, { values: Partial<Record<string, number>> }>>
@@ -16,17 +16,6 @@ const summaryTrendStats = ['med', 'p(99)', 'p(99.9)', 'max']
 
 export type Protocol = 'http' | 'grpc'
 
-export const connectPhaseMs = 5000
-const defaultGracefulStopMs = 30_000
-const defaultMaxDurationMs = 600_000
-const unitMs = new Map([
-  ['ms', 1],
-  ['s', 1000],
-  ['m', 60_000],
-])
-
-type Scenario = ConstantArrivalRateScenario | SharedIterationsScenario | PerVUIterationsScenario
-
 export function setting(name: string): string {
   const value = __ENV[name]
   if (value === undefined || value === '') throw new Error(`${name} is required`)
@@ -37,44 +26,6 @@ export function countSetting(name: string): number {
   const raw = setting(name)
   if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a whole number of zero or more, got "${raw}"`)
   return Number(raw)
-}
-
-const at = (ms: number) => `${String(ms)}ms`
-
-function msOf(duration: string | undefined, fallbackMs: number): number {
-  if (duration === undefined) return fallbackMs
-  const [, amount, unit = ''] = /^(\d+)(ms|s|m)$/.exec(duration) ?? []
-  const perUnit = unitMs.get(unit)
-  if (amount === undefined || perUnit === undefined) throw new Error(`"${duration}" isn't a k6 duration this runner writes`)
-  return Number(amount) * perUnit
-}
-
-function windowOf(scenario: Scenario): Window {
-  const startMs = msOf(scenario.startTime, 0)
-  const arriving = scenario.executor === 'constant-arrival-rate'
-  const runningMs = arriving ? msOf(scenario.duration, 0) : msOf(scenario.maxDuration, defaultMaxDurationMs)
-  const vus = arriving ? (scenario.maxVUs ?? scenario.preAllocatedVUs) : (scenario.vus ?? 1)
-  return { startMs, endMs: startMs + runningMs + msOf(scenario.gracefulStop, defaultGracefulStopMs), vus }
-}
-
-function connectedFirst(scenarios: Record<string, Scenario>): Record<string, Scenario> {
-  const pool = poolOf(Object.values(scenarios).map(windowOf))
-  const later = Object.entries(scenarios).map(([name, scenario]): [string, Scenario] => [
-    name,
-    { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectPhaseMs) },
-  ])
-  return {
-    connect: {
-      executor: 'per-vu-iterations',
-      exec: 'connect',
-      vus: pool,
-      iterations: 1,
-      startTime: at(0),
-      maxDuration: at(connectPhaseMs),
-      gracefulStop: at(0),
-    },
-    ...Object.fromEntries(later),
-  }
 }
 
 function schedule(): Schedule {

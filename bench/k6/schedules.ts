@@ -64,10 +64,55 @@ export function hotFolderScenarios({ warmUpMs, measuredMs }: Schedule, rate: num
   }
 }
 
+const connectPhaseMs = 5000
+const defaultGracefulStopMs = 30_000
+const defaultMaxDurationMs = 600_000
+const unitMs = new Map([
+  ['ms', 1],
+  ['s', 1000],
+  ['m', 60_000],
+])
+
+export const at = (ms: number) => `${String(ms)}ms`
+
+export interface Timed {
+  startTime?: string
+  duration?: string
+  maxDuration?: string
+  gracefulStop?: string
+  vus?: number
+  preAllocatedVUs?: number
+  maxVUs?: number
+}
+
 export interface Window {
   startMs: number
   endMs: number
   vus: number
+}
+
+interface Connect {
+  executor: 'per-vu-iterations'
+  exec: string
+  vus: number
+  iterations: number
+  startTime: string
+  maxDuration: string
+  gracefulStop: string
+}
+
+function msOf(duration: string | undefined, fallbackMs: number): number {
+  if (duration === undefined) return fallbackMs
+  const [, amount, unit = ''] = /^(\d+)(ms|s|m)$/.exec(duration) ?? []
+  const perUnit = unitMs.get(unit)
+  if (amount === undefined || perUnit === undefined) throw new Error(`"${duration}" isn't a k6 duration this runner writes`)
+  return Number(amount) * perUnit
+}
+
+export function windowOf({ startTime, duration, maxDuration, gracefulStop, vus, preAllocatedVUs, maxVUs }: Timed): Window {
+  const startMs = msOf(startTime, 0)
+  const runningMs = duration === undefined ? msOf(maxDuration, defaultMaxDurationMs) : msOf(duration, 0)
+  return { startMs, endMs: startMs + runningMs + msOf(gracefulStop, defaultGracefulStopMs), vus: maxVUs ?? preAllocatedVUs ?? vus ?? 1 }
 }
 
 export function poolOf(windows: readonly Window[]): number {
@@ -76,4 +121,11 @@ export function poolOf(windows: readonly Window[]): number {
     0,
     ...moments.map((moment) => windows.filter(({ startMs, endMs }) => startMs <= moment && moment < endMs).reduce((sum, { vus }) => sum + vus, 0)),
   )
+}
+
+export function connectedFirst<S extends Timed>(scenarios: Record<string, S>): Record<string, S | Connect> {
+  const pool = poolOf(Object.values(scenarios).map(windowOf))
+  const later = Object.entries(scenarios).map(([name, scenario]): [string, S] => [name, { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectPhaseMs) }])
+  const connect: Connect = { executor: 'per-vu-iterations', exec: 'connect', vus: pool, iterations: 1, startTime: at(0), maxDuration: at(connectPhaseMs), gracefulStop: at(0) }
+  return { connect, ...Object.fromEntries(later) }
 }

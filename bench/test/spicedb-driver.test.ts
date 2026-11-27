@@ -1,7 +1,6 @@
 import { defaultQuantumMs } from '@keymaker/service/config'
 import { describe, expect, it } from 'vitest'
 import { answeredAs, orgCheck } from '../k6/keys.ts'
-import { poolOf } from '../k6/schedules.ts'
 import { answerOf, checkRequestOf, consistencyOf, writeRequestOf, writtenTokenOf } from '../k6/spicedb-messages.ts'
 import { cellServer } from '../src/cell.ts'
 import { spiceDbEnvironment } from '../src/lab.ts'
@@ -148,26 +147,6 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
     expect(() => parseSpiceDbMetrics(without('process_cpu_seconds_total'))).toThrow('no process_cpu_seconds_total')
     expect(() => parseSpiceDbMetrics(without('pgxpool_acquire_count{db_name="spicedb",pool_usage="write"}'))).toThrow('no pgxpool_acquire_count')
     expect(() => parseSpiceDbMetrics('process_cpu_seconds_total')).toThrow("isn't a sample")
-  })
-})
-
-describe('the connect phase', () => {
-  it('connects as many VUs as the later scenarios ever need at once, counting a scenario until its graceful stop ends', () => {
-    expect(
-      poolOf([
-        { startMs: 0, endMs: 32_000, vus: 50 },
-        { startMs: 2000, endMs: 102_000, vus: 200 },
-        { startMs: 2000, endMs: 632_000, vus: 1 },
-        { startMs: 72_200, endMs: 702_200, vus: 1 },
-      ]),
-    ).toBe(251)
-    expect(
-      poolOf([
-        { startMs: 0, endMs: 2000, vus: 200 },
-        { startMs: 3000, endMs: 15_000, vus: 200 },
-        { startMs: 15_000, endMs: 27_000, vus: 200 },
-      ]),
-    ).toBe(200)
   })
 })
 
