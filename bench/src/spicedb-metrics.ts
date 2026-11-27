@@ -18,7 +18,7 @@ export interface SpiceDbReading {
   dispatchCache: { hits: number; misses: number }
   datastoreQueries: number
   gcRuns: number
-  reflectionCalls: number
+  reflectionsStarted: number
   pools: { read: PoolReading; write: PoolReading }
 }
 
@@ -79,15 +79,15 @@ export function parseSpiceDbMetrics(text: string): SpiceDbReading {
   const samples = samplesIn(text)
   return {
     cpuSeconds: requiredSumOf(samples, 'process_cpu_seconds_total'),
-    checks: sumOf(samples, 'grpc_server_handled_total', labelled('grpc_method', 'CheckPermission')),
+    checks: requiredSumOf(samples, 'grpc_server_handled_total', labelled('grpc_method', 'CheckPermission')),
     dispatches: sumOf(samples, 'spicedb_services_dispatches_sum'),
     dispatchCache: {
       hits: sumOf(samples, 'spicedb_cache_hits_total', labelled('cache', 'dispatch')),
       misses: sumOf(samples, 'spicedb_cache_misses_total', labelled('cache', 'dispatch')),
     },
-    datastoreQueries: sumOf(samples, 'spicedb_datastore_query_latency_count'),
+    datastoreQueries: requiredSumOf(samples, 'spicedb_datastore_query_latency_count'),
     gcRuns: sumOf(samples, 'spicedb_datastore_gc_duration_seconds_count'),
-    reflectionCalls: sumOf(samples, 'grpc_server_handled_total', (labels) => labels.get('grpc_service')?.startsWith('grpc.reflection.') === true),
+    reflectionsStarted: sumOf(samples, 'grpc_server_started_total', (labels) => labels.get('grpc_service')?.startsWith('grpc.reflection.') === true),
     pools: { read: poolIn(samples, 'read'), write: poolIn(samples, 'write') },
   }
 }
@@ -109,7 +109,7 @@ export function spiceDbStatsDuring(before: SpiceDbReading, after: SpiceDbReading
     dispatchCache: { hits: after.dispatchCache.hits - before.dispatchCache.hits, misses: after.dispatchCache.misses - before.dispatchCache.misses },
     datastoreQueries: after.datastoreQueries - before.datastoreQueries,
     gcRuns: after.gcRuns - before.gcRuns,
-    reflectionCalls: after.reflectionCalls - before.reflectionCalls,
+    reflectionsStarted: after.reflectionsStarted - before.reflectionsStarted,
     pools: { read: poolDuring(before.pools.read, after.pools.read), write: poolDuring(before.pools.write, after.pools.write) },
   }
 }

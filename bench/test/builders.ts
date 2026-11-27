@@ -80,7 +80,7 @@ export function aSpiceDbSummary(): SpiceDbSummary {
     dispatchCache: { hits: 0, misses: 0 },
     datastoreQueries: 7000,
     gcRuns: 0,
-    reflectionCalls: 0,
+    reflectionsStarted: 0,
     pools: { read: pool, write: { ...pool, acquires: 0 } },
     memoryBytes: 5e7,
   }

@@ -93,7 +93,8 @@ const metricsAt = ({ cpu, checks, hits, queries, reflections, readAcquires, read
     `process_cpu_seconds_total ${String(cpu)}`,
     `grpc_server_handled_total{grpc_code="OK",grpc_method="CheckPermission",grpc_service="authzed.api.v1.PermissionsService",grpc_type="unary"} ${String(checks)}`,
     `grpc_server_handled_total{grpc_code="OK",grpc_method="WriteRelationships",grpc_service="authzed.api.v1.PermissionsService",grpc_type="unary"} 7`,
-    `grpc_server_handled_total{grpc_code="OK",grpc_method="ServerReflectionInfo",grpc_service="grpc.reflection.v1.ServerReflection",grpc_type="bidi_stream"} ${String(reflections)}`,
+    `grpc_server_started_total{grpc_method="ServerReflectionInfo",grpc_service="grpc.reflection.v1.ServerReflection",grpc_type="bidi_stream"} ${String(reflections)}`,
+    'grpc_server_handled_total{grpc_code="OK",grpc_method="ServerReflectionInfo",grpc_service="grpc.reflection.v1.ServerReflection",grpc_type="bidi_stream"} 1',
     `spicedb_cache_hits_total{cache="dispatch"} ${String(hits)}`,
     'spicedb_cache_misses_total{cache="dispatch"} 40',
     'spicedb_cache_hits_total{cache="namespace"} 9000',
@@ -113,12 +114,12 @@ const metricsAt = ({ cpu, checks, hits, queries, reflections, readAcquires, read
   ].join('\n')
 
 describe("SpiceDB's metrics at the edges of the measured part", () => {
-  it('give its CPU, checks, dispatch cache, queries, GC runs and reflection calls between the edges, and each pool on its own', () => {
+  it('give its CPU, checks, dispatch cache, queries, GC runs and reflection streams started between the edges, and each pool on its own', () => {
     const before = parseSpiceDbMetrics(
       metricsAt({ cpu: 10.5, checks: 100, hits: 10, queries: 300, reflections: 252, readAcquires: 1000, readEmpty: 2, writeAcquires: 20, acquired: 1 }),
     )
     const after = parseSpiceDbMetrics(
-      metricsAt({ cpu: 14, checks: 3600, hits: 1500, queries: 9300, reflections: 252, readAcquires: 10_000, readEmpty: 5, writeAcquires: 90, acquired: 3 }),
+      metricsAt({ cpu: 14, checks: 3600, hits: 1500, queries: 9300, reflections: 253, readAcquires: 10_000, readEmpty: 5, writeAcquires: 90, acquired: 3 }),
     )
 
     expect(spiceDbStatsDuring(before, after)).toEqual({
@@ -128,7 +129,7 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
       dispatchCache: { hits: 1490, misses: 0 },
       datastoreQueries: 9000,
       gcRuns: 0,
-      reflectionCalls: 0,
+      reflectionsStarted: 1,
       pools: {
         read: { acquires: 9000, emptyAcquires: 3, emptyAcquireWaitMs: 0, acquired: { before: 1, after: 3 } },
         write: { acquires: 70, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 } },
@@ -136,7 +137,7 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
     })
   })
 
-  it('refuse a page that lacks the process CPU or a pool, rather than read either as zero', () => {
+  it('refuse a page that lacks a counter every run has, the process CPU, CheckPermission handled, datastore queries or a pool, rather than read it as zero', () => {
     const page = metricsAt({ cpu: 1, checks: 1, hits: 1, queries: 1, reflections: 1, readAcquires: 1, readEmpty: 0, writeAcquires: 1, acquired: 0 })
     const without = (name: string) =>
       page
@@ -145,6 +146,8 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
         .join('\n')
 
     expect(() => parseSpiceDbMetrics(without('process_cpu_seconds_total'))).toThrow('no process_cpu_seconds_total')
+    expect(() => parseSpiceDbMetrics(without('grpc_server_handled_total{grpc_code="OK",grpc_method="CheckPermission"'))).toThrow('no grpc_server_handled_total')
+    expect(() => parseSpiceDbMetrics(without('spicedb_datastore_query_latency_count'))).toThrow('no spicedb_datastore_query_latency_count')
     expect(() => parseSpiceDbMetrics(without('pgxpool_acquire_count{db_name="spicedb",pool_usage="write"}'))).toThrow('no pgxpool_acquire_count')
     expect(() => parseSpiceDbMetrics('process_cpu_seconds_total')).toThrow("isn't a sample")
   })
