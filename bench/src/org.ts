@@ -27,12 +27,13 @@ import {
   runOrg,
   type WriteClient,
 } from './k6.ts'
-import { type Lab, serviceToken, serviceUrl, type SpiceDbArm, spiceDbSettingsOf } from './lab.ts'
+import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
+import { type SpiceDbArm, spiceDbSettingsOf } from './spicedb-arms.ts'
 import { accounted, answeredBy, joinedReasons, measuredOn, notValidBecause, onServer, type Server, writesNotValidBecause } from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
 import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'

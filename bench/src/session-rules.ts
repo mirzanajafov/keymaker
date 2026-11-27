@@ -2,7 +2,7 @@ import { Random } from '@keymaker/service/test-support/random'
 import type { Cell } from './cell.ts'
 import type { Ladder, Run } from './experiments.ts'
 import type { OrgCell } from './k6.ts'
-import type { SpiceDbArm } from './lab.ts'
+import type { SpiceDbArm } from './spicedb-arms.ts'
 import { orgWorldName } from './worlds.ts'
 
 export type AnchorOutcome = { p50Ms: number } | { failure: string }
@@ -19,13 +19,7 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
 }
 
 const servedBy = (spiceDb: SpiceDbArm | undefined) =>
-  spiceDb === undefined
-    ? []
-    : [
-        `spicedb-${spiceDb.transport}`,
-        ...(spiceDb.pools === 'shipped' ? ['shipped-pools'] : []),
-        ...(spiceDb.dispatchCacheMaxCostBytes === undefined ? [] : [`cache-${String(spiceDb.dispatchCacheMaxCostBytes)}`]),
-      ]
+  spiceDb === undefined ? [] : [`spicedb-${spiceDb.transport}`, ...(spiceDb.setup === 'shipped' ? ['shipped'] : [])]
 
 export function cellName({ world, subject, switches, spiceDb }: Pick<Cell, 'world' | 'subject' | 'switches' | 'spiceDb'>): string {
   const groups = { index: [], walk: ['no-index'], cte: ['cte'] }[switches.groupMode]

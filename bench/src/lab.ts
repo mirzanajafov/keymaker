@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { type Config, defaultQuantumMs } from '@keymaker/service/config'
+import type { Config } from '@keymaker/service/config'
 import { command, compose, lines, repository } from './docker.ts'
 import { type ClockOffset, clockOffset } from './clock.ts'
 import { onAdmin } from './templates.ts'
@@ -52,39 +52,21 @@ export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 const orDefault = (value: number | undefined) => (value === undefined ? '' : String(value))
 
-const matchedReadConnections = 10
-
-export type SpiceDbTransport = 'grpc' | 'http'
-
-export interface SpiceDbArm {
-  transport: SpiceDbTransport
-  pools: 'matched' | 'shipped'
-  dispatchCacheMaxCostBytes?: number
-}
-
 export interface SpiceDbSettings {
   quantumMs: number
   dispatchCache: boolean
   dispatchCacheMaxCostBytes?: number
   readConnections?: number
+  maxStalenessPercent?: number
 }
 
-export function spiceDbSettingsOf(arm: SpiceDbArm, quantumMs: number | undefined, dispatchCache: boolean): SpiceDbSettings {
-  if (!dispatchCache && arm.dispatchCacheMaxCostBytes !== undefined) throw new Error('a cap on the dispatch cache only applies with the cache on')
-  return {
-    quantumMs: quantumMs ?? defaultQuantumMs,
-    dispatchCache,
-    ...(arm.dispatchCacheMaxCostBytes === undefined ? {} : { dispatchCacheMaxCostBytes: arm.dispatchCacheMaxCostBytes }),
-    ...(arm.pools === 'matched' ? { readConnections: matchedReadConnections } : {}),
-  }
-}
-
-export function spiceDbEnvironment({ quantumMs, dispatchCache, dispatchCacheMaxCostBytes, readConnections }: SpiceDbSettings): Record<string, string> {
+export function spiceDbEnvironment({ quantumMs, dispatchCache, dispatchCacheMaxCostBytes, readConnections, maxStalenessPercent }: SpiceDbSettings): Record<string, string> {
   return {
     QUANTUM: `${String(quantumMs)}ms`,
     DISPATCH_CACHE: String(dispatchCache),
     DISPATCH_CACHE_MAX_COST: orDefault(dispatchCacheMaxCostBytes),
     READ_CONNECTIONS: orDefault(readConnections),
+    MAX_STALENESS: orDefault(maxStalenessPercent),
   }
 }
 

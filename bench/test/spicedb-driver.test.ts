@@ -4,14 +4,15 @@ import { answeredAs, orgCheck } from '../k6/keys.ts'
 import { poolOf } from '../k6/schedules.ts'
 import { answerOf, checkRequestOf, consistencyOf, writeRequestOf, writtenTokenOf } from '../k6/spicedb-messages.ts'
 import { cellServer } from '../src/cell.ts'
-import { type SpiceDbArm, spiceDbEnvironment } from '../src/lab.ts'
+import { spiceDbEnvironment } from '../src/lab.ts'
 import { orgServer } from '../src/org.ts'
 import { checksScript, hotScript, inspectedScripts, orgScript } from '../src/scripts.ts'
 import { cellName, orgName } from '../src/session-rules.ts'
+import { keymakerCacheBudgetBytes, type SpiceDbArm } from '../src/spicedb-arms.ts'
 import { parseSpiceDbMetrics, spiceDbStatsDuring } from '../src/spicedb-metrics.ts'
 import { aCell, anOrgCell } from './builders.ts'
 
-const grpc: SpiceDbArm = { transport: 'grpc', pools: 'matched' }
+const grpc: SpiceDbArm = { transport: 'grpc', setup: 'matched' }
 
 describe("SpiceDB's view of a question", () => {
   it('asks about the same object, permission and subject, a userset subject kept whole', () => {
@@ -171,28 +172,41 @@ describe('the connect phase', () => {
 })
 
 describe('a SpiceDB run', () => {
-  it("starts SpiceDB with the cell's quantum and caches, Keymaker's read pool unless the arm takes SpiceDB's own, and a cap only when one is asked", () => {
-    const server = cellServer({ ...aCell('depth-8', 'denied'), switches: { checkCaches: false, groupMode: 'walk', quantumMs: 1000 }, spiceDb: grpc })
+  it("matches Keymaker's read pool, its cache budget and a revision no staler than the quantum, or keeps all of SpiceDB's defaults as shipped", () => {
+    const matched = orgServer({ quantumMs: 1000 }, true, { transport: 'http', setup: 'matched' })
+    const uncached = cellServer({ ...aCell('depth-8', 'denied'), switches: { checkCaches: false, groupMode: 'walk', quantumMs: 1000 }, spiceDb: grpc })
 
-    expect(server).toEqual({ spicedb: { world: 'depth-8', settings: { quantumMs: 1000, dispatchCache: false, readConnections: 10 } } })
-    expect(cellServer({ ...aCell('depth-8', 'denied'), spiceDb: grpc })).toMatchObject({ spicedb: { settings: { quantumMs: defaultQuantumMs } } })
-    expect(spiceDbEnvironment({ quantumMs: 1000, dispatchCache: false, readConnections: 10 })).toEqual({
-      QUANTUM: '1000ms',
-      DISPATCH_CACHE: 'false',
-      DISPATCH_CACHE_MAX_COST: '',
-      READ_CONNECTIONS: '10',
+    expect(keymakerCacheBudgetBytes).toBe(100_000 * 368 + 200_000 * (360 + 202))
+    expect(matched).toEqual({
+      spicedb: { world: 'org-1', settings: { quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 } },
     })
-    expect(orgServer('fully_consistent', true, { transport: 'http', pools: 'shipped', dispatchCacheMaxCostBytes: 62_914_560 })).toEqual({
-      spicedb: { world: 'org-1', settings: { quantumMs: 1000, dispatchCache: true, dispatchCacheMaxCostBytes: 62_914_560 } },
+    expect(uncached).toEqual({ spicedb: { world: 'depth-8', settings: { quantumMs: 1000, dispatchCache: false, readConnections: 10, maxStalenessPercent: 0 } } })
+    expect(orgServer('fully_consistent', true, { transport: 'http', setup: 'shipped' })).toEqual({
+      spicedb: { world: 'org-1', settings: { quantumMs: defaultQuantumMs, dispatchCache: true } },
+    })
+    expect(cellServer({ ...aCell('depth-8', 'denied'), spiceDb: grpc })).toMatchObject({ spicedb: { settings: { quantumMs: defaultQuantumMs } } })
+  })
+
+  it('hands those settings to the lab as the variables the compose file passes on to SpiceDB, empty where SpiceDB keeps its default', () => {
+    expect(spiceDbEnvironment({ quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 })).toEqual({
+      QUANTUM: '1000ms',
+      DISPATCH_CACHE: 'true',
+      DISPATCH_CACHE_MAX_COST: '149200000',
+      READ_CONNECTIONS: '10',
+      MAX_STALENESS: '0',
+    })
+    expect(spiceDbEnvironment({ quantumMs: 5000, dispatchCache: true })).toEqual({
+      QUANTUM: '5000ms',
+      DISPATCH_CACHE: 'true',
+      DISPATCH_CACHE_MAX_COST: '',
+      READ_CONNECTIONS: '',
+      MAX_STALENESS: '',
     })
   })
 
-  it("refuses what SpiceDB can't do: a group index, deduplication off, or a cache cap with the cache off", () => {
+  it("refuses what SpiceDB can't do: a group index or deduplication off", () => {
     expect(() => cellServer({ ...aCell('depth-8', 'denied'), switches: { checkCaches: false, groupMode: 'index' }, spiceDb: grpc })).toThrow('walks its groups')
     expect(() => orgServer({ quantumMs: 1000 }, false, grpc)).toThrow("can't turn deduplication off")
-    expect(() =>
-      cellServer({ ...aCell('depth-8', 'denied'), switches: { checkCaches: false, groupMode: 'walk' }, spiceDb: { ...grpc, dispatchCacheMaxCostBytes: 1 } }),
-    ).toThrow('only applies with the cache on')
   })
 
   it("points k6 at SpiceDB's gRPC port or its gateway and at its metrics, and is named by how SpiceDB served it", () => {
@@ -200,12 +214,12 @@ describe('a SpiceDB run', () => {
 
     expect(checksScript(cell).settings).toMatchObject({ TARGET: 'spicedb-grpc', SPICEDB_GRPC: 'spicedb:50051', SPICEDB_METRICS: 'http://spicedb:9090/metrics' })
     expect(checksScript(cell).settings).not.toHaveProperty('SERVICE_URL')
-    expect(orgScript(anOrgCell({ spiceDb: { transport: 'http', pools: 'matched' } }), '/reads').settings).toMatchObject({
+    expect(orgScript(anOrgCell({ spiceDb: { transport: 'http', setup: 'matched' } }), '/reads').settings).toMatchObject({
       TARGET: 'spicedb-http',
       SPICEDB_HTTP: 'http://spicedb:8443',
     })
     expect(cellName(cell)).toBe('depth-1-allowed-no-caches-no-index-q1000-spicedb-grpc')
-    expect(orgName(anOrgCell({ spiceDb: { transport: 'http', pools: 'shipped' } }))).toBe('org-1-q1000-spicedb-http-shipped-pools')
+    expect(orgName(anOrgCell({ spiceDb: { transport: 'http', setup: 'shipped' } }))).toBe('org-1-q1000-spicedb-http-shipped')
   })
 
   it('is among the k6 starts ci.sh inspects, for each transport and each of the check, org and hot scripts', () => {

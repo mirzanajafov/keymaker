@@ -14,17 +14,9 @@ import {
   warmUpSeconds,
   type WriteLoad,
 } from './k6.ts'
-import {
-  bareUrlInLab,
-  bPrototypeUrlInLab,
-  serviceUrlInLab,
-  type SpiceDbArm,
-  spiceDbGatewayInLab,
-  spiceDbGrpcInLab,
-  spiceDbMetricsInLab,
-  type SpiceDbTransport,
-} from './lab.ts'
+import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab, spiceDbGatewayInLab, spiceDbGrpcInLab, spiceDbMetricsInLab } from './lab.ts'
 import { shortestRunSeconds } from './sampling.ts'
+import type { SpiceDbArm, SpiceDbTransport } from './spicedb-arms.ts'
 import { type SmallWorld, smallWorld, writeWorld } from './worlds.ts'
 
 export interface Scripted<R extends MeasuredRun> {
@@ -156,7 +148,7 @@ const sessionRuns = (): MeasuredRun[] => [
 ]
 
 const spiceDbRuns = (transport: SpiceDbTransport): MeasuredRun[] => {
-  const spiceDb: SpiceDbArm = { transport, pools: 'matched' }
+  const spiceDb: SpiceDbArm = { transport, setup: 'matched' }
   return [
     { check: { ...anchor, switches: { checkCaches: true, groupMode: 'walk', quantumMs: 1000 }, spiceDb } },
     { org: { rate: 100, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 50, settleMs: freshSettledAfterMs, spiceDb } },

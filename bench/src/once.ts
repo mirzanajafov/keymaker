@@ -7,21 +7,22 @@ import { type ChurnResult, churnUntilQuiet } from './churn.ts'
 import { churnLoad } from './experiments.ts'
 import { type HotResult, hotUntilQuiet } from './hot.ts'
 import { type ChurnLoad, type HotCell, type OrgCell, orgChecksPerWrite, type WriteLoad } from './k6.ts'
-import { type Lab, type SpiceDbArm, withLab } from './lab.ts'
+import { type Lab, withLab } from './lab.ts'
 import { orgNeedsOfCells, orgQuestionsIn, type OrgResult, orgUntilQuiet } from './org.ts'
 import { rawPath } from './paths.ts'
 import { scripted } from './scripts.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
+import type { SpiceDbArm } from './spicedb-arms.ts'
 import type { RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
-  'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte] [--quantum <ms>] [--spicedb grpc|http [--shipped-pools]]',
+  'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte] [--quantum <ms>] [--spicedb grpc|http [--shipped]]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
   '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
-  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--fresh <percent of checks after a write of their own>] [--no-dedup] [--seconds <n>] [--spicedb grpc|http [--shipped-pools]]`,
-  '   or: once.ts --hot document|folder [--no-dedup] [--spicedb grpc|http [--shipped-pools]]',
+  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--fresh <percent of checks after a write of their own>] [--no-dedup] [--seconds <n>] [--spicedb grpc|http [--shipped]]`,
+  '   or: once.ts --hot document|folder [--no-dedup] [--spicedb grpc|http [--shipped]]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -48,7 +49,7 @@ const { values } = parseArgs({
     fresh: { type: 'string' },
     dedup: { type: 'boolean' },
     spicedb: { type: 'string' },
-    'shipped-pools': { type: 'boolean' },
+    shipped: { type: 'boolean' },
   },
   allowNegative: true,
 })
@@ -64,12 +65,12 @@ function refuseGiven(options: readonly Option[], why: string): void {
 
 function servedBy(): { spiceDb?: SpiceDbArm } {
   if (values.spicedb === undefined) {
-    refuseGiven(['shipped-pools'], 'only for a run SpiceDB serves, with --spicedb')
+    refuseGiven(['shipped'], 'only for a run SpiceDB serves, with --spicedb')
     return {}
   }
   const transport = values.spicedb
   if (transport !== 'grpc' && transport !== 'http') throw new Error(`--spicedb must be grpc or http\n${usage}`)
-  return { spiceDb: { transport, pools: values['shipped-pools'] === true ? 'shipped' : 'matched' } }
+  return { spiceDb: { transport, setup: values.shipped === true ? 'shipped' : 'matched' } }
 }
 
 function aCell(): Cell {
@@ -86,7 +87,7 @@ function aCell(): Cell {
 }
 
 function aWriteLoad(writers: string): WriteLoad {
-  refuseGiven(['world', 'subject', 'rate', 'caches', 'group-mode', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped-pools'], 'not for a write run')
+  refuseGiven(['world', 'subject', 'rate', 'caches', 'group-mode', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped'], 'not for a write run')
   const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples ?? '10', '--tuples'), seconds }
   if (load.writers > writePoolSize) throw new Error(`--writers can be at most ${String(writePoolSize)}, the pool both servers get in a write run\n${usage}`)
   const scheme = values.scheme ?? 'a'
@@ -100,7 +101,7 @@ function aWriteLoad(writers: string): WriteLoad {
 
 function aChurnLoad(churn: string): ChurnLoad {
   refuseGiven(
-    ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped-pools'],
+    ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped'],
     'not for a churn run, which takes only --world and --seconds',
   )
   const mode = churnModeOf(churn)
