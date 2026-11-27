@@ -62,7 +62,13 @@ export interface SpiceDbSettings {
   maxStalenessPercent?: number
 }
 
-export function spiceDbEnvironment({ quantumMs, dispatchCache, dispatchCacheMaxCostBytes, readConnections, maxStalenessPercent }: SpiceDbSettings): Record<string, string> {
+export function spiceDbEnvironment({
+  quantumMs,
+  dispatchCache,
+  dispatchCacheMaxCostBytes,
+  readConnections,
+  maxStalenessPercent,
+}: SpiceDbSettings): Record<string, string> {
   return {
     QUANTUM: `${String(quantumMs)}ms`,
     DISPATCH_CACHE: String(dispatchCache),

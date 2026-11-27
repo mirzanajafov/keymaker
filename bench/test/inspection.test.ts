@@ -11,7 +11,11 @@ const recorded: unknown = JSON.parse(readFileSync(new URL('./recordings/k6-inspe
 if (!Array.isArray(recorded) || !recorded.every((line) => typeof line === 'string')) throw new Error("the k6 inspect recording isn't a list of lines")
 const inspectOutput = recorded.join('\n')
 
-const spiceDbCheck = checksScript({ ...anchor, switches: { checkCaches: true, groupMode: 'walk', quantumMs: 1000 }, spiceDb: { transport: 'grpc', setup: 'matched' } })
+const spiceDbCheck = checksScript({
+  ...anchor,
+  switches: { checkCaches: true, groupMode: 'walk', quantumMs: 1000 },
+  spiceDb: { transport: 'grpc', setup: 'matched' },
+})
 
 function inspectedAs(output: string): { lines: string[]; status: number | null; printed: string } {
   const inspected = join(mkdtempSync(join(tmpdir(), 'inspection-')), 'inspected.json').replaceAll('\\', '/')

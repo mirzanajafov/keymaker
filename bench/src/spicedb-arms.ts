@@ -12,7 +12,8 @@ export interface SpiceDbArm {
 const measuredEntryBytes = { answer: 368, emptySharedRead: 360, sharedReadSubject: 202 }
 
 export const keymakerCacheBudgetBytes =
-  cacheCapacities.answers * measuredEntryBytes.answer + cacheCapacities.sharedReads * (measuredEntryBytes.emptySharedRead + measuredEntryBytes.sharedReadSubject)
+  cacheCapacities.answers * measuredEntryBytes.answer +
+  cacheCapacities.sharedReads * (measuredEntryBytes.emptySharedRead + measuredEntryBytes.sharedReadSubject)
 
 const matchedReadConnections = 10
 

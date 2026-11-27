@@ -160,9 +160,14 @@ describe('a SpiceDB run', () => {
 
     expect(keymakerCacheBudgetBytes).toBe(100_000 * 368 + 200_000 * (360 + 202))
     expect(matched).toEqual({
-      spicedb: { world: 'org-1', settings: { quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 } },
+      spicedb: {
+        world: 'org-1',
+        settings: { quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 },
+      },
     })
-    expect(uncached).toEqual({ spicedb: { world: 'depth-8', settings: { quantumMs: 1000, dispatchCache: false, readConnections: 10, maxStalenessPercent: 0 } } })
+    expect(uncached).toEqual({
+      spicedb: { world: 'depth-8', settings: { quantumMs: 1000, dispatchCache: false, readConnections: 10, maxStalenessPercent: 0 } },
+    })
     expect(orgServer('fully_consistent', true, { transport: 'http', setup: 'shipped' })).toEqual({
       spicedb: { world: 'org-1', settings: { quantumMs: defaultQuantumMs, dispatchCache: true } },
     })
@@ -170,7 +175,9 @@ describe('a SpiceDB run', () => {
   })
 
   it('hands those settings to the lab as the variables the compose file passes on to SpiceDB, empty where SpiceDB keeps its default', () => {
-    expect(spiceDbEnvironment({ quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 })).toEqual({
+    expect(
+      spiceDbEnvironment({ quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 }),
+    ).toEqual({
       QUANTUM: '1000ms',
       DISPATCH_CACHE: 'true',
       DISPATCH_CACHE_MAX_COST: '149200000',

@@ -46,7 +46,6 @@ export interface ServiceRun<C> {
   serverCpuMicros: number | undefined
 }
 
-
 export type ChecksRun = ServiceRun<ClientResult>
 
 export interface WriteClient {

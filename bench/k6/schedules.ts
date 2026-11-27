@@ -125,7 +125,18 @@ export function poolOf(windows: readonly Window[]): number {
 
 export function connectedFirst<S extends Timed>(scenarios: Record<string, S>): Record<string, S | Connect> {
   const pool = poolOf(Object.values(scenarios).map(windowOf))
-  const later = Object.entries(scenarios).map(([name, scenario]): [string, S] => [name, { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectPhaseMs) }])
-  const connect: Connect = { executor: 'per-vu-iterations', exec: 'connect', vus: pool, iterations: 1, startTime: at(0), maxDuration: at(connectPhaseMs), gracefulStop: at(0) }
+  const later = Object.entries(scenarios).map(([name, scenario]): [string, S] => [
+    name,
+    { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectPhaseMs) },
+  ])
+  const connect: Connect = {
+    executor: 'per-vu-iterations',
+    exec: 'connect',
+    vus: pool,
+    iterations: 1,
+    startTime: at(0),
+    maxDuration: at(connectPhaseMs),
+    gracefulStop: at(0),
+  }
   return { connect, ...Object.fromEntries(later) }
 }

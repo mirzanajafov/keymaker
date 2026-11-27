@@ -2,7 +2,16 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { alive } from '@keymaker/service/store/tuple-sql'
 import type { Tuple } from '@keymaker/service/store/tuples'
 import { hotFolder, hotFolderDocuments, hotFolderWarmUpBatches, hotSubjects, type HotTarget, hotWarmUpChecks } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, serverStatsMissing, serverSummariesOf, type ServiceSummary, type SpiceDbSummary } from './cell.ts'
+import {
+  type Outcome,
+  rerunInAttempts,
+  type ServedRun,
+  servedRunOf,
+  serverStatsMissing,
+  serverSummariesOf,
+  type ServiceSummary,
+  type SpiceDbSummary,
+} from './cell.ts'
 import { type ClientResult, type HotCell, type HotClient, runHot } from './k6.ts'
 import { adminUrl, type Lab, serviceToken, serviceUrl } from './lab.ts'
 import { loadThroughWrite } from './load.ts'

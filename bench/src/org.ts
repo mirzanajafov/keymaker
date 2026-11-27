@@ -14,19 +14,18 @@ import {
   orgSampled,
   type QuestionKind,
 } from '../k6/keys.ts'
-import { type Outcome, rerunInAttempts, type ServedRun, servedRunOf, serverStatsMissing, serverSummariesOf, type ServiceSummary, type SpiceDbSummary } from './cell.ts'
-import { fieldsOf } from './json.ts'
 import {
-  type ClientResult,
-  type FreshClient,
-  type Freshness,
-  orgAskingOf,
-  type OrgCell,
-  type OrgClient,
-  questionsFor,
-  runOrg,
-  type WriteClient,
-} from './k6.ts'
+  type Outcome,
+  rerunInAttempts,
+  type ServedRun,
+  servedRunOf,
+  serverStatsMissing,
+  serverSummariesOf,
+  type ServiceSummary,
+  type SpiceDbSummary,
+} from './cell.ts'
+import { fieldsOf } from './json.ts'
+import { type ClientResult, type FreshClient, type Freshness, orgAskingOf, type OrgCell, type OrgClient, questionsFor, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
 import type { StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
@@ -230,7 +229,11 @@ export function orgNotValidBecause(
 
 export function orgStepReading(result: OrgResult): StepReading {
   const { cell, writes, checks, fresh, generatorCores } = result
-  return { notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, serverStatsMissing(result)), p99Ms: checks?.p99Ms ?? Number.NaN, generatorCores }
+  return {
+    notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, serverStatsMissing(result)),
+    p99Ms: checks?.p99Ms ?? Number.NaN,
+    generatorCores,
+  }
 }
 
 export async function runOrgCell(
