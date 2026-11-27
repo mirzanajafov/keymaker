@@ -75,7 +75,7 @@ const unitMs = new Map([
 
 export const at = (ms: number) => `${String(ms)}ms`
 
-export interface Timed {
+interface Timed {
   startTime?: string
   duration?: string
   maxDuration?: string
@@ -85,7 +85,7 @@ export interface Timed {
   maxVUs?: number
 }
 
-export interface Window {
+interface Window {
   startMs: number
   endMs: number
   vus: number

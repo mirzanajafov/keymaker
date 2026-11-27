@@ -16,16 +16,16 @@ interface Relationship {
   subject: SubjectReference
 }
 
-export type SpiceDbConsistency = { minimizeLatency: true } | { fullyConsistent: true } | { atLeastAsFresh: { token: string } }
+type SpiceDbConsistency = { minimizeLatency: true } | { fullyConsistent: true } | { atLeastAsFresh: { token: string } }
 
-export interface CheckPermissionRequest {
+interface CheckPermissionRequest {
   consistency: SpiceDbConsistency
   resource: ObjectReference
   permission: string
   subject: SubjectReference
 }
 
-export interface WriteRelationshipsRequest {
+interface WriteRelationshipsRequest {
   updates: { operation: 'OPERATION_TOUCH' | 'OPERATION_DELETE'; relationship: Relationship }[]
 }
 

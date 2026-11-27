@@ -71,7 +71,7 @@ function spiceDbOf({ spiceDb, serverMemoryBytes }: { spiceDb: SpiceDbStats | und
   return spiceDb === undefined ? undefined : { ...spiceDb, memoryBytes: serverMemoryBytes }
 }
 
-export interface ServerSummaries {
+interface ServerSummaries {
   service: ServiceSummary | undefined
   spiceDb: SpiceDbSummary | undefined
 }

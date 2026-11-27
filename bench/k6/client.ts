@@ -4,7 +4,7 @@ import { Counter } from 'k6/metrics'
 import { type Answer, answeredAs, type CheckQuestion, type FreshConsistency, type WriteUpdate } from './keys.ts'
 import { logEdge, type Protocol, setting } from './measured.ts'
 
-export interface Written {
+interface Written {
   ok: boolean
   writtenAt: string | undefined
   timedOut: boolean
@@ -19,7 +19,7 @@ export interface Target {
   edge(edge: 'before' | 'after'): void
 }
 
-export interface ExpectedQuestion {
+interface ExpectedQuestion {
   question: CheckQuestion
   allowed: boolean
 }

@@ -4,14 +4,14 @@ interface Sample {
   value: number
 }
 
-export interface PoolReading {
+interface PoolReading {
   acquires: number
   emptyAcquires: number
   emptyAcquireWaitMs: number
   acquired: number
 }
 
-export interface SpiceDbReading {
+interface SpiceDbReading {
   cpuSeconds: number
   checks: number
   dispatches: number
@@ -22,7 +22,7 @@ export interface SpiceDbReading {
   pools: { read: PoolReading; write: PoolReading }
 }
 
-export interface PoolStats {
+interface PoolStats {
   acquires: number
   emptyAcquires: number
   emptyAcquireWaitMs: number
