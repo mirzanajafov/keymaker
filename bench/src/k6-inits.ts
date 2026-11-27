@@ -12,7 +12,7 @@ const readsDir = join(shared, 'org-questions')
 const sampleOrg: OrgSizes = { users: 200, groups: 50, folders: 100, documents: 1000 }
 const plan = orgReadsPlan({ questions: 100, askings: [], hot: true }, sampleOrg)
 const scripts = inspectedScripts(readsDir)
-const starts = scripts.flatMap((k6) => inspectionOf(k6, join(shared, 'scripts')))
+const starts = scripts.flatMap((k6) => inspectionOf(k6, join(shared, 'scripts'), join(shared, 'inspected.json')))
 
 await writeReadsFiles(
   readsDir,

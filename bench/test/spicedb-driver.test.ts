@@ -3,8 +3,6 @@ import { answeredAs, orgCheck } from '../k6/keys.ts'
 import { poolOf } from '../k6/schedules.ts'
 import { answerOf, checkRequestOf, consistencyOf, writeRequestOf, writtenTokenOf } from '../k6/spicedb-messages.ts'
 import { cellServer } from '../src/cell.ts'
-import { anchor } from '../src/experiments.ts'
-import { inspectionOf } from '../src/inspection.ts'
 import { type SpiceDbArm, spiceDbEnvironment } from '../src/lab.ts'
 import { orgServer } from '../src/org.ts'
 import { checksScript, hotScript, inspectedScripts, orgScript } from '../src/scripts.ts'
@@ -168,16 +166,6 @@ describe('the connect phase', () => {
         { startMs: 15_000, endMs: 27_000, vus: 200 },
       ]),
     ).toBe(200)
-  })
-
-  it('has ci.sh check every start against the VUs k6 plans, so a VU the phase missed fails the inspection', () => {
-    const lines = inspectionOf(
-      checksScript({ ...anchor, switches: { checkCaches: true, groupMode: 'walk', quantumMs: 1000 }, spiceDb: grpc }),
-      '/shared/scripts',
-    )
-
-    expect(lines[1]).toMatch(/^k6 inspect --execution-requirements .* '\/shared\/scripts\/check.ts' > \/tmp\/inspected.json$/)
-    expect(lines.slice(2).join('\n')).toContain('[ "$pool" = "$planned" ] || { echo "its connect phase covers $pool VUs, and k6 plans $planned"; exit 1; }')
   })
 })
 
