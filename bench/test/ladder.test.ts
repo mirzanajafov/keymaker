@@ -5,9 +5,15 @@ import { climb, kneeReason, type StepReading, stepReading } from '../src/ladder.
 import { measureCells, newSession } from '../src/session.ts'
 import { cellName, relativeTo, runName, stepName } from '../src/session-rules.ts'
 import { smallWorldNames } from '../src/worlds.ts'
-import { aCell, aCellResult, aMeasurer, anOrgResult, aSpiceDbSummary, aWriteResult, walkOnly } from './builders.ts'
+import { aCell, aCellResult, aGeneratorMemory, aMeasurer, anOrgResult, aSpiceDbSummary, aWriteResult, walkOnly } from './builders.ts'
 
-const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({ notValid: undefined, p99Ms, generatorCores: 0.5, ...overrides })
+const aStep = (p99Ms: number, overrides: Partial<StepReading> = {}): StepReading => ({
+  notValid: undefined,
+  p99Ms,
+  generatorCores: 0.5,
+  generatorShortOfMemory: false,
+  ...overrides,
+})
 
 const aLadderOf = (world: string, subject: 'allowed' | 'denied', rates: number[]) => ({
   ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates },
@@ -47,6 +53,18 @@ describe('a rate ladder', () => {
     )
 
     expect(outcome).toMatchObject({ kind: 'knee', rate: 200, byGenerator: true, heldRate: 100 })
+  })
+
+  it("labels a knee as the generator's when k6 ran short of memory at that step, whatever its cores", async () => {
+    const short = aCellResult(aCell('depth-8', 'allowed', 800), {
+      quiet: { ...aCellResult(aCell('depth-8', 'allowed', 800)).quiet, generatorMemory: aGeneratorMemory({ fullStallUsec: 412_000, limitHits: 37 }) },
+    })
+    const reading = stepReading(short)
+    const outcome = await climb([400, 800], (rate) => Promise.resolve(rate === 400 ? aStep(1) : reading))
+
+    expect(reading).toMatchObject({ generatorShortOfMemory: true, generatorCores: 0.5 })
+    expect(reading.notValid).toContain('the load generator ran short of memory')
+    expect(outcome).toMatchObject({ kind: 'knee', rate: 800, byGenerator: true, heldRate: 400 })
   })
 
   it('says outright when it reached the top without a knee, and when a step was contaminated', async () => {

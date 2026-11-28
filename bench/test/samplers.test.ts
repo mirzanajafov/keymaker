@@ -77,8 +77,22 @@ describe('the VM sampler', () => {
       othersUsec: 700_000,
       othersUsecByCgroup: { '/docker': 600_000, '/init.scope': 100_000 },
       labMemory: { abc123: 104_857_600, def456: 52_428_800 },
+      labMemoryCounters: {},
     })
     expect(parseVmReading('100.00 10000 2000 5000000', 7)).toBeUndefined()
+  })
+
+  it("reads each lab container's anonymous memory, its limit, the times it hit that limit, its OOMs and its time fully stalled on memory, apart from its memory in all", () => {
+    const line =
+      '100 10000 0 0 0 0 0 0 abc=1610612736 abc:anon=1400000000 abc:max=37 abc:oom=0 abc:oom_kill=0 abc:pressure_full=412000 abc:limit=1610612736 abc:peak=1610612736 def:anon=5 def:limit=max'
+
+    expect(parseVmReading(line, 7)).toMatchObject({
+      labMemory: { abc: 1_610_612_736 },
+      labMemoryCounters: {
+        abc: { anon: 1_400_000_000, max: 37, oom: 0, oom_kill: 0, pressure_full: 412_000, limit: 1_610_612_736, peak: 1_610_612_736 },
+        def: { anon: 5 },
+      },
+    })
   })
 
   it("skips an entry whose value isn't a number or whose name isn't a plain path, rather than reading it as zero", () => {
@@ -105,6 +119,7 @@ describe('the VM sampler', () => {
         cpuSome: 2.5,
         ioSome: 0,
         labMemory: { abc: 1 },
+        labMemoryCounters: {},
       },
     ])
   })

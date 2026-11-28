@@ -11,6 +11,7 @@ import type { EmptyResult } from '../src/floors.ts'
 import type { HotResult } from '../src/hot.ts'
 import type { ChurnLoad, EmptyTarget, HotCell, OrgCell, RequestLog, WriteLoad } from '../src/k6.ts'
 import type { OrgResult } from '../src/org.ts'
+import type { ContainerMemory } from '../src/quiet.ts'
 import type { Measurer } from '../src/session.ts'
 import type { WriteResult } from '../src/writes.ts'
 
@@ -87,6 +88,17 @@ export function aSpiceDbSummary(): SpiceDbSummary {
   }
 }
 
+export const aGeneratorMemory = (overrides: Partial<ContainerMemory> = {}): ContainerMemory => ({
+  limitBytes: 3 * 2 ** 30,
+  anonPeakBytes: 600 * 2 ** 20,
+  peakSinceStartBytes: 700 * 2 ** 20,
+  limitHits: 0,
+  ooms: 0,
+  oomKills: 0,
+  fullStallUsec: 0,
+  ...overrides,
+})
+
 export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): CellResult {
   const latency = { p50Ms: 1, p99Ms: 2, meanMs: 1 }
   return {
@@ -102,6 +114,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
     service: { checks: 3500, evaluation: latency, queriesPerCheck: 8, poolWait: latency, eventLoopDelay: latency, cache: {}, cpuSeconds: 2, memoryBytes: 1e8 },
     spiceDb: undefined,
     quiet: {
+      measuredMs: 70_000,
       windowsSamples: 13,
       vmSamples: 13,
       processorPerformanceMean: 120,
@@ -116,6 +129,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
       vmCoresMean: 0.3,
       vmmemCoresMean: 0.35,
       memoryPeakBytes: {},
+      generatorMemory: aGeneratorMemory(),
       noise: [],
     },
     postgres: { cpuSecondsWholeRun: 3, memoryBytes: 2e8, settings: {} },

@@ -4,7 +4,7 @@ import { type ClientResult, cpuMicrosIn, type EmptyTarget, runEmpty } from './k6
 import type { Lab } from './lab.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
-import { measuredOn, type Server, validRun } from './stage.ts'
+import { generatorNotValidBecause, measuredOn, type Server, validRun } from './stage.ts'
 
 export interface Floor {
   count: number
@@ -76,7 +76,7 @@ async function runEmptyFloor(
       target,
       startedAt,
       clock,
-      valid: validRun(client),
+      valid: validRun(client) && generatorNotValidBecause(quiet) === undefined,
       client,
       cpuSeconds: cpuMicros / 1e6,
       cpuPerRequestMs: cpuMicros / 1000 / client.requests,

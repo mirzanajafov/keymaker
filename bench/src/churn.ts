@@ -5,7 +5,7 @@ import { type ChurnLoad, type ClientResult, type Latencies, runChurn } from './k
 import type { Lab } from './lab.ts'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
-import { accounted, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
+import { accounted, generatorNotValidBecause, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 
 export type CountedLatency = Latency & { count: number }
@@ -68,7 +68,8 @@ export async function runChurnCell(
       valid:
         writesNotValidBecause(writes) === undefined &&
         notValidBecause(allowed, statsReadFailed) === undefined &&
-        notValidBecause(denied, statsReadFailed) === undefined,
+        notValidBecause(denied, statsReadFailed) === undefined &&
+        generatorNotValidBecause(served.quiet) === undefined,
       writes: { ...writes, perSecond: writes.requests / load.seconds },
       checks: { allowed, denied },
       index: stats === undefined ? undefined : indexSummaryOf(stats),

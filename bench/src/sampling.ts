@@ -2,7 +2,17 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { withCleanup } from './lab.ts'
-import { noiseDuring, type OutsidePeak, quietDuring, quietLimits, type RunQuiet, sessionVerdict, type SessionVerdict, type Window } from './quiet.ts'
+import {
+  type ContainerMemory,
+  noiseDuring,
+  type OutsidePeak,
+  quietDuring,
+  quietLimits,
+  type RunQuiet,
+  sessionVerdict,
+  type SessionVerdict,
+  type Window,
+} from './quiet.ts'
 import type { Sampler } from './sampler.ts'
 import { labServices, startVmSampler, type VmReading, vmSamples } from './vm.ts'
 import { readWindowsState, startWindowsSampler, type WindowsSample, type WindowsState } from './windows.ts'
@@ -39,8 +49,9 @@ export interface Waiting {
   say: (line: string) => void
 }
 
-export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak' | 'outsidePeak'> {
+export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak' | 'labContainerMemory' | 'outsidePeak'> {
   memoryPeakBytes: Record<string, number>
+  generatorMemory: ContainerMemory | undefined
   noise: string[]
 }
 
@@ -159,12 +170,19 @@ export async function quietOfRun(
   referenceProcessorPerformance?: number,
 ): Promise<{ quiet: QuietRun; outsidePeak: OutsidePeak | undefined }> {
   await sampledPast(sampling, window.endedAt)
-  const { labMemoryPeak, outsidePeak, ...quiet } = quietDuring(sampling.windows.samples, vmSamples(sampling.vm.samples), window, sampleEverySeconds * 1000)
+  const { labMemoryPeak, labContainerMemory, outsidePeak, ...quiet } = quietDuring(
+    sampling.windows.samples,
+    vmSamples(sampling.vm.samples),
+    window,
+    sampleEverySeconds * 1000,
+  )
   const services = await labServices()
+  const generator = Object.entries(labContainerMemory).find(([id]) => services[id] === 'k6')
   return {
     quiet: {
       ...quiet,
       memoryPeakBytes: Object.fromEntries(Object.entries(labMemoryPeak).map(([id, bytes]) => [services[id] ?? id, bytes])),
+      generatorMemory: generator?.[1],
       noise: noiseDuring(quiet, referenceProcessorPerformance),
     },
     outsidePeak,

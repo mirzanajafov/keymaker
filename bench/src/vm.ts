@@ -14,7 +14,14 @@ export interface VmReading {
   othersUsec: number
   othersUsecByCgroup: Record<string, number>
   labMemory: Record<string, number>
+  labMemoryCounters: Record<string, MemoryCounters>
 }
+
+export type MemoryCounters = Partial<Record<MemoryCounter, number>>
+
+const memoryCounters = ['anon', 'max', 'oom', 'oom_kill', 'pressure_full', 'limit', 'peak'] as const
+
+type MemoryCounter = (typeof memoryCounters)[number]
 
 export interface Neighbour {
   cgroup: string
@@ -32,6 +39,7 @@ export interface VmSample {
   cpuSome: number
   ioSome: number
   labMemory: Record<string, number>
+  labMemoryCounters: Record<string, MemoryCounters>
 }
 
 const samplerName = 'keymaker-lab-sampler'
@@ -39,7 +47,8 @@ const lab = '/cg/keymaker-lab'
 const userHz = 100
 const sectorBytes = 512
 const cgroupToken = /^(\/[^\s/=]+)=(\d+)$/
-const memoryToken = /^([^\s/=]+)=(\d+)$/
+const memoryToken = /^([^\s/=:]+)=(\d+)$/
+const memoryCounterToken = new RegExp(`^([^\\s/=:]+):(${memoryCounters.join('|')})=(\\d+)$`)
 
 export function vmScript(intervalSeconds: number): string {
   return `while :; do
@@ -51,6 +60,12 @@ awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^[rw]bytes=/) { split($i, kv, "="); t
 awk '/^some/ { split($2, kv, "="); printf "%s ", kv[2] }' /proc/pressure/cpu /proc/pressure/io
 others=0; cgroups=""; for f in /cg/*/cpu.stat; do case "$f" in ${lab}/*) continue ;; esac; usec=$(awk '/^usage_usec/ { print $2 }' "$f"); [ -n "$usec" ] || continue; others=$((others + usec)); d=\${f%/cpu.stat}; cgroups="$cgroups /\${d##*/}=$usec"; done; printf "%s%s " "$others" "$cgroups"
 for f in ${lab}/*/memory.current; do [ -e "$f" ] && printf "%s=%s " "$(basename "$(dirname "$f")")" "$(cat "$f")"; done
+awk '{ n = split(FILENAME, path, "/"); container = path[n - 1]; file = path[n] }
+file == "memory.stat" && $1 == "anon" { printf "%s:anon=%s ", container, $2 }
+file == "memory.events" && ($1 == "max" || $1 == "oom" || $1 == "oom_kill") { printf "%s:%s=%s ", container, $1, $2 }
+file == "memory.pressure" && $1 == "full" { split($5, kv, "="); printf "%s:pressure_full=%s ", container, kv[2] }
+file == "memory.max" { printf "%s:limit=%s ", container, $1 }
+file == "memory.peak" { printf "%s:peak=%s ", container, $1 }' ${lab}/*/memory.stat ${lab}/*/memory.events ${lab}/*/memory.pressure ${lab}/*/memory.max ${lab}/*/memory.peak 2> /dev/null
 echo
 sleep ${String(intervalSeconds)}
 done`
@@ -70,7 +85,13 @@ export function parseVmReading(line: string, at: number): VmReading | undefined 
     )
   const othersUsecByCgroup = entries(cgroupToken)
   const labMemory = entries(memoryToken)
-  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, othersUsec, othersUsecByCgroup, labMemory }
+  const labMemoryCounters: Record<string, MemoryCounters> = {}
+  for (const entry of tokens.slice(8)) {
+    const [, container, counter, value] = memoryCounterToken.exec(entry) ?? []
+    if (container !== undefined && counter !== undefined && value !== undefined)
+      labMemoryCounters[container] = { ...labMemoryCounters[container], [counter]: Number(value) }
+  }
+  return { at, uptimeSeconds, busyTicks, diskSectors, labUsec, labIoBytes, cpuSome, ioSome, othersUsec, othersUsecByCgroup, labMemory, labMemoryCounters }
 }
 
 function othersBetween(previous: VmReading, next: VmReading, seconds: number): { cores: number; busiest: Neighbour | undefined; vanished: boolean } {
@@ -113,6 +134,7 @@ export function vmSamples(readings: readonly VmReading[]): VmSample[] {
         cpuSome: next.cpuSome,
         ioSome: next.ioSome,
         labMemory: next.labMemory,
+        labMemoryCounters: next.labMemoryCounters,
       },
     ]
   })

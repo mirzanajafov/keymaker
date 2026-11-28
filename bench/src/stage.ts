@@ -58,6 +58,19 @@ export function writesNotValidBecause({ failedRequests, dropped }: Pick<WriteCli
 
 export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined
 
+const mib = (bytes: number) => (bytes / 2 ** 20).toFixed(0)
+const allowedStallShare = 0.001
+
+export function generatorNotValidBecause({ generatorMemory, measuredMs }: Pick<QuietRun, 'generatorMemory' | 'measuredMs'>): string | undefined {
+  if (generatorMemory === undefined) return "the load generator's memory wasn't read during the measured part"
+  const { ooms, oomKills, fullStallUsec, anonPeakBytes, limitBytes } = generatorMemory
+  const stallMs = fullStallUsec / 1000
+  const allowedStallMs = allowedStallShare * measuredMs
+  if (ooms === 0 && oomKills === 0 && stallMs <= allowedStallMs) return undefined
+  const limit = limitBytes === undefined ? 'no' : `a ${mib(limitBytes)} MiB`
+  return `the load generator ran short of memory (${String(ooms)} OOMs, ${String(oomKills)} OOM kills, ${stallMs.toFixed(1)} ms with every task stalled against ${allowedStallMs.toFixed(1)} ms allowed, ${mib(anonPeakBytes)} MiB anonymous under ${limit} limit)`
+}
+
 export function databaseOf(server: Exclude<Server, 'bare'>): string {
   if ('bprototype' in server) return bPrototypeDatabase
   return 'spicedb' in server ? spiceDbDatabase : runDatabase

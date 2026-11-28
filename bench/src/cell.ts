@@ -7,7 +7,7 @@ import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
 import { type SpiceDbArm, spiceDbSettingsOf } from './spicedb-arms.ts'
 import type { SpiceDbStats } from './spicedb-metrics.ts'
-import { type Accounting, accounted, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
+import { type Accounting, accounted, generatorNotValidBecause, joinedReasons, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
 import { type Latency, latencyOf, type RunStats } from './stats.ts'
 import { onAdmin } from './templates.ts'
 
@@ -135,7 +135,7 @@ export async function runCell(
     result: {
       ...base,
       cell,
-      valid: notValidBecause(client, serverStatsMissing(summaries)) === undefined,
+      valid: joinedReasons([notValidBecause(client, serverStatsMissing(summaries)), generatorNotValidBecause(served.quiet)]) === undefined,
       client,
       ...summaries,
       postgres: { ...base.postgres, settings: Object.fromEntries(measured.settings.map(({ name, setting }) => [name, setting])) },

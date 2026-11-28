@@ -27,13 +27,23 @@ import {
 import { fieldsOf } from './json.ts'
 import { type ClientResult, type FreshClient, type Freshness, orgAskingOf, type OrgCell, type OrgClient, questionsFor, runOrg, type WriteClient } from './k6.ts'
 import { type Lab, serviceToken, serviceUrl } from './lab.ts'
-import type { StepReading } from './ladder.ts'
+import { generatorReading, type StepReading } from './ladder.ts'
 import { rawPath } from './paths.ts'
 import type { CacheOccupancy } from '@keymaker/service/check/checker'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { type SpiceDbArm, spiceDbSettingsOf } from './spicedb-arms.ts'
-import { accounted, joinedReasons, measuredOn, notValidBecause, onServer, servedBy, type Server, writesNotValidBecause } from './stage.ts'
+import {
+  accounted,
+  generatorNotValidBecause,
+  joinedReasons,
+  measuredOn,
+  notValidBecause,
+  onServer,
+  servedBy,
+  type Server,
+  writesNotValidBecause,
+} from './stage.ts'
 import type { Level, RunStats } from './stats.ts'
 import { orgReads, type OrgSizes, orgWorldName } from './worlds.ts'
 
@@ -228,9 +238,9 @@ export function orgNotValidBecause(
 }
 
 export function orgStepReading(result: OrgResult): StepReading {
-  const { cell, writes, checks, fresh, generatorCores } = result
+  const { cell, writes, checks, fresh, generatorCores, quiet } = result
   return {
-    notValid: orgNotValidBecause({ writes, reads: checks, fresh }, cell, serverStatsMissing(result)),
+    ...generatorReading(orgNotValidBecause({ writes, reads: checks, fresh }, cell, serverStatsMissing(result)), quiet),
     p99Ms: checks?.p99Ms ?? Number.NaN,
     generatorCores,
   }
@@ -257,7 +267,7 @@ export async function runOrgCell(
       ...servedRunOf(lab.commit, startedAt, served),
       cell,
       ...summaries,
-      valid: orgNotValidBecause(client, cell, serverStatsMissing(summaries)) === undefined,
+      valid: joinedReasons([orgNotValidBecause(client, cell, serverStatsMissing(summaries)), generatorNotValidBecause(served.quiet)]) === undefined,
       allowedShare: allowedShareOf(questions, asking, 'plain'),
       checks: client.reads,
       writes: { ...client.writes, perSecond: client.writes.requests / cell.seconds },

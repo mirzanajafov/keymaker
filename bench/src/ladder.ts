@@ -1,11 +1,13 @@
 import { type CellResult, serverStatsMissing } from './cell.ts'
 import { generatorCpus } from './lab.ts'
-import { notValidBecause } from './stage.ts'
+import type { QuietRun } from './sampling.ts'
+import { generatorNotValidBecause, joinedReasons, notValidBecause } from './stage.ts'
 
 export interface StepReading {
   notValid: string | undefined
   p99Ms: number
   generatorCores: number
+  generatorShortOfMemory: boolean
 }
 
 export type ClimbOutcome =
@@ -14,8 +16,17 @@ export type ClimbOutcome =
 const kneeFactor = 3
 const saturatedShare = 0.9
 
+export function generatorReading(notValid: string | undefined, quiet: QuietRun): Pick<StepReading, 'notValid' | 'generatorShortOfMemory'> {
+  const shortOfMemory = generatorNotValidBecause(quiet)
+  return { notValid: joinedReasons([notValid, shortOfMemory]), generatorShortOfMemory: shortOfMemory !== undefined }
+}
+
 export function stepReading(result: CellResult): StepReading {
-  return { notValid: notValidBecause(result.client, serverStatsMissing(result)), p99Ms: result.client.p99Ms, generatorCores: result.generatorCores }
+  return {
+    ...generatorReading(notValidBecause(result.client, serverStatsMissing(result)), result.quiet),
+    p99Ms: result.client.p99Ms,
+    generatorCores: result.generatorCores,
+  }
 }
 
 export function kneeReason(step: StepReading, bestP99Ms: number | undefined): string | undefined {
@@ -33,7 +44,9 @@ export async function climb(rates: readonly number[], step: (rate: number) => Pr
     const reading = await step(rate)
     if (reading === undefined) return { kind: 'contaminated', rate }
     const reason = kneeReason(reading, bestP99Ms)
-    if (reason !== undefined) return { kind: 'knee', rate, reason, byGenerator: reading.generatorCores >= saturatedShare * generatorCpus, heldRate }
+    if (reason !== undefined) {
+      return { kind: 'knee', rate, reason, byGenerator: reading.generatorShortOfMemory || reading.generatorCores >= saturatedShare * generatorCpus, heldRate }
+    }
     heldRate = rate
     bestP99Ms = Math.min(bestP99Ms ?? reading.p99Ms, reading.p99Ms)
   }
