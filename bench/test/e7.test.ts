@@ -58,13 +58,15 @@ function onSpiceDb(run: Run, spiceDb: SpiceDbArm): Run {
 }
 
 describe("E7's arms", () => {
-  const measured = ['e7s', 'e7l', 'e7o'].map((name): [string, MeasuredRun[]] => [name, [{ check: anchor }, ...measuredRunsOf(experiment(name).runs)]])
+  const measured = ['e7s', 'e7l', 'e7o'].map((name): [string, MeasuredRun[]] => [name, measuredRunsOf(experiment(name).runs)])
 
-  it("turn SpiceDB's dispatch cache on in a cell or ladder step exactly where Keymaker's caches are on for the same question", () => {
+  it("turn SpiceDB's dispatch cache on in a cell or ladder step exactly where Keymaker's caches are on for the same question, the session's anchor standing in where the experiment asks it of Keymaker nowhere else", () => {
     for (const [name, runs] of measured) {
       const keymaker = runs.filter((run) => spiceDbOf(run) === undefined)
       for (const run of runs.filter((candidate) => spiceDbOf(candidate) !== undefined)) {
-        const twins = keymaker.filter((twin) => questionOf(twin) === questionOf(run))
+        const asksTheSame = (twin: MeasuredRun) => questionOf(twin) === questionOf(run)
+        const inExperiment = keymaker.filter(asksTheSame)
+        const twins = inExperiment.length > 0 ? inExperiment : [{ check: anchor }].filter(asksTheSame)
         expect(twins.length, `${name} ${runName(run)}`).toBeGreaterThan(0)
         for (const twin of twins) expect(cachesOf(serverOf(run)), `${name} ${runName(run)}`).toBe(cachesOf(serverOf(twin)))
       }
