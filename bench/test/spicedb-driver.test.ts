@@ -153,6 +153,15 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
     expect(() => parseSpiceDbMetrics(without('pgxpool_acquire_count{db_name="spicedb",pool_usage="write"}'))).toThrow('no pgxpool_acquire_count')
     expect(() => parseSpiceDbMetrics('process_cpu_seconds_total')).toThrow("isn't a sample")
   })
+
+  it('read the counters every run must have, none of them zero, from the whole page SpiceDB served at the edge of a gate run', () => {
+    const recorded: unknown = JSON.parse(readFileSync(new URL('./recordings/spicedb-metrics.json', import.meta.url), 'utf8'))
+    if (!Array.isArray(recorded) || !recorded.every((line) => typeof line === 'string')) throw new Error("the SpiceDB metrics recording isn't a list of lines")
+    const { cpuSeconds, checks, datastoreQueries, reflectionsStarted, pools } = parseSpiceDbMetrics(recorded.join('\n'))
+
+    expect({ cpuSeconds, checks, datastoreQueries, reflectionsStarted }).toEqual({ cpuSeconds: 2, checks: 201, datastoreQueries: 282, reflectionsStarted: 251 })
+    expect([pools.read.acquires, pools.write.acquires]).toEqual([84, 19])
+  })
 })
 
 describe('a SpiceDB run', () => {
