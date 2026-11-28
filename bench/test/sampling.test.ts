@@ -143,6 +143,7 @@ describe('judging a start', () => {
     othersUsec: 0,
     othersUsecByCgroup: {},
     labMemory: {},
+    labMemoryCounters: {},
   })
 
   it('waits for samples taken after the look began, and gives up on a sampler that has none', async () => {

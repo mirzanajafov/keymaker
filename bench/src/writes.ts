@@ -4,7 +4,7 @@ import { type ClientResult, type Latencies, runWrites, type WriteEdges, type Wri
 import { adminUrl, type Lab } from './lab.ts'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
-import { accounted, databaseOf, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
+import { accounted, databaseOf, generatorNotValidBecause, measuredOn, notValidBecause, type Server, writesNotValidBecause } from './stage.ts'
 import { type Latency, latencyOf, statsDuring } from './stats.ts'
 import { onAdmin } from './templates.ts'
 import { writeWorld } from './worlds.ts'
@@ -100,7 +100,8 @@ export async function runWriteCell(
       valid:
         writesNotValidBecause(writes) === undefined &&
         (cell.readsRate === undefined || (reads !== undefined && notValidBecause(reads, false) === undefined)) &&
-        service !== undefined,
+        service !== undefined &&
+        generatorNotValidBecause(served.quiet) === undefined,
       writes: { ...writes, perSecond: writes.requests / cell.seconds, timedOutShare: writes.timedOut / writes.requests },
       reads,
       wal: { ...measured.wal, flushesPerWrite: writes.succeededWholeRun > 0 ? measured.wal.flushes / writes.succeededWholeRun : undefined },

@@ -87,7 +87,8 @@ services:
     entrypoint: [sleep, infinity]
     cgroup_parent: /keymaker-lab
     cpuset: "12-15"
-    mem_limit: 1536m
+    mem_limit: ${K6_MEMORY:-1536m}
+    memswap_limit: ${K6_MEMORY_SWAP:-${K6_MEMORY:-1536m}}
     volumes:
       - ./k6:/scripts:ro
       - ./raw:/raw

@@ -19,7 +19,7 @@ import { orgServer } from './org.ts'
 import type { Sampling } from './sampling.ts'
 import type { Scripted } from './scripts.ts'
 import { documentsHeld, spiceDbClient, touchInSpiceDb } from './spicedb.ts'
-import { accounted, databaseOf, joinedReasons, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
+import { accounted, databaseOf, generatorNotValidBecause, joinedReasons, measuredOn, notValidBecause, servedBy, type Server } from './stage.ts'
 import type { RunStats } from './stats.ts'
 import { databaseUrl, onAdmin } from './templates.ts'
 
@@ -120,7 +120,7 @@ export async function runHotCell(
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} of the hot ${cell.target}'s checks unlike the oracle`)
   const { warmUp, bursts, ...checks } = client
   const summaries = serverSummariesOf(server, served.measured)
-  const notValid = hotNotValidBecause(client, cell.target, serverStatsMissing(summaries))
+  const notValid = joinedReasons([hotNotValidBecause(client, cell.target, serverStatsMissing(summaries)), generatorNotValidBecause(served.quiet)])
   return {
     result: {
       ...servedRunOf(lab.commit, startedAt, served),

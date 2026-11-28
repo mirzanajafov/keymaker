@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { clockReference, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
+import { clockReference, type ContainerMemory, labBusyCores, noiseDuring, quietDuring, quietLimits, type RunQuiet, sessionVerdict } from '../src/quiet.ts'
+import type { QuietRun } from '../src/sampling.ts'
+import { generatorNotValidBecause } from '../src/stage.ts'
 import { parseVmReading, type VmSample, vmSamples } from '../src/vm.ts'
 import type { WindowsSample, WindowsState } from '../src/windows.ts'
 
@@ -27,6 +29,7 @@ const aVmSample = (at: number, overrides: Partial<VmSample> = {}): VmSample => (
   cpuSome: 0.5,
   ioSome: 0.5,
   labMemory: {},
+  labMemoryCounters: {},
   ...overrides,
 })
 
@@ -78,6 +81,50 @@ describe('a run on a quiet laptop', () => {
       outsideVmMaxPercent: 6,
       labMemoryPeak: { keymaker: 300, postgres: 50 },
     })
+  })
+
+  it("counts each lab container's limit hits, OOMs and stalls from the reading before the run to its last inside, and keeps its largest anonymous memory", () => {
+    const counters = (anon: number, max: number, oomKill: number, stall: number) => ({
+      k6: { anon, max, oom: 0, oom_kill: oomKill, pressure_full: stall, limit: 3 * 2 ** 30, peak: anon + 2000 },
+    })
+    const quiet = quietDuring(
+      [],
+      [
+        aVmSample(0, { labMemoryCounters: counters(100, 4, 0, 1000) }),
+        aVmSample(5000, { labMemoryCounters: counters(900, 6, 0, 1000) }),
+        aVmSample(10_000, { labMemoryCounters: counters(700, 9, 1, 413_000) }),
+        aVmSample(15_000, { labMemoryCounters: counters(5000, 99, 2, 999_000) }),
+      ],
+      { startedAt: 0, endedAt: 10_000 },
+      intervalMs,
+    )
+
+    expect(quiet.labMemoryPressure).toEqual({
+      k6: { limitBytes: 3 * 2 ** 30, anonPeakBytes: 900, peakSinceStartBytes: 2700, limitHits: 5, ooms: 0, oomKills: 1, fullStallUsec: 412_000 },
+    })
+  })
+
+  it('keeps a run whose load generator only reached its limit, page cache taken back there, and refuses one with an OOM, a kill or a stall, or with no reading of it', () => {
+    const memory = (overrides: Partial<ContainerMemory>): Pick<QuietRun, 'generatorMemory'> => ({
+      generatorMemory: {
+        limitBytes: 1536 * 2 ** 20,
+        anonPeakBytes: 1400 * 2 ** 20,
+        peakSinceStartBytes: 1536 * 2 ** 20,
+        limitHits: 0,
+        ooms: 0,
+        oomKills: 0,
+        fullStallUsec: 0,
+        ...overrides,
+      },
+    })
+
+    expect(generatorNotValidBecause(memory({ limitHits: 40 }))).toBeUndefined()
+    expect(generatorNotValidBecause(memory({ limitHits: 37, fullStallUsec: 412_000 }))).toBe(
+      'the load generator ran short of memory (0 OOMs, 0 OOM kills, 412.0 ms with every task stalled, 1400 MiB anonymous under a 1536 MiB limit)',
+    )
+    expect(generatorNotValidBecause(memory({ oomKills: 1 }))).toContain('1 OOM kills')
+    expect(generatorNotValidBecause(memory({ ooms: 2, limitBytes: undefined }))).toContain('under no limit')
+    expect(generatorNotValidBecause({ generatorMemory: undefined })).toBe("the load generator's memory wasn't read during the measured part")
   })
 
   it('has no noise when every reading is under its limit', () => {
