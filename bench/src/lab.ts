@@ -27,7 +27,7 @@ export interface Lab {
   startBPrototype(database: string, poolSize?: number): Promise<void>
   stopBPrototype(): Promise<void>
   migrateSpiceDb(database: string): Promise<void>
-  startSpiceDb(database: string, settings?: SpiceDbSettings): Promise<void>
+  startSpiceDb(database: string, environment?: Record<string, string>): Promise<void>
   stopSpiceDb(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
   clockOffset(service: Serving): Promise<ClockOffset>
@@ -233,12 +233,8 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     migrateSpiceDb: async (database) => {
       await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head'], { DATABASE: database })
     },
-    startSpiceDb: async (database, settings) => {
-      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], {
-        DATABASE: database,
-        SERVICE_TOKEN: serviceToken,
-        ...(settings === undefined ? {} : spiceDbEnvironment(settings)),
-      })
+    startSpiceDb: async (database, environment = {}) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], { DATABASE: database, SERVICE_TOKEN: serviceToken, ...environment })
       await waitFor('spicedb', () =>
         fetch(`${spiceDbGatewayUrl}/healthz`).then(
           ({ ok }) => ok,

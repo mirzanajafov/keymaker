@@ -8,6 +8,7 @@ import { spiceDbEnvironment } from '../src/lab.ts'
 import { orgServer } from '../src/org.ts'
 import { checksScript, hotScript, inspectedScripts, orgScript } from '../src/scripts.ts'
 import { cellName, orgName } from '../src/session-rules.ts'
+import { bulkImportEnvironment } from '../src/spicedb.ts'
 import { keymakerCacheBudgetBytes, type SpiceDbArm } from '../src/spicedb-arms.ts'
 import { parseSpiceDbMetrics, spiceDbStatsDuring } from '../src/spicedb-metrics.ts'
 import { aCell, anOrgCell, aSpiceDbSummary } from './builders.ts'
@@ -204,8 +205,10 @@ describe('a SpiceDB run', () => {
     })
   })
 
-  it('declares each of those variables in the compose file without a value, so compose passes one on only when the lab sets it, never as an empty string SpiceDB would read as 0', () => {
-    for (const name of Object.keys(spiceDbEnvironment(everySetting))) expect(spiceDbService).toMatch(new RegExp(`\\n {6}${name}:\\n`))
+  it("declares each of those variables and the bulk import's timeout in the compose file without a value, so compose passes one on only when the lab sets it, never as an empty string SpiceDB would read as 0", () => {
+    for (const name of Object.keys({ ...spiceDbEnvironment(everySetting), ...bulkImportEnvironment })) {
+      expect(spiceDbService).toMatch(new RegExp(`\\n {6}${name}:\\n`))
+    }
   })
 
   it('starts SpiceDB with telemetry off and warnings only, so it neither calls out nor writes a line for every call it serves', () => {

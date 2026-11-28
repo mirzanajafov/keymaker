@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { adminUrl, bPrototypeUrl, serviceToken, serviceUrl, withLab } from './lab.ts'
-import { loadIntoSpiceDb, spiceDbAddress } from './spicedb.ts'
+import { bulkImportEnvironment, loadIntoSpiceDb, spiceDbAddress } from './spicedb.ts'
 import {
   bPrototypeTemplateName,
   type BuildTarget,
@@ -35,7 +35,7 @@ await withLab(
     const spiceDb: ServiceForLoading = {
       start: async ({ name }) => {
         await lab.migrateSpiceDb(name)
-        await lab.startSpiceDb(name)
+        await lab.startSpiceDb(name, bulkImportEnvironment)
         return spiceDbAddress
       },
       stop: () => lab.stopSpiceDb(),
