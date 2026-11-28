@@ -1,4 +1,5 @@
 import { defaultQuantumMs } from '@keymaker/service/config'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { answeredAs, orgCheck } from '../k6/keys.ts'
 import { answerOf, checkRequestOf, consistencyOf, writeRequestOf, writtenTokenOf } from '../k6/spicedb-messages.ts'
@@ -12,6 +13,7 @@ import { parseSpiceDbMetrics, spiceDbStatsDuring } from '../src/spicedb-metrics.
 import { aCell, anOrgCell } from './builders.ts'
 
 const grpc: SpiceDbArm = { transport: 'grpc', setup: 'matched' }
+const everySetting = { quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 }
 
 describe("SpiceDB's view of a question", () => {
   it('asks about the same object, permission and subject, a userset subject kept whole', () => {
@@ -174,23 +176,26 @@ describe('a SpiceDB run', () => {
     expect(cellServer({ ...aCell('depth-8', 'denied'), spiceDb: grpc })).toMatchObject({ spicedb: { settings: { quantumMs: defaultQuantumMs } } })
   })
 
-  it('hands those settings to the lab as the variables the compose file passes on to SpiceDB, empty where SpiceDB keeps its default', () => {
-    expect(
-      spiceDbEnvironment({ quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 }),
-    ).toEqual({
-      QUANTUM: '1000ms',
-      DISPATCH_CACHE: 'true',
-      DISPATCH_CACHE_MAX_COST: '149200000',
-      READ_CONNECTIONS: '10',
-      MAX_STALENESS: '0',
+  it("hands SpiceDB only the settings an arm sets, under SpiceDB's own names, so whatever an arm leaves unset is never passed at all", () => {
+    expect(spiceDbEnvironment(everySetting)).toEqual({
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '1000ms',
+      SPICEDB_DISPATCH_CACHE_ENABLED: 'true',
+      SPICEDB_DISPATCH_CACHE_MAX_COST: '149200000',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN: '10',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN: '10',
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT: '0',
     })
     expect(spiceDbEnvironment({ quantumMs: 5000, dispatchCache: true })).toEqual({
-      QUANTUM: '5000ms',
-      DISPATCH_CACHE: 'true',
-      DISPATCH_CACHE_MAX_COST: '',
-      READ_CONNECTIONS: '',
-      MAX_STALENESS: '',
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '5000ms',
+      SPICEDB_DISPATCH_CACHE_ENABLED: 'true',
     })
+  })
+
+  it('declares each of those variables in the compose file without a value, so compose passes one on only when the lab sets it, never as an empty string SpiceDB would read as 0', () => {
+    const compose = readFileSync(new URL('../docker-compose.lab.yml', import.meta.url), 'utf8')
+    const [service = ''] = /\n {2}spicedb:\n(?: {4}.*\n)*/.exec(compose) ?? []
+
+    for (const name of Object.keys(spiceDbEnvironment(everySetting))) expect(service).toMatch(new RegExp(`\\n {6}${name}:\\n`))
   })
 
   it("refuses what SpiceDB can't do: a group index or deduplication off", () => {
