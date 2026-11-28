@@ -10,6 +10,7 @@ import type { Question } from './worlds.ts'
 
 export const spiceDbAddress = '127.0.0.1:3175'
 const relationshipsPerMessage = 1000
+export const bulkImportEnvironment = { SPICEDB_STREAMING_API_RESPONSE_DELAY_TIMEOUT: '10m' }
 
 const fullyConsistent = v1.Consistency.create({ requirement: { oneofKind: 'fullyConsistent', fullyConsistent: true } })
 

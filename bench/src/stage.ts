@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow, type WriteClient } from './k6.ts'
-import { adminUrl, type Lab, type Serving, type SpiceDbSettings, type Switches, withCleanup } from './lab.ts'
+import { adminUrl, type Lab, type Serving, type SpiceDbSettings, spiceDbEnvironment, type Switches, withCleanup } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
@@ -82,7 +82,7 @@ async function start(lab: Lab, server: Server): Promise<void> {
   }
   if ('spicedb' in server) {
     await cloneWorld(adminUrl, spiceDbTemplateName(server.spicedb.world), spiceDbDatabase)
-    await lab.startSpiceDb(spiceDbDatabase, server.spicedb.settings)
+    await lab.startSpiceDb(spiceDbDatabase, spiceDbEnvironment(server.spicedb.settings))
     return
   }
   await cloneWorld(adminUrl, templateName(server.service.world), runDatabase)
