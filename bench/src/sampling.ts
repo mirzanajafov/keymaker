@@ -49,7 +49,7 @@ export interface Waiting {
   say: (line: string) => void
 }
 
-export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak' | 'labMemoryPressure' | 'outsidePeak'> {
+export interface QuietRun extends Omit<RunQuiet, 'labMemoryPeak' | 'labContainerMemory' | 'outsidePeak'> {
   memoryPeakBytes: Record<string, number>
   generatorMemory: ContainerMemory | undefined
   noise: string[]
@@ -170,14 +170,14 @@ export async function quietOfRun(
   referenceProcessorPerformance?: number,
 ): Promise<{ quiet: QuietRun; outsidePeak: OutsidePeak | undefined }> {
   await sampledPast(sampling, window.endedAt)
-  const { labMemoryPeak, labMemoryPressure, outsidePeak, ...quiet } = quietDuring(
+  const { labMemoryPeak, labContainerMemory, outsidePeak, ...quiet } = quietDuring(
     sampling.windows.samples,
     vmSamples(sampling.vm.samples),
     window,
     sampleEverySeconds * 1000,
   )
   const services = await labServices()
-  const generator = Object.entries(labMemoryPressure).find(([id]) => services[id] === 'k6')
+  const generator = Object.entries(labContainerMemory).find(([id]) => services[id] === 'k6')
   return {
     quiet: {
       ...quiet,

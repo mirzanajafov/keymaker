@@ -36,7 +36,7 @@ export interface RunQuiet {
   vmCoresMean: number
   vmmemCoresMean: number
   labMemoryPeak: Record<string, number>
-  labMemoryPressure: Record<string, ContainerMemory>
+  labContainerMemory: Record<string, ContainerMemory>
   outsidePeak: OutsidePeak | undefined
 }
 
@@ -50,11 +50,10 @@ export interface ContainerMemory {
   fullStallUsec: number
 }
 
-function memoryDuring(baseline: VmSample | undefined, inside: readonly VmSample[]): Record<string, ContainerMemory> {
-  const last = inside.at(-1)
-  if (last === undefined) return {}
+function memoryDuring(baseline: VmSample | undefined, end: VmSample | undefined, inside: readonly VmSample[]): Record<string, ContainerMemory> {
+  if (end === undefined) return {}
   return Object.fromEntries(
-    Object.entries(last.labMemoryCounters).map(([container, now]) => {
+    Object.entries(end.labMemoryCounters).map(([container, now]) => {
       const was = baseline?.labMemoryCounters[container] ?? {}
       const grown = (counter: keyof typeof now) => (now[counter] ?? 0) - (was[counter] ?? 0)
       return [
@@ -104,8 +103,6 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
   const inside = <T extends { at: number }>(samples: readonly T[]) => samples.filter(({ at }) => at - intervalMs >= startedAt && at <= endedAt)
   const windowsInside = inside(windows)
   const vmInside = inside(vm)
-  const firstInside = vmInside[0]
-  const baseline = firstInside === undefined ? undefined : (vm[vm.indexOf(firstInside) - 1] ?? firstInside)
   const labMemoryPeak: Record<string, number> = {}
   for (const { labMemory } of vmInside) for (const [id, bytes] of Object.entries(labMemory)) labMemoryPeak[id] = Math.max(labMemoryPeak[id] ?? 0, bytes)
   const [peak] = [...vmInside].sort((a, b) => b.othersCores - a.othersCores)
@@ -124,7 +121,11 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
     vmCoresMean: mean(vmInside.map(({ vmCores }) => vmCores)),
     vmmemCoresMean: mean(windowsInside.map(({ vmCores }) => vmCores)),
     labMemoryPeak,
-    labMemoryPressure: memoryDuring(baseline, vmInside),
+    labContainerMemory: memoryDuring(
+      vm.findLast(({ at }) => at <= startedAt),
+      vm.find(({ at }) => at >= endedAt),
+      vmInside,
+    ),
     outsidePeak:
       peak === undefined
         ? undefined
@@ -142,7 +143,7 @@ export function clockReference(cellClock: number | undefined, busyCores: number)
 
 const holding = (checks: readonly (readonly [boolean, string])[]) => checks.flatMap(([broken, reason]) => (broken ? [reason] : []))
 
-export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak' | 'labMemoryPressure' | 'outsidePeak'>, referenceProcessorPerformance?: number): string[] {
+export function noiseDuring(quiet: Omit<RunQuiet, 'labMemoryPeak' | 'labContainerMemory' | 'outsidePeak'>, referenceProcessorPerformance?: number): string[] {
   const fewest = Math.min(quiet.windowsSamples, quiet.vmSamples)
   if (fewest < quietLimits.minSamples) return [`only ${String(fewest)} samples fell inside the run, and its means count from ${String(quietLimits.minSamples)}`]
   if (quiet.othersVanishedSamples > 0) return ['a cgroup outside the lab went away during the run, so the load outside the lab in its last interval is unknown']
