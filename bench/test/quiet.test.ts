@@ -120,21 +120,36 @@ describe('a run on a quiet laptop', () => {
 
     expect(quiet.vmSamples).toBe(1)
     expect(quiet.labContainerMemory.k6?.fullStallUsec).toBe(300_000)
-    expect(generatorNotValidBecause({ generatorMemory: quiet.labContainerMemory.k6 })).toContain('300.0 ms with every task stalled')
+    expect(quiet.measuredMs).toBe(10_000)
+    expect(generatorNotValidBecause({ generatorMemory: quiet.labContainerMemory.k6, measuredMs: quiet.measuredMs })).toContain(
+      '300.0 ms with every task stalled against 10.0 ms allowed',
+    )
   })
 
-  it('keeps a run whose load generator only reached its limit, page cache taken back there, and refuses one with an OOM, a kill or a stall, or with no reading of it', () => {
+  it('keeps a run whose load generator only reached its limit, page cache taken back there, and refuses one with an OOM, a kill or no reading of it', () => {
     const memory = (overrides: Partial<ContainerMemory>) => ({
       generatorMemory: aGeneratorMemory({ limitBytes: 1536 * 2 ** 20, anonPeakBytes: 1400 * 2 ** 20, ...overrides }),
+      measuredMs: 70_000,
     })
 
     expect(generatorNotValidBecause(memory({ limitHits: 40 }))).toBeUndefined()
-    expect(generatorNotValidBecause(memory({ limitHits: 37, fullStallUsec: 412_000 }))).toBe(
-      'the load generator ran short of memory (0 OOMs, 0 OOM kills, 412.0 ms with every task stalled, 1400 MiB anonymous under a 1536 MiB limit)',
-    )
     expect(generatorNotValidBecause(memory({ oomKills: 1 }))).toContain('1 OOM kills')
     expect(generatorNotValidBecause(memory({ ooms: 2, limitBytes: undefined }))).toContain('under no limit')
-    expect(generatorNotValidBecause({ generatorMemory: undefined })).toBe("the load generator's memory wasn't read during the measured part")
+    expect(generatorNotValidBecause({ generatorMemory: undefined, measuredMs: 70_000 })).toBe(
+      "the load generator's memory wasn't read during the measured part",
+    )
+  })
+
+  it('refuses a run only once every task of the load generator stalled on memory for more than a thousandth of the measured part', () => {
+    const stalled = (fullStallUsec: number) => generatorNotValidBecause({ generatorMemory: aGeneratorMemory({ fullStallUsec }), measuredMs: 70_000 })
+
+    expect(stalled(69_999)).toBeUndefined()
+    expect(stalled(70_000)).toBeUndefined()
+    expect(stalled(70_001)).toContain('70.0 ms with every task stalled against 70.0 ms allowed')
+    expect(stalled(4000)).toBeUndefined()
+    expect(stalled(343_500)).toBe(
+      'the load generator ran short of memory (0 OOMs, 0 OOM kills, 343.5 ms with every task stalled against 70.0 ms allowed, 600 MiB anonymous under a 3072 MiB limit)',
+    )
   })
 
   it('has no noise when every reading is under its limit', () => {

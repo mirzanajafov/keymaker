@@ -22,6 +22,7 @@ export interface Window {
 }
 
 export interface RunQuiet {
+  measuredMs: number
   windowsSamples: number
   vmSamples: number
   processorPerformanceMean: number
@@ -107,6 +108,7 @@ export function quietDuring(windows: readonly WindowsSample[], vm: readonly VmSa
   for (const { labMemory } of vmInside) for (const [id, bytes] of Object.entries(labMemory)) labMemoryPeak[id] = Math.max(labMemoryPeak[id] ?? 0, bytes)
   const [peak] = [...vmInside].sort((a, b) => b.othersCores - a.othersCores)
   return {
+    measuredMs: endedAt - startedAt,
     windowsSamples: windowsInside.length,
     vmSamples: vmInside.length,
     processorPerformanceMean: mean(windowsInside.map(({ processorPerformance }) => processorPerformance)),

@@ -114,6 +114,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
     service: { checks: 3500, evaluation: latency, queriesPerCheck: 8, poolWait: latency, eventLoopDelay: latency, cache: {}, cpuSeconds: 2, memoryBytes: 1e8 },
     spiceDb: undefined,
     quiet: {
+      measuredMs: 70_000,
       windowsSamples: 13,
       vmSamples: 13,
       processorPerformanceMean: 120,
