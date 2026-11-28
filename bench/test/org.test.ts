@@ -152,9 +152,9 @@ describe("E4's cells", () => {
   })
 
   it('serve each hot cell at a 1 s quantum with the caches and the index on, and deduplication as the cell asks', () => {
-    expect([true, false].map((dedup) => hotServer({ target: 'folder', dedup }).service.switches)).toEqual([
-      { checkCaches: true, groupMode: 'index', checkDedup: true, quantumMs: 1000 },
-      { checkCaches: true, groupMode: 'index', checkDedup: false, quantumMs: 1000 },
+    expect([true, false].map((dedup) => hotServer({ target: 'folder', dedup }))).toEqual([
+      { service: { world: 'org-1', switches: { checkCaches: true, groupMode: 'index', checkDedup: true, quantumMs: 1000 } } },
+      { service: { world: 'org-1', switches: { checkCaches: true, groupMode: 'index', checkDedup: false, quantumMs: 1000 } } },
     ])
   })
 

@@ -12,16 +12,17 @@ import { orgNeedsOfCells, orgQuestionsIn, type OrgResult, orgUntilQuiet } from '
 import { rawPath } from './paths.ts'
 import { scripted } from './scripts.ts'
 import { type Sampling, shortestRunSeconds, waitUntilQuiet, withSampling } from './sampling.ts'
+import type { SpiceDbArm } from './spicedb-arms.ts'
 import type { RunStats } from './stats.ts'
 import { smallWorld } from './worlds.ts'
 import { type WriteResult, writePoolSize, writesUntilQuiet } from './writes.ts'
 
 const usage = [
-  'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte]',
+  'usage: once.ts --world <name> [--subject allowed|denied] [--rate <checks a second>] [--seconds <n>] [--no-caches] [--group-mode index|walk|cte] [--quantum <ms>] [--spicedb grpc|http [--shipped]]',
   '   or: once.ts --writers <n> [--tuples <per write>] [--scheme a|b] [--reads <checks a second>] [--seconds <n>]',
   '   or: once.ts --churn members|nesting --world <name> [--seconds <n>]',
-  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--fresh <percent of checks after a write of their own>] [--no-dedup] [--seconds <n>]`,
-  '   or: once.ts --hot document|folder [--no-dedup]',
+  `   or: once.ts --org [--rate <checks a second, a multiple of ${String(orgChecksPerWrite)}>] [--quantum <ms, 0 for fully consistent>] [--fresh <percent of checks after a write of their own>] [--no-dedup] [--seconds <n>] [--spicedb grpc|http [--shipped]]`,
+  '   or: once.ts --hot document|folder [--no-dedup] [--spicedb grpc|http [--shipped]]',
 ].join('\n')
 
 function positive(raw: string, what: string): number {
@@ -47,6 +48,8 @@ const { values } = parseArgs({
     quantum: { type: 'string' },
     fresh: { type: 'string' },
     dedup: { type: 'boolean' },
+    spicedb: { type: 'string' },
+    shipped: { type: 'boolean' },
   },
   allowNegative: true,
 })
@@ -60,18 +63,31 @@ function refuseGiven(options: readonly Option[], why: string): void {
   if (given.length > 0) throw new Error(`${given.join(', ')}: ${why}\n${usage}`)
 }
 
+function spiceDbAsked(): { spiceDb?: SpiceDbArm } {
+  if (values.spicedb === undefined) {
+    refuseGiven(['shipped'], 'only for a run SpiceDB serves, with --spicedb')
+    return {}
+  }
+  const transport = values.spicedb
+  if (transport !== 'grpc' && transport !== 'http') throw new Error(`--spicedb must be grpc or http\n${usage}`)
+  return { spiceDb: { transport, setup: values.shipped === true ? 'shipped' : 'matched' } }
+}
+
 function aCell(): Cell {
-  refuseGiven(['tuples', 'scheme', 'reads'], 'only for a write run, with --writers')
+  refuseGiven(['tuples', 'scheme', 'reads', 'fresh', 'dedup'], 'not for a check cell')
   if (values.world === undefined) throw new Error(usage)
   const subject = values.subject ?? 'allowed'
   if (subject !== 'allowed' && subject !== 'denied') throw new Error(`--subject must be allowed or denied\n${usage}`)
-  const groupMode = groupModes.find((mode) => mode === (values['group-mode'] ?? 'index'))
+  const served = spiceDbAsked()
+  const groupMode = groupModes.find((mode) => mode === (values['group-mode'] ?? (served.spiceDb === undefined ? 'index' : 'walk')))
   if (groupMode === undefined) throw new Error(`--group-mode must be one of ${groupModes.join(', ')}\n${usage}`)
-  return { world: values.world, subject, rate: positive(values.rate ?? '100', '--rate'), seconds, switches: { checkCaches: values.caches ?? true, groupMode } }
+  const quantum = values.quantum === undefined ? {} : { quantumMs: positive(values.quantum, '--quantum') }
+  const switches = { checkCaches: values.caches ?? true, groupMode, ...quantum }
+  return { world: values.world, subject, rate: positive(values.rate ?? '100', '--rate'), seconds, switches, ...served }
 }
 
 function aWriteLoad(writers: string): WriteLoad {
-  refuseGiven(['world', 'subject', 'rate', 'caches', 'group-mode'], 'only for a check cell, without --writers')
+  refuseGiven(['world', 'subject', 'rate', 'caches', 'group-mode', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped'], 'not for a write run')
   const load = { writers: positive(writers, '--writers'), tuplesPerWrite: positive(values.tuples ?? '10', '--tuples'), seconds }
   if (load.writers > writePoolSize) throw new Error(`--writers can be at most ${String(writePoolSize)}, the pool both servers get in a write run\n${usage}`)
   const scheme = values.scheme ?? 'a'
@@ -85,7 +101,7 @@ function aWriteLoad(writers: string): WriteLoad {
 
 function aChurnLoad(churn: string): ChurnLoad {
   refuseGiven(
-    ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads'],
+    ['subject', 'rate', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'quantum', 'fresh', 'dedup', 'spicedb', 'shipped'],
     'not for a churn run, which takes only --world and --seconds',
   )
   const mode = churnModeOf(churn)
@@ -98,10 +114,11 @@ function aChurnLoad(churn: string): ChurnLoad {
 function anOrgCell(): OrgCell {
   refuseGiven(
     ['world', 'subject', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'hot'],
-    'not for an org run, which takes only --rate, --quantum, --fresh, --no-dedup and --seconds',
+    'not for an org run, which takes only --rate, --quantum, --fresh, --no-dedup, --seconds and --spicedb',
   )
   const quantum = values.quantum ?? '1000'
   return {
+    ...spiceDbAsked(),
     rate: positive(values.rate ?? '100', '--rate'),
     seconds,
     freshness: quantum === '0' ? 'fully_consistent' : { quantumMs: positive(quantum, '--quantum') },
@@ -114,11 +131,11 @@ function anOrgCell(): OrgCell {
 function aHotCell(asked: string): HotCell {
   refuseGiven(
     ['world', 'subject', 'rate', 'seconds', 'caches', 'group-mode', 'writers', 'tuples', 'scheme', 'reads', 'churn', 'org', 'quantum', 'fresh'],
-    'not for a hot cell, which takes only --no-dedup',
+    'not for a hot cell, which takes only --no-dedup and --spicedb',
   )
   const target = hotTargetOf(asked)
   if (target === undefined) throw new Error(`--hot must be one of ${hotTargets.join(', ')}\n${usage}`)
-  return { target, dedup: values.dedup ?? true }
+  return { target, dedup: values.dedup ?? true, ...spiceDbAsked() }
 }
 
 const rawDir = `once/${new Date().toISOString().replaceAll(':', '-')}`
@@ -153,7 +170,6 @@ function measuring(): Measuring {
       bPrototype: false,
     }
   }
-  refuseGiven(['quantum', 'fresh', 'dedup'], 'only for an org run or a hot cell, with --org or --hot')
   if (values.churn !== undefined) {
     const run = scripted({ churn: aChurnLoad(values.churn) }, readsDir)
     return { measure: (lab, sampling) => churnUntilQuiet(lab, sampling, run, rawDir), bPrototype: false }

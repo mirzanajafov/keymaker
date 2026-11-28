@@ -13,7 +13,15 @@ describe("a run's k6 settings", () => {
 
     expect(k6).toEqual({
       script: 'check.ts',
-      settings: { SERVICE_URL: 'http://keymaker:3160', RESOURCE: 'document:doc', PERMISSION: 'view', SUBJECT: 'user:alice', ALLOWED: 'true', RATE: '800' },
+      settings: {
+        TARGET: 'keymaker',
+        SERVICE_URL: 'http://keymaker:3160',
+        RESOURCE: 'document:doc',
+        PERMISSION: 'view',
+        SUBJECT: 'user:alice',
+        ALLOWED: 'true',
+        RATE: '800',
+      },
       seconds: 70,
       warmUpSeconds: 2,
     })
@@ -45,7 +53,7 @@ describe("a run's k6 settings", () => {
     expect([freshnessOf('fully_consistent'), freshnessOf({ quantumMs: 100 })]).toEqual(['fully_consistent', 'minimize_latency'])
     expect(hotScript({ target: 'document', dedup: true }, readsDir)).toEqual({
       script: 'hot.ts',
-      settings: { SERVICE_URL: 'http://keymaker:3160', READS_DIR: readsDir, HOT: 'document' },
+      settings: { TARGET: 'keymaker', SERVICE_URL: 'http://keymaker:3160', READS_DIR: readsDir, HOT: 'document' },
       seconds: shortestRunSeconds,
       warmUpSeconds: 2,
     })

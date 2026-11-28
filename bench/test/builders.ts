@@ -5,7 +5,7 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { Histogram, type HistogramSnapshot } from '@keymaker/service/stats/histogram'
 import type { ServiceStats } from '@keymaker/service/stats/service-stats'
 import type { Tuple } from '@keymaker/service/store/tuples'
-import type { Cell, CellResult } from '../src/cell.ts'
+import type { Cell, CellResult, SpiceDbSummary } from '../src/cell.ts'
 import type { ChurnResult } from '../src/churn.ts'
 import type { EmptyResult } from '../src/floors.ts'
 import type { HotResult } from '../src/hot.ts'
@@ -71,6 +71,22 @@ export const anOrgCell = (overrides: Partial<OrgCell> = {}): OrgCell => ({
   ...overrides,
 })
 
+export function aSpiceDbSummary(): SpiceDbSummary {
+  const pool = { acquires: 7000, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 }, maxConns: { before: 10, after: 10 } }
+  return {
+    cpuSeconds: 3,
+    checks: 3500,
+    dispatches: 7000,
+    dispatchCache: { hits: 0, misses: 0 },
+    datastoreQueries: 7000,
+    gcRuns: 0,
+    reflectionsStarted: 0,
+    pools: { read: pool, write: { ...pool, acquires: 0 } },
+    memoryBytes: 5e7,
+    environment: { SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '1000ms', SPICEDB_DISPATCH_CACHE_ENABLED: 'false' },
+  }
+}
+
 export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): CellResult {
   const latency = { p50Ms: 1, p99Ms: 2, meanMs: 1 }
   return {
@@ -84,6 +100,7 @@ export function aCellResult(cell: Cell, overrides: Partial<CellResult> = {}): Ce
     valid: true,
     client: { p50Ms: 1, p99Ms: 2, p999Ms: 3, maxMs: 9, requests: 3500, failedRequests: 0, wrongAnswers: 0, dropped: 0 },
     service: { checks: 3500, evaluation: latency, queriesPerCheck: 8, poolWait: latency, eventLoopDelay: latency, cache: {}, cpuSeconds: 2, memoryBytes: 1e8 },
+    spiceDb: undefined,
     quiet: {
       windowsSamples: 13,
       vmSamples: 13,
@@ -176,6 +193,7 @@ export function anOrgResult(cell: OrgCell, overrides: Partial<OrgResult> = {}): 
     writes: { p50Ms: 4, p99Ms: 12, p999Ms: 20, maxMs: 30, perSecond: 1, requests: 70, failedRequests: 0, timedOut: 0, dropped: 0, succeededWholeRun: 72 },
     fresh: undefined,
     service,
+    spiceDb: undefined,
     caches: undefined,
     snapshots: undefined,
     quiet,
@@ -200,6 +218,7 @@ export function aHotResult(cell: HotCell, overrides: Partial<HotResult> = {}): H
     warmUp: cell.target === 'document' ? { requests: 1000, drainMs: 300 } : { requests: 400, drainMs: 600 },
     bursts: cell.target === 'document' ? Array.from({ length: 5 }, () => ({ requests: 2000, drainMs: 900 })) : [],
     service,
+    spiceDb: undefined,
     quiet,
     postgres: { cpuSecondsWholeRun: 12, memoryBytes: 2e8 },
     ...overrides,

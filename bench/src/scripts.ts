@@ -1,5 +1,5 @@
 import type { Cell } from './cell.ts'
-import { hotFolderRate, hotFolderSeconds } from '../k6/keys.ts'
+import { freshSettledAfterMs, hotFolderRate, hotFolderSeconds, hotTargets } from '../k6/keys.ts'
 import { anchor, experiments, floor, type Ladder, type MeasuredRun } from './experiments.ts'
 import {
   type ChurnLoad,
@@ -14,8 +14,9 @@ import {
   warmUpSeconds,
   type WriteLoad,
 } from './k6.ts'
-import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab } from './lab.ts'
+import { bareUrlInLab, bPrototypeUrlInLab, serviceUrlInLab, spiceDbGatewayInLab, spiceDbGrpcInLab, spiceDbMetricsInLab } from './lab.ts'
 import { shortestRunSeconds } from './sampling.ts'
+import type { SpiceDbArm, SpiceDbTransport } from './spicedb-arms.ts'
 import { type SmallWorld, smallWorld, writeWorld } from './worlds.ts'
 
 export interface Scripted<R extends MeasuredRun> {
@@ -37,11 +38,17 @@ function askingIn(world: string): Asking {
   return { asked, churnGroup }
 }
 
+function targetOf(spiceDb: SpiceDbArm | undefined): Record<string, string> {
+  if (spiceDb === undefined) return { TARGET: 'keymaker', SERVICE_URL: serviceUrlInLab }
+  const address = spiceDb.transport === 'grpc' ? { SPICEDB_GRPC: spiceDbGrpcInLab } : { SPICEDB_HTTP: spiceDbGatewayInLab }
+  return { TARGET: `spicedb-${spiceDb.transport}`, ...address, SPICEDB_METRICS: spiceDbMetricsInLab }
+}
+
 export function checksScript(cell: Cell): K6Script {
   const question = { ...askingIn(cell.world).asked[cell.subject], allowed: cell.subject === 'allowed' }
   return {
     script: 'check.ts',
-    settings: { SERVICE_URL: serviceUrlInLab, ...questionSettings(question), RATE: String(cell.rate) },
+    settings: { ...targetOf(cell.spiceDb), ...questionSettings(question), RATE: String(cell.rate) },
     seconds: cell.seconds,
     warmUpSeconds,
   }
@@ -85,7 +92,7 @@ export function orgScript(cell: OrgCell, readsDir: string): K6Script {
     throw new Error(`an org run's fresh share must leave whole fresh and plain checks a second, and ${String(freshShare)}% of ${String(rate)} doesn't`)
   }
   const settings = {
-    SERVICE_URL: serviceUrlInLab,
+    ...targetOf(cell.spiceDb),
     READS_DIR: readsDir,
     RATE: String(rate),
     FRESH_RATE: String(freshRate),
@@ -96,8 +103,8 @@ export function orgScript(cell: OrgCell, readsDir: string): K6Script {
   return { script: 'org.ts', settings, seconds, warmUpSeconds }
 }
 
-export function hotScript({ target }: HotCell, readsDir: string): K6Script {
-  const settings = { SERVICE_URL: serviceUrlInLab, READS_DIR: readsDir, HOT: target }
+export function hotScript({ target, spiceDb }: HotCell, readsDir: string): K6Script {
+  const settings = { ...targetOf(spiceDb), READS_DIR: readsDir, HOT: target }
   const k6 =
     target === 'document'
       ? { script: 'hot.ts', settings, seconds: shortestRunSeconds, warmUpSeconds }
@@ -133,10 +140,28 @@ export function stepOf(ladder: Ladder, rate: number): { check: Cell } | { org: O
   return 'org' in ladder ? { org: { ...ladder.org, rate } } : { check: { ...ladder.cell, rate } }
 }
 
-export function sessionScripts(readsDir: string): K6Script[] {
-  const runs = experiments
+const sessionRuns = (): MeasuredRun[] => [
+  { check: anchor },
+  ...experiments
     .flatMap(({ runs: planned }) => planned)
-    .flatMap((run): MeasuredRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run]))
-  const scripts = [{ check: anchor }, ...runs].map((run) => scriptOf(run, readsDir))
-  return [...new Map(scripts.map((k6) => [JSON.stringify([k6.script, k6Environment(k6)]), k6])).values()]
+    .flatMap((run): MeasuredRun[] => ('ladder' in run ? run.ladder.rates.map((rate) => stepOf(run.ladder, rate)) : [run])),
+]
+
+const spiceDbRuns = (transport: SpiceDbTransport): MeasuredRun[] => {
+  const spiceDb: SpiceDbArm = { transport, setup: 'matched' }
+  return [
+    { check: { ...anchor, switches: { checkCaches: true, groupMode: 'walk', quantumMs: 1000 }, spiceDb } },
+    { org: { rate: 100, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 50, settleMs: freshSettledAfterMs, spiceDb } },
+    ...hotTargets.map((target) => ({ hot: { target, dedup: true, spiceDb } })),
+  ]
+}
+
+const distinct = (scripts: readonly K6Script[]) => [...new Map(scripts.map((k6) => [JSON.stringify([k6.script, k6Environment(k6)]), k6])).values()]
+
+export function sessionScripts(readsDir: string): K6Script[] {
+  return distinct(sessionRuns().map((run) => scriptOf(run, readsDir)))
+}
+
+export function inspectedScripts(readsDir: string): K6Script[] {
+  return distinct([...sessionRuns(), ...spiceDbRuns('grpc'), ...spiceDbRuns('http')].map((run) => scriptOf(run, readsDir)))
 }

@@ -11,6 +11,8 @@ import type { Question } from './worlds.ts'
 export const spiceDbAddress = '127.0.0.1:3175'
 const relationshipsPerMessage = 1000
 
+const fullyConsistent = v1.Consistency.create({ requirement: { oneofKind: 'fullyConsistent', fullyConsistent: true } })
+
 const objectOf = (type: string, id: string) => v1.ObjectReference.create({ objectType: type, objectId: id })
 const subjectOf = ({ type, id, relation }: SubjectRef) => v1.SubjectReference.create({ object: objectOf(type, id), optionalRelation: relation })
 
@@ -85,10 +87,41 @@ export async function allowedBy(client: v1.ZedClientInterface, question: Questio
       resource: objectOf(objectType, objectId),
       permission,
       subject: subjectOf(subject),
-      consistency: v1.Consistency.create({ requirement: { oneofKind: 'fullyConsistent', fullyConsistent: true } }),
+      consistency: fullyConsistent,
     }),
   )
   if (permissionship === v1.CheckPermissionResponse_Permissionship.HAS_PERMISSION) return true
   if (permissionship === v1.CheckPermissionResponse_Permissionship.NO_PERMISSION) return false
   throw new Error(`SpiceDB answered ${question.resource}#${question.permission}@${question.subject} with permissionship ${String(permissionship)}`)
+}
+
+export async function touchInSpiceDb(client: v1.ZedClientInterface, tuples: readonly Tuple[]): Promise<void> {
+  await client.promises.writeRelationships(
+    v1.WriteRelationshipsRequest.create({
+      updates: tuples.map((tuple) => v1.RelationshipUpdate.create({ operation: v1.RelationshipUpdate_Operation.TOUCH, relationship: relationshipOf(tuple) })),
+    }),
+  )
+}
+
+export async function documentsHeld(client: v1.ZedClientInterface, idPrefix: string): Promise<Tuple[]> {
+  const responses = await client.promises.readRelationships(
+    v1.ReadRelationshipsRequest.create({
+      consistency: fullyConsistent,
+      relationshipFilter: v1.RelationshipFilter.create({ resourceType: 'document', optionalResourceIdPrefix: idPrefix }),
+    }),
+  )
+  return responses.map(({ relationship }) => {
+    const resource = relationship?.resource
+    const subject = relationship?.subject?.object
+    if (relationship === undefined || resource === undefined || subject === undefined)
+      throw new Error('SpiceDB read back a relationship without its resource or subject')
+    return {
+      objectType: resource.objectType,
+      objectId: resource.objectId,
+      relation: relationship.relation,
+      subjectType: subject.objectType,
+      subjectId: subject.objectId,
+      subjectRelation: relationship.subject?.optionalRelation ?? '',
+    }
+  })
 }

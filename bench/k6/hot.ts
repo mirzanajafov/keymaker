@@ -1,16 +1,15 @@
 import { check } from 'k6'
 import { SharedArray } from 'k6/data'
 import exec from 'k6/execution'
-import http from 'k6/http'
 import { Trend } from 'k6/metrics'
-import { hotDocuments, hotFolderBatches, hotFolderDocuments, hotUser, hotWarmUpDocument, oracleEvery, orgCheck } from './keys.ts'
+import { phasesOf } from './client.ts'
+import { answeredAs, hotDocuments, hotFolderBatches, hotFolderDocuments, hotUser, hotWarmUpDocument, oracleEvery, orgCheck } from './keys.ts'
 import { isAnswer, itemAt, listIn } from './lists.ts'
 import { countSetting, hotOptions, hotTarget, setting, summarizeHot } from './measured.ts'
-import { headers, serviceUrl } from './service.ts'
+import { targetFromSettings } from './target.ts'
 
-export { edgeAfter, edgeBefore } from './service.ts'
-
-const target = hotTarget()
+const target = targetFromSettings()
+const hot = hotTarget()
 const readsDir = setting('READS_DIR')
 const burstMs = new Trend('burst_ms', true)
 const documentAnswers = new SharedArray('hot-document', () =>
@@ -18,34 +17,35 @@ const documentAnswers = new SharedArray('hot-document', () =>
 )
 const folderAnswers = new SharedArray('hot-folder', () => listIn(readsDir, 'hot-folder.json', isAnswer))
 
-export const options = hotOptions(target)
-export const handleSummary = summarizeHot(target)
+export const { connect, edgeBefore, edgeAfter } = phasesOf(target)
 
-const checkOf = (document: string, user: number) => JSON.stringify(orgCheck([document, hotUser(user)]))
+export const options = hotOptions(hot, target.protocol)
+export const handleSummary = summarizeHot(hot, target.protocol)
+
+const questionOf = (document: string, user: number) => orgCheck([document, hotUser(user)])
 
 export function warmUpHotDocument(): void {
-  http.post(`${serviceUrl}/v1/check`, checkOf(hotWarmUpDocument, exec.scenario.iterationInTest), { headers })
+  target.check(questionOf(hotWarmUpDocument, exec.scenario.iterationInTest), undefined)
   burstMs.add(Date.now() - exec.scenario.startTime)
 }
 
 export function askHotDocument(): void {
   const burst = countSetting('HOT_BURST')
   const user = exec.scenario.iterationInTest
-  const response = http.post(`${serviceUrl}/v1/check`, checkOf(itemAt(hotDocuments, burst), user), { headers })
+  const answer = target.check(questionOf(itemAt(hotDocuments, burst), user), undefined)
   burstMs.add(Date.now() - exec.scenario.startTime)
   if (user % oracleEvery !== 0) return
   const allowed = itemAt(itemAt(documentAnswers, burst), user / oracleEvery)
-  check(response, { 'answered as the oracle says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
+  check(answer, { 'answered as the oracle says': (given) => answeredAs(given, allowed) })
 }
 
-export function askHotFolder(): void {
+export async function askHotFolder(): Promise<void> {
   const measured = exec.scenario.name === 'measured'
   const user = (measured ? 0 : hotFolderBatches) + exec.scenario.iterationInTest
-  const responses = http.batch(
-    hotFolderDocuments.map((document) => ({ method: 'POST', url: `${serviceUrl}/v1/check`, body: checkOf(document, user), params: { headers } })),
-  )
-  const answers = responses.filter((response) => response.status === 200).map((response) => response.json('allowed'))
+  const answers = (await target.checkAll(hotFolderDocuments.map((document) => questionOf(document, user)))).filter((answer) => answer !== 'failed')
   if (!measured) burstMs.add(Date.now() - exec.scenario.startTime)
   const allowed = measured ? itemAt(folderAnswers, user) : answers[0]
-  check(answers, { 'answered alike for every document in the folder, as the oracle says': (all) => all.every((answer) => answer === allowed) })
+  check(answers, {
+    'answered alike for every document in the folder, as the oracle says': (all) => all.every((answer) => answer === allowed && answer !== 'neither'),
+  })
 }

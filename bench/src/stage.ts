@@ -2,13 +2,17 @@ import { writeFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, measuredWindow, type WriteClient } from './k6.ts'
-import { adminUrl, type Lab, type Switches, withCleanup } from './lab.ts'
+import { adminUrl, type Lab, type Serving, type SpiceDbSettings, type Switches, withCleanup } from './lab.ts'
 import { rawPath } from './paths.ts'
 import { clockReference, labBusyCores } from './quiet.ts'
 import { type QuietRun, quietOfRun, refuseLowMemory, type Sampling } from './sampling.ts'
-import { bPrototypeTemplateName, cloneWorld, onAdmin, templateName } from './templates.ts'
+import { bPrototypeTemplateName, cloneWorld, onAdmin, spiceDbTemplateName, templateName } from './templates.ts'
 
-export type Server = { service: { world: string; switches: Switches; poolSize?: number } } | 'bare' | { bprototype: { world: string; poolSize: number } }
+export type Server =
+  | { service: { world: string; switches: Switches; poolSize?: number } }
+  | 'bare'
+  | { bprototype: { world: string; poolSize: number } }
+  | { spicedb: { world: string; settings: SpiceDbSettings } }
 
 export interface Measurement {
   before: { at: number }
@@ -30,6 +34,7 @@ export interface Accounting {
 export const settleMs = 10_000
 const runDatabase = 'keymaker_run'
 const bPrototypeDatabase = 'keymaker_b'
+const spiceDbDatabase = 'keymaker_spicedb_run'
 
 export function joinedReasons(reasons: readonly (string | undefined)[]): string | undefined {
   const given = reasons.filter((reason) => reason !== undefined)
@@ -54,12 +59,14 @@ export function writesNotValidBecause({ failedRequests, dropped }: Pick<WriteCli
 export const validRun = (client: ClientResult) => notValidBecause(client, false) === undefined
 
 export function databaseOf(server: Exclude<Server, 'bare'>): string {
-  return 'bprototype' in server ? bPrototypeDatabase : runDatabase
+  if ('bprototype' in server) return bPrototypeDatabase
+  return 'spicedb' in server ? spiceDbDatabase : runDatabase
 }
 
-function servedBy(server: Server): 'keymaker' | 'bare' | 'bprototype' {
+export function servedBy(server: Server): Serving {
   if (server === 'bare') return 'bare'
-  return 'bprototype' in server ? 'bprototype' : 'keymaker'
+  if ('bprototype' in server) return 'bprototype'
+  return 'spicedb' in server ? 'spicedb' : 'keymaker'
 }
 
 async function start(lab: Lab, server: Server): Promise<void> {
@@ -73,6 +80,11 @@ async function start(lab: Lab, server: Server): Promise<void> {
     await lab.startBPrototype(bPrototypeDatabase, server.bprototype.poolSize)
     return
   }
+  if ('spicedb' in server) {
+    await cloneWorld(adminUrl, spiceDbTemplateName(server.spicedb.world), spiceDbDatabase)
+    await lab.startSpiceDb(spiceDbDatabase, server.spicedb.settings)
+    return
+  }
   await cloneWorld(adminUrl, templateName(server.service.world), runDatabase)
   await lab.serve(runDatabase, server.service.switches, server.service.poolSize)
 }
@@ -82,7 +94,9 @@ async function stop(lab: Lab, server: Server): Promise<void> {
     await lab.stopBare()
     return
   }
-  await ('bprototype' in server ? lab.stopBPrototype() : lab.stopService())
+  if ('bprototype' in server) await lab.stopBPrototype()
+  else if ('spicedb' in server) await lab.stopSpiceDb()
+  else await lab.stopService()
   await onAdmin(adminUrl, `DROP DATABASE IF EXISTS ${databaseOf(server)} WITH (FORCE)`)
 }
 

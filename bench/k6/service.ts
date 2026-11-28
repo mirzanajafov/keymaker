@@ -1,52 +1,36 @@
-import { check } from 'k6'
 import http, { type Response } from 'k6/http'
-import { Counter } from 'k6/metrics'
-import { type WriteUpdate, writeTimedOut } from './keys.ts'
-import { logEdge, setting } from './measured.ts'
+import { readAtEdge, type Target } from './client.ts'
+import { type Answer, type CheckQuestion, type FreshConsistency, writeTimedOut, writtenAtIn } from './keys.ts'
+import { setting } from './measured.ts'
 
-export const serviceUrl = setting('SERVICE_URL')
-const authorization = `Bearer ${setting('SERVICE_TOKEN')}`
-export const headers = { 'content-type': 'application/json', authorization }
-const timedOutWrites = new Counter('timed_out_writes')
-
-function statsAt(edge: 'before' | 'after'): void {
-  const response = http.get(`${serviceUrl}/internal/stats`, { headers: { authorization } })
-  logEdge(edge, response.status === 200 && typeof response.body === 'string' ? response.body : '')
+function answerIn(response: Response): Answer {
+  if (response.status !== 200) return 'failed'
+  const allowed = response.json('allowed')
+  return typeof allowed === 'boolean' ? allowed : 'neither'
 }
 
-export interface Question {
-  body: string
-  allowed: boolean
-}
+const bodyOf = (question: CheckQuestion, asked: FreshConsistency | undefined) =>
+  JSON.stringify(asked === undefined ? question : { ...question, consistency: asked })
 
-export function questionFrom(prefix: '' | 'DENIED_'): Question {
+export function keymaker(): Target {
+  const serviceUrl = setting('SERVICE_URL')
+  const authorization = `Bearer ${setting('SERVICE_TOKEN')}`
+  const headers = { 'content-type': 'application/json', authorization }
+  const checkUrl = `${serviceUrl}/v1/check`
   return {
-    body: JSON.stringify({ resource: setting(`${prefix}RESOURCE`), permission: setting(`${prefix}PERMISSION`), subject: setting(`${prefix}SUBJECT`) }),
-    allowed: setting(`${prefix}ALLOWED`) === 'true',
+    protocol: 'http',
+    connect: () => undefined,
+    check: (question, asked, tags = {}) => answerIn(http.post(checkUrl, bodyOf(question, asked), { headers, tags })),
+    checkAll: (questions) =>
+      Promise.resolve(
+        http.batch(questions.map((question) => ({ method: 'POST', url: checkUrl, body: bodyOf(question, undefined), params: { headers } }))).map(answerIn),
+      ),
+    write: (updates, tags) => {
+      const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates }), { headers, tags })
+      return { ok: response.status === 200, writtenAt: writtenAtIn(response.status, response.body), timedOut: writeTimedOut(response.status, response.body) }
+    },
+    edge: (edge) => {
+      readAtEdge(`${serviceUrl}/internal/stats`, { headers: { authorization } }, edge)
+    },
   }
-}
-
-export function askerFor({ body, allowed }: Question): () => void {
-  return () => {
-    const response = http.post(`${serviceUrl}/v1/check`, body, { headers })
-    check(response, { 'answered as the world says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
-  }
-}
-
-export function toggledWriter(updatesFor: (present: boolean) => WriteUpdate[], tags: Record<string, string> = { kind: 'write' }): () => Response {
-  let present = false
-  return () => {
-    const response = http.post(`${serviceUrl}/v1/write`, JSON.stringify({ updates: updatesFor(present) }), { headers, tags })
-    if (response.status === 200) present = !present
-    if (writeTimedOut(response.status, response.body)) timedOutWrites.add(1, tags)
-    return response
-  }
-}
-
-export function edgeBefore(): void {
-  statsAt('before')
-}
-
-export function edgeAfter(): void {
-  statsAt('after')
 }

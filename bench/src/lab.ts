@@ -14,7 +14,9 @@ export interface CgroupReading {
   memoryBytes: number
 }
 
-export type LabService = 'postgres' | 'keymaker' | 'bare' | 'bprototype' | 'spicedb'
+export type Serving = 'keymaker' | 'bare' | 'bprototype' | 'spicedb'
+
+export type LabService = 'postgres' | Serving
 
 export interface Lab {
   commit: string
@@ -25,10 +27,10 @@ export interface Lab {
   startBPrototype(database: string, poolSize?: number): Promise<void>
   stopBPrototype(): Promise<void>
   migrateSpiceDb(database: string): Promise<void>
-  startSpiceDb(database: string): Promise<void>
+  startSpiceDb(database: string, settings?: SpiceDbSettings): Promise<void>
   stopSpiceDb(): Promise<void>
   cgroupOf(service: LabService | 'k6'): Promise<CgroupReading>
-  clockOffset(service: 'keymaker' | 'bare' | 'bprototype'): Promise<ClockOffset>
+  clockOffset(service: Serving): Promise<ClockOffset>
   nodeInService(script: string, args: readonly string[]): Promise<string>
   k6(args: readonly string[]): Promise<string>
 }
@@ -42,12 +44,43 @@ export const serviceUrlInLab = 'http://keymaker:3160'
 export const bareUrlInLab = 'http://bare:3170'
 export const bPrototypeUrlInLab = 'http://bprototype:3172'
 export const serviceToken = 'lab-only-service-token-not-a-secret'
+export const spiceDbGrpcInLab = 'spicedb:50051'
+export const spiceDbGatewayInLab = 'http://spicedb:8443'
+export const spiceDbMetricsInLab = 'http://spicedb:9090/metrics'
 
 const readyWithinMs = 300_000
 const laidOutForCpus = 16
 export const generatorCpus = 4
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 const orDefault = (value: number | undefined) => (value === undefined ? '' : String(value))
+
+export interface SpiceDbSettings {
+  quantumMs: number
+  dispatchCache: boolean
+  dispatchCacheMaxCostBytes?: number
+  readConnections?: number
+  maxStalenessPercent?: number
+}
+
+export function spiceDbEnvironment({
+  quantumMs,
+  dispatchCache,
+  dispatchCacheMaxCostBytes,
+  readConnections,
+  maxStalenessPercent,
+}: SpiceDbSettings): Record<string, string> {
+  const optional = {
+    SPICEDB_DISPATCH_CACHE_MAX_COST: dispatchCacheMaxCostBytes,
+    SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN: readConnections,
+    SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN: readConnections,
+    SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT: maxStalenessPercent,
+  }
+  return {
+    SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: `${String(quantumMs)}ms`,
+    SPICEDB_DISPATCH_CACHE_ENABLED: String(dispatchCache),
+    ...Object.fromEntries(Object.entries(optional).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))),
+  }
+}
 
 export async function withCleanup<T>(work: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
   let result: T
@@ -200,8 +233,12 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     migrateSpiceDb: async (database) => {
       await compose(['run', '--rm', '--no-deps', '-T', 'spicedb', 'datastore', 'migrate', 'head'], { DATABASE: database })
     },
-    startSpiceDb: async (database) => {
-      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], { DATABASE: database, SERVICE_TOKEN: serviceToken })
+    startSpiceDb: async (database, settings) => {
+      await compose(['up', '-d', '--force-recreate', '--no-deps', 'spicedb'], {
+        DATABASE: database,
+        SERVICE_TOKEN: serviceToken,
+        ...(settings === undefined ? {} : spiceDbEnvironment(settings)),
+      })
       await waitFor('spicedb', () =>
         fetch(`${spiceDbGatewayUrl}/healthz`).then(
           ({ ok }) => ok,
@@ -215,7 +252,22 @@ export async function withLab<T>(work: (lab: Lab) => Promise<T>, { bare = false,
     cgroupOf: async (service) => parseCgroup(await compose(['exec', '-T', service, 'cat', '/sys/fs/cgroup/cpu.stat', '/sys/fs/cgroup/memory.current'])),
     clockOffset: async (service) => {
       const sentAt = Date.now()
-      const vmNow = Number(await compose(['exec', '-T', service, 'node', '-e', 'process.stdout.write(String(Date.now()))']))
+      const vmNow = Number(
+        await (service === 'spicedb'
+          ? compose([
+              'exec',
+              '-T',
+              'postgres',
+              'psql',
+              '-U',
+              'keymaker',
+              '-d',
+              'postgres',
+              '-tAc',
+              'SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint',
+            ])
+          : compose(['exec', '-T', service, 'node', '-e', 'process.stdout.write(String(Date.now()))'])),
+      )
       return clockOffset(sentAt, vmNow, Date.now())
     },
     nodeInService: (script, args) =>

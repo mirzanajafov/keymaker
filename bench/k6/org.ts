@@ -1,14 +1,23 @@
 import { check } from 'k6'
 import { SharedArray } from 'k6/data'
 import exec from 'k6/execution'
-import http from 'k6/http'
-import { type FreshConsistency, freshCheckAfter, orgCheck, orgGrant, type OrgPair, orgQuestionRange, orgSampled, type QuestionKind } from './keys.ts'
+import { phasesOf, toggledWriter } from './client.ts'
+import {
+  answeredAs,
+  type FreshConsistency,
+  freshCheckAfter,
+  orgCheck,
+  orgGrant,
+  type OrgPair,
+  orgQuestionRange,
+  orgSampled,
+  type QuestionKind,
+} from './keys.ts'
 import { isSample, itemAt, listIn } from './lists.ts'
 import { countSetting, orgMode, orgOptions, setting, summarizeOrg, warmUpOf } from './measured.ts'
-import { headers, serviceUrl, toggledWriter } from './service.ts'
+import { targetFromSettings } from './target.ts'
 
-export { edgeAfter, edgeBefore } from './service.ts'
-
+const target = targetFromSettings()
 const readsDir = setting('READS_DIR')
 
 const questions = new SharedArray('questions', () =>
@@ -25,18 +34,20 @@ const asking = {
   warmUpSeconds: countSetting('WARM_UP_SECONDS'),
 }
 
-export const options = orgOptions(asking)
-export const handleSummary = summarizeOrg
+export const { connect, edgeBefore, edgeAfter } = phasesOf(target)
+
+export const options = orgOptions(asking, target.protocol)
+export const handleSummary = summarizeOrg(target.protocol)
 
 const scenarios = { plain: 'reads', fresh: 'fresh' } as const
 
 function askAt(kind: QuestionKind, asked: FreshConsistency, tags: Record<string, string>): void {
   const phase = exec.scenario.name === warmUpOf(scenarios[kind]) ? 'warmUp' : 'measured'
   const index = (orgQuestionRange(asking, kind, phase).from + exec.scenario.iterationInTest) % questions.length
-  const response = http.post(`${serviceUrl}/v1/check`, JSON.stringify({ ...orgCheck(itemAt(questions, index)), consistency: asked }), { headers, tags })
+  const answer = target.check(orgCheck(itemAt(questions, index)), asked, tags)
   if (!orgSampled(asking, index)) return
   const allowed = itemAt(expected, index)
-  check(response, { 'answered as the oracle says': (answer) => answer.status !== 200 || answer.json('allowed') === allowed })
+  check(answer, { 'answered as the oracle says': (given) => answeredAs(given, allowed) })
 }
 
 export function ask(): void {
@@ -45,10 +56,14 @@ export function ask(): void {
 
 function grantingIn(writer: 'writer' | 'fresh', tags?: Record<string, string>) {
   let folder = ''
-  return toggledWriter((present) => {
-    if (!present) folder = itemAt(folders, exec.scenario.iterationInTest % folders.length)
-    return orgGrant(`${writer}_${String(__VU)}`, folder, present)
-  }, tags)
+  return toggledWriter(
+    target,
+    (present) => {
+      if (!present) folder = itemAt(folders, exec.scenario.iterationInTest % folders.length)
+      return orgGrant(`${writer}_${String(__VU)}`, folder, present)
+    },
+    tags,
+  )
 }
 
 export const write = grantingIn('writer')
@@ -56,7 +71,6 @@ export const write = grantingIn('writer')
 const freshWrite = grantingIn('fresh', { fresh: 'write' })
 
 export function askFresh(): void {
-  const written = freshWrite()
-  const asked = freshCheckAfter(mode, written.status, written.body)
+  const asked = freshCheckAfter(mode, freshWrite().writtenAt)
   if (asked !== undefined) askAt('fresh', asked, { fresh: 'check' })
 }

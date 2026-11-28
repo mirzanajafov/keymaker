@@ -29,9 +29,19 @@ export function churnUpdates(mode: ChurnMode, vu: number, group: string, present
 
 export const oracleEvery = 50
 
+export interface CheckQuestion {
+  resource: string
+  permission: string
+  subject: string
+}
+
+export type Answer = boolean | 'failed' | 'neither'
+
+export const answeredAs = (answer: Answer, allowed: boolean | null) => answer === 'failed' || answer === allowed
+
 export type OrgPair = readonly [document: string, user: string]
 
-export function orgCheck([document, user]: OrgPair): { resource: string; permission: string; subject: string } {
+export function orgCheck([document, user]: OrgPair): CheckQuestion {
   return { resource: `document:${document}`, permission: 'view', subject: `user:${user}` }
 }
 
@@ -87,20 +97,27 @@ export function orgModeOf(asked: string): OrgMode | undefined {
 
 export type FreshConsistency = { mode: OrgMode } | { mode: 'at_least_as_fresh'; zookie: string }
 
+export function fieldOf(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null ? new Map<string, unknown>(Object.entries(value)).get(name) : undefined
+}
+
 function fieldIn(body: unknown, name: string): unknown {
   if (typeof body !== 'string') return undefined
   try {
-    const parsed: unknown = JSON.parse(body)
-    return typeof parsed === 'object' && parsed !== null ? new Map<string, unknown>(Object.entries(parsed)).get(name) : undefined
+    return fieldOf(JSON.parse(body), name)
   } catch {
     return undefined
   }
 }
 
-export function freshCheckAfter(mode: OrgMode, status: number, body: unknown): FreshConsistency | undefined {
+export function writtenAtIn(status: number, body: unknown): string | undefined {
   if (status !== 200) return undefined
   const writtenAt = fieldIn(body, 'writtenAt')
-  if (typeof writtenAt !== 'string') return undefined
+  return typeof writtenAt === 'string' ? writtenAt : undefined
+}
+
+export function freshCheckAfter(mode: OrgMode, writtenAt: string | undefined): FreshConsistency | undefined {
+  if (writtenAt === undefined) return undefined
   return mode === 'minimize_latency' ? { mode: 'at_least_as_fresh', zookie: writtenAt } : { mode }
 }
 
