@@ -57,6 +57,6 @@ describe('the connect phase', () => {
   it('grows with the pool, so a pool that takes longer to connect gets the time, and never runs under 5 s', () => {
     const connectOf = (vus: number) => connectedFirst({ measured: { ...measured, preAllocatedVUs: vus, maxVUs: vus } }).connect
 
-    expect([20, 200, 461, 1000].map((vus) => connectOf(vus)?.maxDuration)).toEqual(['5000ms', '5000ms', '11525ms', '25000ms'])
+    expect([20, 200, 461, 1000].map(connectOf)).toMatchObject(['5000ms', '5000ms', '11525ms', '25000ms'].map((maxDuration) => ({ maxDuration })))
   })
 })
