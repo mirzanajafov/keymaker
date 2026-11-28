@@ -154,7 +154,7 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
     expect(() => parseSpiceDbMetrics('process_cpu_seconds_total')).toThrow("isn't a sample")
   })
 
-  it('read the counters every run must have, none of them zero, from the whole page SpiceDB served at the edge of a gate run', () => {
+  it('reads the counters every run must have, none of them zero, from a whole page SpiceDB served at the edge of a gate run', () => {
     const recorded: unknown = JSON.parse(readFileSync(new URL('./recordings/spicedb-metrics.json', import.meta.url), 'utf8'))
     if (!Array.isArray(recorded) || !recorded.every((line) => typeof line === 'string')) throw new Error("the SpiceDB metrics recording isn't a list of lines")
     const { cpuSeconds, checks, datastoreQueries, reflectionsStarted, pools } = parseSpiceDbMetrics(recorded.join('\n'))
