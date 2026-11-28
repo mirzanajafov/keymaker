@@ -251,7 +251,7 @@ export async function runOrgCell(
   const wrongAnswers = (client.reads?.wrongAnswers ?? 0) + (client.fresh?.checks?.wrongAnswers ?? 0)
   if (wrongAnswers > 0) throw new Error(`the service answered ${String(wrongAnswers)} of org's sampled checks unlike the oracle`)
   const asking = orgAskingOf(cell)
-  const summaries = serverSummariesOf(served.measured)
+  const summaries = serverSummariesOf(server, served.measured)
   return {
     result: {
       ...servedRunOf(lab.commit, startedAt, served),

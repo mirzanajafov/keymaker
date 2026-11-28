@@ -69,12 +69,16 @@ export function spiceDbEnvironment({
   readConnections,
   maxStalenessPercent,
 }: SpiceDbSettings): Record<string, string> {
+  const optional = {
+    SPICEDB_DISPATCH_CACHE_MAX_COST: dispatchCacheMaxCostBytes,
+    SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN: readConnections,
+    SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN: readConnections,
+    SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT: maxStalenessPercent,
+  }
   return {
-    QUANTUM: `${String(quantumMs)}ms`,
-    DISPATCH_CACHE: String(dispatchCache),
-    DISPATCH_CACHE_MAX_COST: orDefault(dispatchCacheMaxCostBytes),
-    READ_CONNECTIONS: orDefault(readConnections),
-    MAX_STALENESS: orDefault(maxStalenessPercent),
+    SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: `${String(quantumMs)}ms`,
+    SPICEDB_DISPATCH_CACHE_ENABLED: String(dispatchCache),
+    ...Object.fromEntries(Object.entries(optional).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))),
   }
 }
 

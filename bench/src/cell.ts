@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import type { ClockOffset } from './clock.ts'
 import { type ClientResult, type RequestLog, runChecks } from './k6.ts'
-import { adminUrl, type Lab, type Switches } from './lab.ts'
+import { adminUrl, type Lab, spiceDbEnvironment, type Switches } from './lab.ts'
 import type { Scripted } from './scripts.ts'
 import { rawPath } from './paths.ts'
 import type { QuietRun, Sampling } from './sampling.ts'
@@ -48,7 +48,7 @@ export interface Served {
   quiet: QuietRun
 }
 
-export type SpiceDbSummary = SpiceDbStats & { memoryBytes: number }
+export type SpiceDbSummary = SpiceDbStats & { memoryBytes: number; environment: Record<string, string> }
 
 export function servedRunOf(commit: string, startedAt: string, { measured, clock, quiet }: Served): ServedRun {
   return {
@@ -67,8 +67,15 @@ export function serviceOf({ stats, serverMemoryBytes }: { stats: RunStats | unde
   return stats === undefined ? undefined : summaryOf(stats, serverMemoryBytes)
 }
 
-function spiceDbOf({ spiceDb, serverMemoryBytes }: { spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): SpiceDbSummary | undefined {
-  return spiceDb === undefined ? undefined : { ...spiceDb, memoryBytes: serverMemoryBytes }
+interface ServerReadings {
+  stats: RunStats | undefined
+  spiceDb: SpiceDbStats | undefined
+  serverMemoryBytes: number
+}
+
+function spiceDbOf(server: Exclude<Server, 'bare'>, { spiceDb, serverMemoryBytes }: ServerReadings): SpiceDbSummary | undefined {
+  if (spiceDb === undefined || !('spicedb' in server)) return undefined
+  return { ...spiceDb, memoryBytes: serverMemoryBytes, environment: spiceDbEnvironment(server.spicedb.settings) }
 }
 
 interface ServerSummaries {
@@ -76,8 +83,8 @@ interface ServerSummaries {
   spiceDb: SpiceDbSummary | undefined
 }
 
-export function serverSummariesOf(measured: { stats: RunStats | undefined; spiceDb: SpiceDbStats | undefined; serverMemoryBytes: number }): ServerSummaries {
-  return { service: serviceOf(measured), spiceDb: spiceDbOf(measured) }
+export function serverSummariesOf(server: Exclude<Server, 'bare'>, measured: ServerReadings): ServerSummaries {
+  return { service: serviceOf(measured), spiceDb: spiceDbOf(server, measured) }
 }
 
 export const serverStatsMissing = ({ service, spiceDb }: ServerSummaries) => service === undefined && spiceDb === undefined
@@ -123,7 +130,7 @@ export async function runCell(
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} checks of ${cell.world} wrong`)
 
   const base = servedRunOf(lab.commit, startedAt, served)
-  const summaries = serverSummariesOf(measured)
+  const summaries = serverSummariesOf(server, measured)
   return {
     result: {
       ...base,

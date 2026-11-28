@@ -72,7 +72,7 @@ export const anOrgCell = (overrides: Partial<OrgCell> = {}): OrgCell => ({
 })
 
 export function aSpiceDbSummary(): SpiceDbSummary {
-  const pool = { acquires: 7000, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 } }
+  const pool = { acquires: 7000, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 }, maxConns: { before: 10, after: 10 } }
   return {
     cpuSeconds: 3,
     checks: 3500,
@@ -83,6 +83,7 @@ export function aSpiceDbSummary(): SpiceDbSummary {
     reflectionsStarted: 0,
     pools: { read: pool, write: { ...pool, acquires: 0 } },
     memoryBytes: 5e7,
+    environment: { SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '1000ms', SPICEDB_DISPATCH_CACHE_ENABLED: 'false' },
   }
 }
 

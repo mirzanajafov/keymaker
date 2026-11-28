@@ -1,17 +1,20 @@
 import { defaultQuantumMs } from '@keymaker/service/config'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { answeredAs, orgCheck } from '../k6/keys.ts'
 import { answerOf, checkRequestOf, consistencyOf, writeRequestOf, writtenTokenOf } from '../k6/spicedb-messages.ts'
-import { cellServer } from '../src/cell.ts'
+import { cellServer, serverSummariesOf } from '../src/cell.ts'
 import { spiceDbEnvironment } from '../src/lab.ts'
 import { orgServer } from '../src/org.ts'
 import { checksScript, hotScript, inspectedScripts, orgScript } from '../src/scripts.ts'
 import { cellName, orgName } from '../src/session-rules.ts'
 import { keymakerCacheBudgetBytes, type SpiceDbArm } from '../src/spicedb-arms.ts'
 import { parseSpiceDbMetrics, spiceDbStatsDuring } from '../src/spicedb-metrics.ts'
-import { aCell, anOrgCell } from './builders.ts'
+import { aCell, anOrgCell, aSpiceDbSummary } from './builders.ts'
 
 const grpc: SpiceDbArm = { transport: 'grpc', setup: 'matched' }
+const everySetting = { quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 }
+const [spiceDbService = ''] = /\n {2}spicedb:\n(?: {4}.*\n)*/.exec(readFileSync(new URL('../docker-compose.lab.yml', import.meta.url), 'utf8')) ?? []
 
 describe("SpiceDB's view of a question", () => {
   it('asks about the same object, permission and subject, a userset subject kept whole', () => {
@@ -106,10 +109,12 @@ const metricsAt = ({ cpu, checks, hits, queries, reflections, readAcquires, read
     `pgxpool_empty_acquire{db_name="spicedb",pool_usage="read"} ${String(readEmpty)}`,
     'pgxpool_empty_acquire_wait_time_ns{db_name="spicedb",pool_usage="read"} 3000000',
     `pgxpool_acquired_conns{db_name="spicedb",pool_usage="read"} ${String(acquired)}`,
+    'pgxpool_max_conns{db_name="spicedb",pool_usage="read"} 10',
     `pgxpool_acquire_count{db_name="spicedb",pool_usage="write"} ${String(writeAcquires)}`,
     'pgxpool_empty_acquire{db_name="spicedb",pool_usage="write"} 0',
     'pgxpool_empty_acquire_wait_time_ns{db_name="spicedb",pool_usage="write"} 0',
     'pgxpool_acquired_conns{db_name="spicedb",pool_usage="write"} 0',
+    'pgxpool_max_conns{db_name="spicedb",pool_usage="write"} 10',
     '',
   ].join('\n')
 
@@ -131,8 +136,8 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
       gcRuns: 0,
       reflectionsStarted: 1,
       pools: {
-        read: { acquires: 9000, emptyAcquires: 3, emptyAcquireWaitMs: 0, acquired: { before: 1, after: 3 } },
-        write: { acquires: 70, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 } },
+        read: { acquires: 9000, emptyAcquires: 3, emptyAcquireWaitMs: 0, acquired: { before: 1, after: 3 }, maxConns: { before: 10, after: 10 } },
+        write: { acquires: 70, emptyAcquires: 0, emptyAcquireWaitMs: 0, acquired: { before: 0, after: 0 }, maxConns: { before: 10, after: 10 } },
       },
     })
   })
@@ -149,7 +154,17 @@ describe("SpiceDB's metrics at the edges of the measured part", () => {
     expect(() => parseSpiceDbMetrics(without('grpc_server_handled_total{grpc_code="OK",grpc_method="CheckPermission"'))).toThrow('no grpc_server_handled_total')
     expect(() => parseSpiceDbMetrics(without('spicedb_datastore_query_latency_count'))).toThrow('no spicedb_datastore_query_latency_count')
     expect(() => parseSpiceDbMetrics(without('pgxpool_acquire_count{db_name="spicedb",pool_usage="write"}'))).toThrow('no pgxpool_acquire_count')
+    expect(() => parseSpiceDbMetrics(without('pgxpool_max_conns{db_name="spicedb",pool_usage="read"}'))).toThrow('no pgxpool_max_conns')
     expect(() => parseSpiceDbMetrics('process_cpu_seconds_total')).toThrow("isn't a sample")
+  })
+
+  it('read the counters every run must have, none of them zero, from a whole page SpiceDB served at the edge of a gate run', () => {
+    const recorded: unknown = JSON.parse(readFileSync(new URL('./recordings/spicedb-metrics.json', import.meta.url), 'utf8'))
+    if (!Array.isArray(recorded) || !recorded.every((line) => typeof line === 'string')) throw new Error("the SpiceDB metrics recording isn't a list of lines")
+    const { cpuSeconds, checks, datastoreQueries, reflectionsStarted, pools } = parseSpiceDbMetrics(recorded.join('\n'))
+
+    expect({ cpuSeconds, checks, datastoreQueries, reflectionsStarted }).toEqual({ cpuSeconds: 2, checks: 201, datastoreQueries: 282, reflectionsStarted: 251 })
+    expect([pools.read.acquires, pools.write.acquires, pools.read.maxConns, pools.write.maxConns]).toEqual([84, 19, 10, 10])
   })
 })
 
@@ -174,23 +189,40 @@ describe('a SpiceDB run', () => {
     expect(cellServer({ ...aCell('depth-8', 'denied'), spiceDb: grpc })).toMatchObject({ spicedb: { settings: { quantumMs: defaultQuantumMs } } })
   })
 
-  it('hands those settings to the lab as the variables the compose file passes on to SpiceDB, empty where SpiceDB keeps its default', () => {
-    expect(
-      spiceDbEnvironment({ quantumMs: 1000, dispatchCache: true, readConnections: 10, maxStalenessPercent: 0, dispatchCacheMaxCostBytes: 149_200_000 }),
-    ).toEqual({
-      QUANTUM: '1000ms',
-      DISPATCH_CACHE: 'true',
-      DISPATCH_CACHE_MAX_COST: '149200000',
-      READ_CONNECTIONS: '10',
-      MAX_STALENESS: '0',
+  it("hands SpiceDB only the settings an arm sets, under SpiceDB's own names, so whatever an arm leaves unset is never passed at all", () => {
+    expect(spiceDbEnvironment(everySetting)).toEqual({
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '1000ms',
+      SPICEDB_DISPATCH_CACHE_ENABLED: 'true',
+      SPICEDB_DISPATCH_CACHE_MAX_COST: '149200000',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN: '10',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN: '10',
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT: '0',
     })
     expect(spiceDbEnvironment({ quantumMs: 5000, dispatchCache: true })).toEqual({
-      QUANTUM: '5000ms',
-      DISPATCH_CACHE: 'true',
-      DISPATCH_CACHE_MAX_COST: '',
-      READ_CONNECTIONS: '',
-      MAX_STALENESS: '',
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '5000ms',
+      SPICEDB_DISPATCH_CACHE_ENABLED: 'true',
     })
+  })
+
+  it('declares each of those variables in the compose file without a value, so compose passes one on only when the lab sets it, never as an empty string SpiceDB would read as 0', () => {
+    for (const name of Object.keys(spiceDbEnvironment(everySetting))) expect(spiceDbService).toMatch(new RegExp(`\\n {6}${name}:\\n`))
+  })
+
+  it('starts SpiceDB with telemetry off and warnings only, so it neither calls out nor writes a line for every call it serves', () => {
+    expect(spiceDbService).toMatch(/\n {4}command: \[serve, --telemetry-endpoint=, --http-enabled, --log-level=warn\]\n/)
+  })
+
+  it('keeps in its record the variables the lab handed SpiceDB, the proof of its settings now that it logs only warnings', () => {
+    const readings = { stats: undefined, spiceDb: aSpiceDbSummary(), serverMemoryBytes: 5e7 }
+
+    expect(serverSummariesOf(cellServer({ ...aCell('depth-8', 'allowed'), spiceDb: grpc }), readings).spiceDb?.environment).toEqual({
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL: '1000ms',
+      SPICEDB_DISPATCH_CACHE_ENABLED: 'false',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN: '10',
+      SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN: '10',
+      SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT: '0',
+    })
+    expect(serverSummariesOf(cellServer(aCell('depth-8', 'allowed')), readings).spiceDb).toBeUndefined()
   })
 
   it("refuses what SpiceDB can't do: a group index or deduplication off", () => {
