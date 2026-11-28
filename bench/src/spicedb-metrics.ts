@@ -9,6 +9,7 @@ interface PoolReading {
   emptyAcquires: number
   emptyAcquireWaitMs: number
   acquired: number
+  maxConns: number
 }
 
 interface SpiceDbReading {
@@ -27,6 +28,7 @@ interface PoolStats {
   emptyAcquires: number
   emptyAcquireWaitMs: number
   acquired: { before: number; after: number }
+  maxConns: { before: number; after: number }
 }
 
 export interface SpiceDbStats extends Omit<SpiceDbReading, 'pools'> {
@@ -72,6 +74,7 @@ function poolIn(samples: readonly Sample[], usage: 'read' | 'write'): PoolReadin
     emptyAcquires: requiredSumOf(samples, 'pgxpool_empty_acquire', ofPool),
     emptyAcquireWaitMs: requiredSumOf(samples, 'pgxpool_empty_acquire_wait_time_ns', ofPool) / 1e6,
     acquired: requiredSumOf(samples, 'pgxpool_acquired_conns', ofPool),
+    maxConns: requiredSumOf(samples, 'pgxpool_max_conns', ofPool),
   }
 }
 
@@ -98,6 +101,7 @@ function poolDuring(before: PoolReading, after: PoolReading): PoolStats {
     emptyAcquires: after.emptyAcquires - before.emptyAcquires,
     emptyAcquireWaitMs: after.emptyAcquireWaitMs - before.emptyAcquireWaitMs,
     acquired: { before: before.acquired, after: after.acquired },
+    maxConns: { before: before.maxConns, after: after.maxConns },
   }
 }
 

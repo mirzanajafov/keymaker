@@ -119,7 +119,7 @@ export async function runHotCell(
   const { client, stats } = served.measured
   if (client.wrongAnswers > 0) throw new Error(`the service answered ${String(client.wrongAnswers)} of the hot ${cell.target}'s checks unlike the oracle`)
   const { warmUp, bursts, ...checks } = client
-  const summaries = serverSummariesOf(served.measured)
+  const summaries = serverSummariesOf(server, served.measured)
   const notValid = hotNotValidBecause(client, cell.target, serverStatsMissing(summaries))
   return {
     result: {
