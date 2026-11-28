@@ -42,15 +42,21 @@ describe('the connect phase', () => {
     ).toBe(200)
   })
 
-  it('runs once on that many VUs for 5 s with no graceful stop, and moves every later scenario 5 s on, so its window only touches theirs', () => {
+  it('runs once on that many VUs, 25 ms for each, with no graceful stop, and moves every later scenario on by as much, so its window only touches theirs', () => {
     const scenarios = connectedFirst({ warmUp, measured, edgeBefore })
 
     expect(scenarios).toEqual({
-      connect: { executor: 'per-vu-iterations', exec: 'connect', vus: 251, iterations: 1, startTime: '0ms', maxDuration: '5000ms', gracefulStop: '0ms' },
-      warmUp: { ...warmUp, startTime: '5000ms' },
-      measured: { ...measured, startTime: '7000ms' },
-      edgeBefore: { ...edgeBefore, startTime: '7000ms' },
+      connect: { executor: 'per-vu-iterations', exec: 'connect', vus: 251, iterations: 1, startTime: '0ms', maxDuration: '6275ms', gracefulStop: '0ms' },
+      warmUp: { ...warmUp, startTime: '6275ms' },
+      measured: { ...measured, startTime: '8275ms' },
+      edgeBefore: { ...edgeBefore, startTime: '8275ms' },
     })
     expect(poolOf(Object.values(scenarios).map(windowOf))).toBe(251)
+  })
+
+  it('grows with the pool, so a pool that takes longer to connect gets the time, and never runs under 5 s', () => {
+    const connectOf = (vus: number) => connectedFirst({ measured: { ...measured, preAllocatedVUs: vus, maxVUs: vus } }).connect
+
+    expect([20, 200, 461, 1000].map((vus) => connectOf(vus)?.maxDuration)).toEqual(['5000ms', '5000ms', '11525ms', '25000ms'])
   })
 })

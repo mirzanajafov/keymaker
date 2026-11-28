@@ -64,7 +64,8 @@ export function hotFolderScenarios({ warmUpMs, measuredMs }: Schedule, rate: num
   }
 }
 
-const connectPhaseMs = 5000
+const shortestConnectMs = 5000
+const connectMsPerVu = 25
 const defaultGracefulStopMs = 30_000
 const defaultMaxDurationMs = 600_000
 const unitMs = new Map([
@@ -125,9 +126,10 @@ export function poolOf(windows: readonly Window[]): number {
 
 export function connectedFirst<S extends Timed>(scenarios: Record<string, S>): Record<string, S | Connect> {
   const pool = poolOf(Object.values(scenarios).map(windowOf))
+  const connectMs = Math.max(shortestConnectMs, pool * connectMsPerVu)
   const later = Object.entries(scenarios).map(([name, scenario]): [string, S] => [
     name,
-    { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectPhaseMs) },
+    { ...scenario, startTime: at(msOf(scenario.startTime, 0) + connectMs) },
   ])
   const connect: Connect = {
     executor: 'per-vu-iterations',
@@ -135,7 +137,7 @@ export function connectedFirst<S extends Timed>(scenarios: Record<string, S>): R
     vus: pool,
     iterations: 1,
     startTime: at(0),
-    maxDuration: at(connectPhaseMs),
+    maxDuration: at(connectMs),
     gracefulStop: at(0),
   }
   return { connect, ...Object.fromEntries(later) }
