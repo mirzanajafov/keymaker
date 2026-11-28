@@ -20,13 +20,23 @@ export const anchor: Cell = { world: 'depth-1', subject: 'allowed', rate: 800, s
 
 export const floor = { rate: 100, seconds: 70 }
 
+type Served = Pick<Cell, 'spiceDb'>
+
+const keymaker: Served = {}
+const spiceDbGrpc: Served = { spiceDb: { transport: 'grpc', setup: 'matched' } }
+const spiceDbGateway: Served = { spiceDb: { transport: 'http', setup: 'matched' } }
+const spiceDbShipped: Served = { spiceDb: { transport: 'grpc', setup: 'shipped' } }
+
 const walkOnly = { checkCaches: false, groupMode: 'walk' } as const
+const uncachedIndex = { checkCaches: false, groupMode: 'index' } as const
 const subjects = ['allowed', 'denied'] as const
 const latencyRate = 50
 const ladderRates = [100, 200, 400, 800, 1600, 3200]
+const e3Worlds = ['depth-1', 'depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000']
+const chainEnds = ['depth-1', 'depth-32']
 
-const latencyCells = (worlds: readonly string[]): Run[] =>
-  worlds.flatMap((world) => subjects.map((subject) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches: walkOnly } })))
+const latencyCells = (worlds: readonly string[], switches: Cell['switches'] = walkOnly, served = keymaker): Run[] =>
+  worlds.flatMap((world) => subjects.map((subject) => ({ check: { world, subject, rate: latencyRate, seconds: 70, switches, ...served } })))
 
 const threeWays = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) =>
@@ -37,6 +47,13 @@ const threeWays = (worlds: readonly string[]): Run[] =>
 
 const ladders = (worlds: readonly string[]): Run[] =>
   worlds.flatMap((world) => subjects.map((subject) => ({ ladder: { cell: { world, subject, seconds: 70, switches: walkOnly }, rates: ladderRates } })))
+
+const allowedLadders = (worlds: readonly string[], switches: Cell['switches'], served = keymaker): Run[] =>
+  worlds.map((world): Run => ({ ladder: { cell: { world, subject: 'allowed', seconds: 70, switches, ...served }, rates: ladderRates } }))
+
+const orgLadder = (served: Served): Run => ({
+  ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0, settleMs: settledAfterMs, ...served }, rates: ladderRates },
+})
 
 const writerCounts = [1, 2, 4, 16, 64]
 
@@ -56,19 +73,28 @@ const churnRuns = (worlds: readonly (readonly [string, readonly ChurnMode[]])[])
 
 const freshnesses: Freshness[] = ['fully_consistent', { quantumMs: 100 }, { quantumMs: 1000 }, { quantumMs: 5000 }, { quantumMs: 10_000 }]
 
-const e4Runs = (rate: number): Run[] => [
-  ...freshnesses.map((freshness) => ({ org: { rate, seconds: 70, freshness, dedup: true, freshShare: 0, settleMs: settledAfterMs } })),
-  ...hotTargets.flatMap((target) => [true, false].map((dedup) => ({ hot: { target, dedup } }))),
-]
-
-const e5Runs = (rate: number): Run[] => [
-  ...[0, 1, 10, 50].map((freshShare) => ({
-    org: { rate, seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare, settleMs: freshSettledAfterMs },
-  })),
-  { org: { rate, seconds: 70, freshness: 'fully_consistent', dedup: true, freshShare: 50, settleMs: freshSettledAfterMs } },
-]
-
 const orgCellRate = 100
+
+const orgCell = (freshness: Freshness, freshShare: number, settleMs: number, served = keymaker): Run => ({
+  org: { rate: orgCellRate, seconds: 70, freshness, dedup: true, freshShare, settleMs, ...served },
+})
+
+const hotCells = (dedups: readonly boolean[], served = keymaker): Run[] =>
+  hotTargets.flatMap((target) => dedups.map((dedup) => ({ hot: { target, dedup, ...served } })))
+
+const e4Runs: Run[] = [...freshnesses.map((freshness) => orgCell(freshness, 0, settledAfterMs)), ...hotCells([true, false])]
+
+const e5Runs: Run[] = [
+  ...[0, 1, 10, 50].map((freshShare) => orgCell({ quantumMs: 1000 }, freshShare, freshSettledAfterMs)),
+  orgCell('fully_consistent', 50, freshSettledAfterMs),
+]
+
+const mirroredOrgCells = (served: Served): Run[] => [
+  ...[{ quantumMs: 1000 }, { quantumMs: 5000 }, 'fully_consistent' as const].map((freshness) => orgCell(freshness, 0, settledAfterMs, served)),
+  ...hotCells([true], served),
+  ...[10, 50].map((freshShare) => orgCell({ quantumMs: 1000 }, freshShare, freshSettledAfterMs, served)),
+  orgCell('fully_consistent', 50, freshSettledAfterMs, served),
+]
 
 export const experiments: Experiment[] = [
   { name: 'smoke', runs: [{ check: { world: 'depth-8', subject: 'denied', rate: 100, seconds: 70, switches: walkOnly } }], idleWindow: false },
@@ -92,12 +118,7 @@ export const experiments: Experiment[] = [
     idleWindow: false,
     relativeTo: 'width-10',
   },
-  {
-    name: 'e3',
-    runs: threeWays(['depth-1', 'depth-8', 'depth-32', 'width-1000', 'fan-in-1000', 'members-100000']),
-    idleWindow: false,
-    relativeTo: 'depth-1',
-  },
+  { name: 'e3', runs: threeWays(e3Worlds), idleWindow: false, relativeTo: 'depth-1' },
   {
     name: 'e3w',
     runs: churnRuns([
@@ -109,14 +130,41 @@ export const experiments: Experiment[] = [
     ]),
     idleWindow: false,
   },
+  { name: 'e4l', runs: [orgLadder(keymaker)], idleWindow: false },
+  { name: 'e4', runs: e4Runs, idleWindow: false },
+  { name: 'e5', runs: e5Runs, idleWindow: false },
+  { name: 'e6', runs: writeLadder(), idleWindow: false },
   {
-    name: 'e4l',
-    runs: [{ ladder: { org: { seconds: 70, freshness: { quantumMs: 1000 }, dedup: true, freshShare: 0, settleMs: settledAfterMs }, rates: ladderRates } }],
+    name: 'e7s',
+    runs: [
+      ...latencyCells(e3Worlds),
+      ...latencyCells(e3Worlds, uncachedIndex),
+      ...latencyCells(e3Worlds, walkOnly, spiceDbGrpc),
+      ...latencyCells(chainEnds, walkOnly, spiceDbGateway),
+      ...[spiceDbGrpc, spiceDbGateway].map((served): Run => ({ check: { ...anchor, switches: { ...anchor.switches, groupMode: 'walk' }, ...served } })),
+    ],
+    idleWindow: false,
+    relativeTo: 'depth-1',
+  },
+  {
+    name: 'e7l',
+    runs: [
+      ...allowedLadders(chainEnds, walkOnly),
+      ...allowedLadders(chainEnds, uncachedIndex),
+      ...allowedLadders(chainEnds, walkOnly, spiceDbGrpc),
+      ...[keymaker, spiceDbGrpc, spiceDbShipped].map(orgLadder),
+    ],
     idleWindow: false,
   },
-  { name: 'e4', runs: e4Runs(orgCellRate), idleWindow: false },
-  { name: 'e5', runs: e5Runs(orgCellRate), idleWindow: false },
-  { name: 'e6', runs: writeLadder(), idleWindow: false },
+  {
+    name: 'e7o',
+    runs: [
+      ...[keymaker, spiceDbGrpc].flatMap(mirroredOrgCells),
+      orgCell({ quantumMs: 1000 }, 0, settledAfterMs, spiceDbGateway),
+      ...[1000, 5000].map((quantumMs) => orgCell({ quantumMs }, 0, settledAfterMs, spiceDbShipped)),
+    ],
+    idleWindow: false,
+  },
 ]
 
 export function experiment(name: string): Experiment {
