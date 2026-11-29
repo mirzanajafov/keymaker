@@ -1,0 +1,3694 @@
+{
+  "experiment": "e7o",
+  "session": 3,
+  "dir": "e7o/2026-11-29/session-3",
+  "firstStood": {
+    "anchorP50Ms": 0.261844,
+    "clocks": {
+      "org-1-q5000": 167.22228984615384,
+      "org-1-q1000-spicedb-grpc-shipped": 162.83484053846152,
+      "hot-folder-spicedb-grpc": 171.51678015384613,
+      "org-1-fully-consistent-fresh-50-spicedb-grpc": 157.40780576923078,
+      "org-1-q1000-fresh-50-spicedb-grpc": 160.27131246153843,
+      "org-1-q1000-fresh-10": 167.327689,
+      "org-1-q5000-spicedb-grpc-shipped": 164.5996756923077,
+      "org-1-q1000-fresh-10-spicedb-grpc": 162.27483484615385,
+      "org-1-q1000-spicedb-grpc": 156.65407946153846,
+      "org-1-fully-consistent-spicedb-grpc": 162.38722746153846,
+      "hot-document-spicedb-grpc": 146.41879266666666,
+      "org-1-q1000-spicedb-http": 159.63520061538463,
+      "org-1-fully-consistent": 168.94709861538462,
+      "org-1-q1000-fresh-50": 166.35807528571428,
+      "org-1-q1000": 168.71470846153846,
+      "org-1-fully-consistent-fresh-50": 166.71496938461542,
+      "hot-folder": 172.5714113076923,
+      "hot-document": 170.325257,
+      "org-1-q5000-spicedb-grpc": 163.9000053076923
+    }
+  },
+  "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+  "startedAt": "2026-11-29T08:49:15.315Z",
+  "stood": true,
+  "problems": [],
+  "start": {
+    "windows": {
+      "pluggedIn": true,
+      "powerMode": "best performance",
+      "maxProcessorState": 100,
+      "maxProcessorStateClass1": 100,
+      "freeDiskCGb": 26.09152603149414,
+      "browsers": [
+        "chrome",
+        "msedge"
+      ]
+    },
+    "notes": [
+      "still running in the background: chrome, msedge"
+    ],
+    "waitedMs": 20768,
+    "looks": 2
+  },
+  "floors": {
+    "selectOne": {
+      "count": 2000,
+      "p50Ms": 0.072432,
+      "p99Ms": 0.314863,
+      "p999Ms": 0.737159
+    }
+  },
+  "anchors": {
+    "opening": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 162.75717392307692,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:50:18.007Z",
+          "clock": {
+            "offsetMs": 89.5,
+            "uncertaintyMs": 108.5
+          },
+          "labBusyCores": 0.19033593000799467,
+          "generatorCores": 0.2724459348618875,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 162.75717392307692,
+            "outsideVmMeanPercent": 1.9713596586538467,
+            "outsideVmMaxPercent": 6.107779625000001,
+            "othersCoresMean": 0.0019270509946757734,
+            "othersCoresMax": 0.012910536779327044,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.051329071388428,
+            "unattributedCoresMax": 1.1034237051783873,
+            "othersIoMBpsMax": 0.06188787276343381,
+            "vmCoresMean": 1.5352695351032384,
+            "vmmemCoresMean": 1.5994707253846154,
+            "memoryPeakBytes": {
+              "postgres": 118661120,
+              "k6": 219549696,
+              "keymaker": 130244608,
+              "sampler": 4448256
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 215089152,
+              "peakSinceStartBytes": 219607040,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.613539,
+            "memoryBytes": 119812096,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          },
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.267182,
+            "p99Ms": 0.878668,
+            "p999Ms": 3.4023050000002524,
+            "maxMs": 30.470079,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56001,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.01,
+              "meanMs": 0.004390716701500495
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.027085110938737854,
+              "p99Ms": 0.06441961327797018,
+              "meanMs": 0.04013321778325242
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.905096679918781,
+              "meanMs": 0.16669206651435275
+            },
+            "cache": {
+              "answerHits": 56001,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.816808,
+            "memoryBytes": 130691072
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.267182
+      }
+    },
+    "closing": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 163.19464353846155,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:25:11.623Z",
+          "clock": {
+            "offsetMs": 89,
+            "uncertaintyMs": 106
+          },
+          "labBusyCores": 0.19177359801413774,
+          "generatorCores": 0.27400980689132903,
+          "quiet": {
+            "measuredMs": 70198,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 163.82075876923076,
+            "outsideVmMeanPercent": 1.677654403846154,
+            "outsideVmMaxPercent": 7.1192744999999995,
+            "othersCoresMean": 0.0383274281677473,
+            "othersCoresMax": 0.4827924453281436,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.1159680449632687,
+            "unattributedCoresMax": 1.6220964214715488,
+            "othersIoMBpsMax": 0.023615109343941846,
+            "vmCoresMean": 1.6425790948453383,
+            "vmmemCoresMean": 1.6879406369230772,
+            "memoryPeakBytes": {
+              "keymaker": 201228288,
+              "postgres": 1599369216,
+              "k6": 254332928,
+              "sampler": 8130560
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 214102016,
+              "peakSinceStartBytes": 3046567936,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 2788
+            },
+            "noise": [
+              "the VM outside the lab reached 0.48 cores"
+            ]
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.645147,
+            "memoryBytes": 1598685184,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          },
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.26694249999999997,
+            "p99Ms": 0.9774363000000075,
+            "p999Ms": 3.1248227360002216,
+            "maxMs": 10.400215,
+            "requests": 56000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56000,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.010905077326652577,
+              "meanMs": 0.004256507303561908
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.027085110938737854,
+              "p99Ms": 0.07025008641493198,
+              "meanMs": 0.0368957312102133
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.016104903319492544,
+              "p99Ms": 0.8299773149766462,
+              "meanMs": 0.15640578978166805
+            },
+            "cache": {
+              "answerHits": 56000,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.890521,
+            "memoryBytes": 201912320
+          }
+        },
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:26:51.441Z",
+          "clock": {
+            "offsetMs": 104.5,
+            "uncertaintyMs": 123.5
+          },
+          "labBusyCores": 0.19101758043773703,
+          "generatorCores": 0.2744362366962516,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 163.19464353846155,
+            "outsideVmMeanPercent": 2.374736076923077,
+            "outsideVmMaxPercent": 5.591244750000001,
+            "othersCoresMean": 0.0017993989784850996,
+            "othersCoresMax": 0.011012948207162376,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.0637188524689116,
+            "unattributedCoresMax": 1.1370763419485734,
+            "othersIoMBpsMax": 0.052219920318682715,
+            "vmCoresMean": 1.5521005136814876,
+            "vmmemCoresMean": 1.637601230769231,
+            "memoryPeakBytes": {
+              "postgres": 1599238144,
+              "k6": 256761856,
+              "keymaker": 129150976,
+              "sampler": 8122368
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 215601152,
+              "peakSinceStartBytes": 3046567936,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.667286,
+            "memoryBytes": 1600069632,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          },
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.266921,
+            "p99Ms": 0.910283,
+            "p999Ms": 4.076617000000152,
+            "maxMs": 12.057658,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56001,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.01,
+              "meanMs": 0.004452646184866181
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.027085110938737854,
+              "p99Ms": 0.10374716437208077,
+              "meanMs": 0.04650552301777831
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.01189207115002721,
+              "p99Ms": 0.905096679918781,
+              "meanMs": 0.16820146959751311
+            },
+            "cache": {
+              "answerHits": 56001,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.817298,
+            "memoryBytes": 129150976
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.266921
+      }
+    }
+  },
+  "cells": [
+    {
+      "name": "org-1-q5000",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 5000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200
+        }
+      },
+      "contaminated": false,
+      "clock": 167.0632617692308,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:52:09.085Z",
+          "clock": {
+            "offsetMs": 93,
+            "uncertaintyMs": 110
+          },
+          "labBusyCores": 0.6683706906113032,
+          "generatorCores": 0.07359201556713325,
+          "clockReference": 167.22228984615384,
+          "quiet": {
+            "measuredMs": 70194,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 167.0632617692308,
+            "outsideVmMeanPercent": 1.9903185576923084,
+            "outsideVmMaxPercent": 4.170730437500001,
+            "othersCoresMean": 0.0013736515324237425,
+            "othersCoresMax": 0.004859561752991147,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.1450848064843298,
+            "unattributedCoresMax": 1.2568876739547352,
+            "othersIoMBpsMax": 0.05303585657366213,
+            "vmCoresMean": 1.9202815591890157,
+            "vmmemCoresMean": 1.843498815384615,
+            "memoryPeakBytes": {
+              "keymaker": 290672640,
+              "postgres": 1975549952,
+              "k6": 207654912,
+              "sampler": 4423680
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 203739136,
+              "peakSinceStartBytes": 219607040,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 28.576147,
+            "memoryBytes": 1977044992
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 5000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200
+          },
+          "service": {
+            "checks": 7001,
+            "evaluation": {
+              "p50Ms": 5.830597809954261,
+              "p99Ms": 19.61171518870679,
+              "meanMs": 6.558910381945406
+            },
+            "queriesPerCheck": 18.86987573203828,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02,
+              "meanMs": 0.0070307192510097516
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.018340080864093423,
+              "p99Ms": 0.9870149282610821,
+              "meanMs": 0.1478270695279389
+            },
+            "cache": {
+              "answerHits": 15073,
+              "readHits": 36634,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9340,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 21.733589,
+            "memoryBytes": 291143680
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 6.196521,
+            "p99Ms": 19.468256,
+            "p999Ms": 28.037233000000214,
+            "maxMs": 50.210041,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 14.889683,
+            "p99Ms": 22.626337799999966,
+            "p999Ms": 30.051798780000084,
+            "maxMs": 30.87685,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 67611,
+                "sharedReadSubjects": 20892,
+                "sharedReadWeight": 67611,
+                "answerEvictions": 22547,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96479,
+                "sharedReadEntries": 65563,
+                "sharedReadSubjects": 20256,
+                "sharedReadWeight": 65563,
+                "answerEvictions": 22547,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 182561192,
+              "change": 104895184
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 7001,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "hot-document",
+      "run": {
+        "hot": {
+          "target": "document",
+          "dedup": true
+        }
+      },
+      "contaminated": false,
+      "clock": 169.6120153333333,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:53:52.012Z",
+          "clock": {
+            "offsetMs": 89.5,
+            "uncertaintyMs": 107.5
+          },
+          "labBusyCores": 1.0234912494739752,
+          "generatorCores": 0.06993136033087279,
+          "clockReference": 170.325257,
+          "quiet": {
+            "measuredMs": 65196,
+            "windowsSamples": 12,
+            "vmSamples": 12,
+            "processorPerformanceMean": 169.6120153333333,
+            "outsideVmMeanPercent": 2.285959135416667,
+            "outsideVmMaxPercent": 5.35057625,
+            "othersCoresMean": 0.0014393989977793868,
+            "othersCoresMax": 0.004519521912346929,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.0760517432588805,
+            "unattributedCoresMax": 1.178302385686157,
+            "othersIoMBpsMax": 0.05781630218689211,
+            "vmCoresMean": 2.1621641333935884,
+            "vmmemCoresMean": 2.187946645,
+            "memoryPeakBytes": {
+              "postgres": 1988284416,
+              "k6": 189059072,
+              "keymaker": 361803776,
+              "sampler": 4231168
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 185049088,
+              "peakSinceStartBytes": 219607040,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 34.279723,
+            "memoryBytes": 1989677056
+          },
+          "cell": {
+            "target": "document",
+            "dedup": true
+          },
+          "valid": true,
+          "checks": {
+            "p50Ms": 600.3626515000001,
+            "p99Ms": 685.22195507,
+            "p999Ms": 692.7693456820001,
+            "maxMs": 704.277685,
+            "requests": 10000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 10000,
+            "evaluation": {
+              "p50Ms": 575.4887079111228,
+              "p99Ms": 684.3752660516299,
+              "meanMs": 543.8916502716003
+            },
+            "queriesPerCheck": 16.2088,
+            "poolWait": {
+              "p50Ms": 28.96309375740099,
+              "p99Ms": 75.12097121932666,
+              "meanMs": 29.99850984095566
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.20749432874416154,
+              "p99Ms": 4.902928797176697,
+              "meanMs": 0.4814550558489313
+            },
+            "cache": {
+              "answerHits": 43969,
+              "readHits": 248697,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 21109,
+              "indexAnswers": 31984,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 36.120422,
+            "memoryBytes": 363204608
+          },
+          "warmUp": {
+            "requests": 1000,
+            "drainMs": 1548
+          },
+          "bursts": [
+            {
+              "requests": 2000,
+              "drainMs": 5199
+            },
+            {
+              "requests": 2000,
+              "drainMs": 4245
+            },
+            {
+              "requests": 2000,
+              "drainMs": 6294
+            },
+            {
+              "requests": 2000,
+              "drainMs": 6317
+            },
+            {
+              "requests": 2000,
+              "drainMs": 6262
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "hot-document-spicedb-grpc",
+      "run": {
+        "hot": {
+          "target": "document",
+          "dedup": true,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 149.30155541666667,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:55:27.179Z",
+          "clock": {
+            "offsetMs": 80,
+            "uncertaintyMs": 97
+          },
+          "labBusyCores": 6.518820928222092,
+          "generatorCores": 0.19420717725606085,
+          "clockReference": 146.41879266666666,
+          "quiet": {
+            "measuredMs": 65208,
+            "windowsSamples": 12,
+            "vmSamples": 12,
+            "processorPerformanceMean": 149.30155541666667,
+            "outsideVmMeanPercent": 3.487881223958333,
+            "outsideVmMaxPercent": 6.306818749999998,
+            "othersCoresMean": 0.003032092195069932,
+            "othersCoresMax": 0.017884418145957634,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.132384421118708,
+            "unattributedCoresMax": 1.2815140316211424,
+            "othersIoMBpsMax": 0.098562524654838,
+            "vmCoresMean": 8.280333151253581,
+            "vmmemCoresMean": 8.625904550833333,
+            "memoryPeakBytes": {
+              "postgres": 2290208768,
+              "k6": 1426857984,
+              "sampler": 6586368,
+              "spicedb": 369905664
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1415188480,
+              "peakSinceStartBytes": 1429196800,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 21004
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 235.467787,
+            "memoryBytes": 2037809152
+          },
+          "cell": {
+            "target": "document",
+            "dedup": true,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "valid": true,
+          "checks": {
+            "p50Ms": 989.5918065000001,
+            "p99Ms": 1296.99536238,
+            "p999Ms": 1333.8380650330002,
+            "maxMs": 1379.381117,
+            "requests": 10000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "spiceDb": {
+            "cpuSeconds": 215.01,
+            "checks": 10000,
+            "dispatches": 709480,
+            "dispatchCache": {
+              "hits": 12,
+              "misses": 413980
+            },
+            "datastoreQueries": 521351,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 511401,
+                "emptyAcquires": 511077,
+                "emptyAcquireWaitMs": 60662666.49562,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 65,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 344862720,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "warmUp": {
+            "requests": 1000,
+            "drainMs": 1657
+          },
+          "bursts": [
+            {
+              "requests": 2000,
+              "drainMs": 7125
+            },
+            {
+              "requests": 2000,
+              "drainMs": 7172
+            },
+            {
+              "requests": 2000,
+              "drainMs": 11915
+            },
+            {
+              "requests": 2000,
+              "drainMs": 11390
+            },
+            {
+              "requests": 2000,
+              "drainMs": 9790
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "org-1-fully-consistent-fresh-50",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": "fully_consistent",
+          "dedup": true,
+          "freshShare": 50,
+          "settleMs": 1000
+        }
+      },
+      "contaminated": false,
+      "clock": 165.4889715,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:57:02.757Z",
+          "clock": {
+            "offsetMs": 87.5,
+            "uncertaintyMs": 106.5
+          },
+          "labBusyCores": 0.899574978075875,
+          "generatorCores": 0.09440267789276735,
+          "clockReference": 166.71496938461542,
+          "quiet": {
+            "measuredMs": 70995,
+            "windowsSamples": 14,
+            "vmSamples": 13,
+            "processorPerformanceMean": 165.4889715,
+            "outsideVmMeanPercent": 2.5914842455357143,
+            "outsideVmMaxPercent": 7.225342187500003,
+            "othersCoresMean": 0.0013942353540419338,
+            "othersCoresMax": 0.004262226640160032,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.2151426256131879,
+            "unattributedCoresMax": 1.327557852883011,
+            "othersIoMBpsMax": 0.030943936381716906,
+            "vmCoresMean": 2.298876066311352,
+            "vmmemCoresMean": 2.1685076864285713,
+            "memoryPeakBytes": {
+              "postgres": 2154762240,
+              "k6": 372977664,
+              "keymaker": 321060864,
+              "sampler": 7168000
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 361447424,
+              "peakSinceStartBytes": 1429196800,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 41.539915,
+            "memoryBytes": 2159403008
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": "fully_consistent",
+            "dedup": true,
+            "freshShare": 50,
+            "settleMs": 1000
+          },
+          "service": {
+            "checks": 7003,
+            "evaluation": {
+              "p50Ms": 8.245710499580182,
+              "p99Ms": 19.61171518870679,
+              "meanMs": 7.764502140939609
+            },
+            "queriesPerCheck": 22.30029987148365,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.017562521603732995,
+              "meanMs": 0.006828565600175402
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.02,
+              "p99Ms": 1.0307138124475228,
+              "meanMs": 0.16967268147737194
+            },
+            "cache": {
+              "answerHits": 15114,
+              "readHits": 16504,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9423,
+              "walksPastIndex": 9,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 29.378671,
+            "memoryBytes": 320684032
+          },
+          "valid": true,
+          "allowedShare": 0.4875,
+          "checks": {
+            "p50Ms": 9.150407,
+            "p99Ms": 19.691996,
+            "p999Ms": 28.739594500000074,
+            "maxMs": 43.151019,
+            "requests": 3501,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 9.871052,
+            "p99Ms": 12.159899999999999,
+            "p999Ms": 12.566439000000004,
+            "maxMs": 12.61161,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 8.441532,
+              "p99Ms": 20.311452,
+              "p999Ms": 28.31330100000066,
+              "maxMs": 35.049258,
+              "requests": 3501,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 5.356476,
+              "p99Ms": 9.937238,
+              "p999Ms": 15.989717000001953,
+              "maxMs": 28.25098,
+              "requests": 3501,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 50.01428571428571
+            },
+            "allowedShare": 0.5
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 90300,
+                "sharedReadSubjects": 27724,
+                "sharedReadWeight": 90301,
+                "answerEvictions": 25629,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96546,
+                "sharedReadEntries": 87802,
+                "sharedReadSubjects": 26949,
+                "sharedReadWeight": 87803,
+                "answerEvictions": 25629,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 170837312,
+              "change": 89263832
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 7003,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-fully-consistent-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": "fully_consistent",
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 162.4894183846154,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T08:58:52.804Z",
+          "clock": {
+            "offsetMs": 89.5,
+            "uncertaintyMs": 107.5
+          },
+          "labBusyCores": 2.7094579658413718,
+          "generatorCores": 0.19352310821499868,
+          "clockReference": 162.38722746153846,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 162.4894183846154,
+            "outsideVmMeanPercent": 3.3097716442307688,
+            "outsideVmMaxPercent": 4.272727375000002,
+            "othersCoresMean": 0.0017046590682216732,
+            "othersCoresMax": 0.005058449304176121,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.4238243255917855,
+            "unattributedCoresMax": 1.4961001984124394,
+            "othersIoMBpsMax": 0.41608871287164684,
+            "vmCoresMean": 4.437641254349265,
+            "vmmemCoresMean": 4.317463515384615,
+            "memoryPeakBytes": {
+              "postgres": 2392264704,
+              "k6": 1612177408,
+              "spicedb": 95432704,
+              "sampler": 7278592
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1595285504,
+              "peakSinceStartBytes": 1623601152,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 2201
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 107.285033,
+            "memoryBytes": 2309771264
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": "fully_consistent",
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 95.64,
+            "checks": 7001,
+            "dispatches": 322123,
+            "dispatchCache": {
+              "hits": 211,
+              "misses": 223624
+            },
+            "datastoreQueries": 273168,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 273026,
+                "emptyAcquires": 503,
+                "emptyAcquireWaitMs": 159.76967800000003,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 141,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 96968704,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 6.187716999999999,
+            "p99Ms": 13.505595310000006,
+            "p999Ms": 18.443247104000566,
+            "maxMs": 19.970481,
+            "requests": 7000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 6.936463,
+            "p99Ms": 12.026367899999993,
+            "p999Ms": 13.446162990000015,
+            "maxMs": 13.603918,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 163.54018642857142,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:00:33.329Z",
+          "clock": {
+            "offsetMs": 87.5,
+            "uncertaintyMs": 105.5
+          },
+          "labBusyCores": 2.6286914230516887,
+          "generatorCores": 0.18762174175079102,
+          "clockReference": 156.65407946153846,
+          "quiet": {
+            "measuredMs": 70205,
+            "windowsSamples": 14,
+            "vmSamples": 13,
+            "processorPerformanceMean": 163.54018642857142,
+            "outsideVmMeanPercent": 3.2813122232142864,
+            "outsideVmMaxPercent": 4.320109250000002,
+            "othersCoresMean": 0.0017671421410491177,
+            "othersCoresMax": 0.006011309523817161,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.5177116004218303,
+            "unattributedCoresMax": 1.600545725646494,
+            "othersIoMBpsMax": 0.15390536779327618,
+            "vmCoresMean": 4.430203880501914,
+            "vmmemCoresMean": 4.210894090000001,
+            "memoryPeakBytes": {
+              "spicedb": 94552064,
+              "postgres": 2440372224,
+              "k6": 1819959296,
+              "sampler": 7233536
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1798402048,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 3801
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 104.059933,
+            "memoryBytes": 2307584000
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 92.82,
+            "checks": 7001,
+            "dispatches": 322071,
+            "dispatchCache": {
+              "hits": 255,
+              "misses": 223094
+            },
+            "datastoreQueries": 272474,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 265403,
+                "emptyAcquires": 805,
+                "emptyAcquireWaitMs": 322.939101,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 139,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 2,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 96313344,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 5.611048,
+            "p99Ms": 12.74876,
+            "p999Ms": 16.00292800000007,
+            "maxMs": 24.024602,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 6.9172915,
+            "p99Ms": 12.388121800000002,
+            "p999Ms": 13.132005280000014,
+            "maxMs": 13.214659,
+            "requests": 70,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 72,
+            "perSecond": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q5000-spicedb-grpc-shipped",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 5000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "shipped"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 164.44645553846155,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:02:18.612Z",
+          "clock": {
+            "offsetMs": 83.5,
+            "uncertaintyMs": 102.5
+          },
+          "labBusyCores": 2.5643189639595008,
+          "generatorCores": 0.19188293638338208,
+          "clockReference": 164.5996756923077,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 164.44645553846155,
+            "outsideVmMeanPercent": 3.465637822115384,
+            "outsideVmMaxPercent": 7.2645006875,
+            "othersCoresMean": 0.001605856679216528,
+            "othersCoresMax": 0.004997017892645292,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.4354668151044419,
+            "unattributedCoresMax": 1.5327862823065177,
+            "othersIoMBpsMax": 0.05700198807158376,
+            "vmCoresMean": 4.2940425214280635,
+            "vmmemCoresMean": 4.126833923846155,
+            "memoryPeakBytes": {
+              "postgres": 2580107264,
+              "k6": 1554636800,
+              "spicedb": 106393600,
+              "sampler": 7442432
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1531138048,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 101.431909,
+            "memoryBytes": 2575364096
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 5000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "shipped"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 90.61,
+            "checks": 7001,
+            "dispatches": 322022,
+            "dispatchCache": {
+              "hits": 498,
+              "misses": 215716
+            },
+            "datastoreQueries": 263782,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 256653,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 20,
+                  "after": 20
+                }
+              },
+              "write": {
+                "acquires": 84,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 2,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 96051200,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "5000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 5.563171,
+            "p99Ms": 12.986676,
+            "p999Ms": 17.877179000000353,
+            "maxMs": 22.155921,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 16.207648,
+            "p99Ms": 22.609723499999998,
+            "p999Ms": 23.173816050000006,
+            "maxMs": 23.236493,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-spicedb-http",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "http",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 166.89999553846152,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:04:03.793Z",
+          "clock": {
+            "offsetMs": 85.5,
+            "uncertaintyMs": 101.5
+          },
+          "labBusyCores": 2.540285467792185,
+          "generatorCores": 0.10324633824913712,
+          "clockReference": 159.63520061538463,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 166.89999553846152,
+            "outsideVmMeanPercent": 2.7222738028846147,
+            "outsideVmMaxPercent": 3.7749739999999967,
+            "othersCoresMean": 0.0017322455984485135,
+            "othersCoresMax": 0.00615546719682051,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.6023971029744335,
+            "unattributedCoresMax": 1.6789401590461148,
+            "othersIoMBpsMax": 0.025243737574558528,
+            "vmCoresMean": 4.384653920190946,
+            "vmmemCoresMean": 3.944398431538462,
+            "memoryPeakBytes": {
+              "spicedb": 78405632,
+              "postgres": 2549944320,
+              "k6": 253661184,
+              "sampler": 7536640
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 232480768,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 98.66481,
+            "memoryBytes": 2551152640
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "http",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 91.39,
+            "checks": 7001,
+            "dispatches": 322037,
+            "dispatchCache": {
+              "hits": 243,
+              "misses": 223128
+            },
+            "datastoreQueries": 272530,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 265458,
+                "emptyAcquires": 454,
+                "emptyAcquireWaitMs": 178.64395800000057,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 141,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 78856192,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 5.702352,
+            "p99Ms": 11.983526130000016,
+            "p999Ms": 16.838358049000078,
+            "maxMs": 20.608899,
+            "requests": 7000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 7.171049,
+            "p99Ms": 12.359905499999993,
+            "p999Ms": 13.965539250000017,
+            "maxMs": 14.143943,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-fully-consistent",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": "fully_consistent",
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200
+        }
+      },
+      "contaminated": false,
+      "clock": 169.63568230769232,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:05:44.173Z",
+          "clock": {
+            "offsetMs": 82.5,
+            "uncertaintyMs": 101.5
+          },
+          "labBusyCores": 0.7193874460198635,
+          "generatorCores": 0.0722320791233097,
+          "clockReference": 168.94709861538462,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 169.63568230769232,
+            "outsideVmMeanPercent": 1.6836675096153848,
+            "outsideVmMaxPercent": 4.515129062500002,
+            "othersCoresMean": 0.0013935999364107197,
+            "othersCoresMax": 0.004359642147118306,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.2043111628050802,
+            "unattributedCoresMax": 1.3072908548710782,
+            "othersIoMBpsMax": 0.05863061630211564,
+            "vmCoresMean": 2.032267669757162,
+            "vmmemCoresMean": 1.8885989092307693,
+            "memoryPeakBytes": {
+              "postgres": 2460241920,
+              "k6": 225095680,
+              "keymaker": 309682176,
+              "sampler": 7585792
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 205074432,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 30.813059,
+            "memoryBytes": 2455896064
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": "fully_consistent",
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200
+          },
+          "service": {
+            "checks": 7002,
+            "evaluation": {
+              "p50Ms": 6.358311997816238,
+              "p99Ms": 18.780242804831666,
+              "meanMs": 6.832755263067653
+            },
+            "queriesPerCheck": 20.550699800057128,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.017562521603732995,
+              "meanMs": 0.006846943297503492
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.011387886347566916,
+              "p99Ms": 0.9870149282610821,
+              "meanMs": 0.12852911485710347
+            },
+            "cache": {
+              "answerHits": 15097,
+              "readHits": 27654,
+              "inexactRefused": 0,
+              "joinedAnswers": 1,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9401,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 23.315777,
+            "memoryBytes": 310493184
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 6.971245,
+            "p99Ms": 19.059702,
+            "p999Ms": 27.818192000000987,
+            "maxMs": 39.578564,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 14.736435,
+            "p99Ms": 19.012499799999997,
+            "p999Ms": 19.87472788000001,
+            "maxMs": 19.970531,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 78208,
+                "sharedReadSubjects": 24105,
+                "sharedReadWeight": 78208,
+                "answerEvictions": 24788,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96465,
+                "sharedReadEntries": 76058,
+                "sharedReadSubjects": 23438,
+                "sharedReadWeight": 76058,
+                "answerEvictions": 24788,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 185466864,
+              "change": 103629744
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 7002,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-fresh-10-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 10,
+          "settleMs": 1000,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 163.3759853846154,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:07:24.109Z",
+          "clock": {
+            "offsetMs": 80.5,
+            "uncertaintyMs": 96.5
+          },
+          "labBusyCores": 2.684868896423911,
+          "generatorCores": 0.21560152100582644,
+          "clockReference": 162.27483484615385,
+          "quiet": {
+            "measuredMs": 70964,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 163.3759853846154,
+            "outsideVmMeanPercent": 2.891350014423077,
+            "outsideVmMaxPercent": 3.431635499999995,
+            "othersCoresMean": 0.001689051496878741,
+            "othersCoresMax": 0.005783333333323982,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.4985797430009167,
+            "unattributedCoresMax": 1.5986842942349626,
+            "othersIoMBpsMax": 0.07735984095406846,
+            "vmCoresMean": 4.548512041304734,
+            "vmmemCoresMean": 4.3018003423076925,
+            "memoryPeakBytes": {
+              "postgres": 2618916864,
+              "k6": 1811861504,
+              "spicedb": 105914368,
+              "sampler": 7487488
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1785380864,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 2314
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 107.563091,
+            "memoryBytes": 2553892864
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 10,
+            "settleMs": 1000,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 96.89999999999999,
+            "checks": 6998,
+            "dispatches": 322860,
+            "dispatchCache": {
+              "hits": 233,
+              "misses": 223577
+            },
+            "datastoreQueries": 276500,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 268026,
+                "emptyAcquires": 8208,
+                "emptyAcquireWaitMs": 3047.775327,
+                "acquired": {
+                  "before": 6,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 841,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 2,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 106704896,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.5238095238095238,
+          "checks": {
+            "p50Ms": 5.7942,
+            "p99Ms": 13.593955750000005,
+            "p999Ms": 17.693914377000038,
+            "maxMs": 26.257734,
+            "requests": 6300,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 9.900899,
+            "p99Ms": 12.719530499999998,
+            "p999Ms": 13.441501050000008,
+            "maxMs": 13.52172,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 7.7538655,
+              "p99Ms": 16.384027460000002,
+              "p999Ms": 19.026003585000005,
+              "maxMs": 19.135806,
+              "requests": 700,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 6.901241499999999,
+              "p99Ms": 11.307778759999998,
+              "p999Ms": 15.71660478400007,
+              "maxMs": 16.814443,
+              "requests": 700,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 10
+            },
+            "allowedShare": 0.4732142857142857
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-fresh-10",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 10,
+          "settleMs": 1000
+        }
+      },
+      "contaminated": false,
+      "clock": 167.8026069230769,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:09:09.515Z",
+          "clock": {
+            "offsetMs": 83,
+            "uncertaintyMs": 101
+          },
+          "labBusyCores": 0.7584898110700073,
+          "generatorCores": 0.07832188846470177,
+          "clockReference": 167.327689,
+          "quiet": {
+            "measuredMs": 70996,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 167.8026069230769,
+            "outsideVmMeanPercent": 1.9420555528846153,
+            "outsideVmMaxPercent": 4.351277062500001,
+            "othersCoresMean": 0.018632351270123797,
+            "othersCoresMax": 0.21827968127535596,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.21977040859559,
+            "unattributedCoresMax": 1.5013986055808226,
+            "othersIoMBpsMax": 0.9334310756991594,
+            "vmCoresMean": 2.1293837846596526,
+            "vmmemCoresMean": 2.0104241330769232,
+            "memoryPeakBytes": {
+              "postgres": 2486484992,
+              "k6": 260358144,
+              "sampler": 7118848,
+              "keymaker": 294879232
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 236974080,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 32.895318,
+            "memoryBytes": 2486349824
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 10,
+            "settleMs": 1000
+          },
+          "service": {
+            "checks": 7002,
+            "evaluation": {
+              "p50Ms": 6.933788400316891,
+              "p99Ms": 21.386727064113433,
+              "meanMs": 7.413694974721564
+            },
+            "queriesPerCheck": 20.8167666381034,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02,
+              "meanMs": 0.0071927115343137435
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.03668016172818685,
+              "p99Ms": 1.0307138124475228,
+              "meanMs": 0.17368117266287866
+            },
+            "cache": {
+              "answerHits": 15100,
+              "readHits": 25952,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9400,
+              "walksPastIndex": 18,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 25.181071,
+            "memoryBytes": 296050688
+          },
+          "valid": true,
+          "allowedShare": 0.5238095238095238,
+          "checks": {
+            "p50Ms": 7.091702,
+            "p99Ms": 20.910038,
+            "p999Ms": 34.420623000000404,
+            "maxMs": 47.687848,
+            "requests": 6301,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 10.389814,
+            "p99Ms": 15.892523299999993,
+            "p999Ms": 17.179569830000013,
+            "maxMs": 17.322575,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 9.401332,
+              "p99Ms": 25.192966,
+              "p999Ms": 37.49389040000096,
+              "maxMs": 47.309772,
+              "requests": 701,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 6.832543,
+              "p99Ms": 12.971963,
+              "p999Ms": 15.832814700000025,
+              "maxMs": 16.107431,
+              "requests": 701,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 10.014285714285714
+            },
+            "allowedShare": 0.4732142857142857
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 80037,
+                "sharedReadSubjects": 24686,
+                "sharedReadWeight": 80043,
+                "answerEvictions": 24898,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96478,
+                "sharedReadEntries": 77842,
+                "sharedReadSubjects": 24004,
+                "sharedReadWeight": 77848,
+                "answerEvictions": 24898,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 167172944,
+              "change": 83472808
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 6301,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 701,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-fresh-50",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 50,
+          "settleMs": 1000
+        }
+      },
+      "contaminated": false,
+      "clock": 166.46676776923078,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:10:54.442Z",
+          "clock": {
+            "offsetMs": 83,
+            "uncertaintyMs": 102
+          },
+          "labBusyCores": 0.8977004895676812,
+          "generatorCores": 0.09537345805320081,
+          "clockReference": 166.35807528571428,
+          "quiet": {
+            "measuredMs": 70993,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 166.46676776923078,
+            "outsideVmMeanPercent": 2.058617427884615,
+            "outsideVmMaxPercent": 4.281846249999999,
+            "othersCoresMean": 0.0013580575389221983,
+            "othersCoresMax": 0.004203379721670952,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.231057671439948,
+            "unattributedCoresMax": 1.3549677932408704,
+            "othersIoMBpsMax": 0.03998087649399145,
+            "vmCoresMean": 2.3131678820731647,
+            "vmmemCoresMean": 2.160334996153846,
+            "memoryPeakBytes": {
+              "postgres": 2497560576,
+              "k6": 388894720,
+              "sampler": 7090176,
+              "keymaker": 289857536
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 364421120,
+              "peakSinceStartBytes": 1836941312,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 40.673518,
+            "memoryBytes": 2499018752
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 50,
+            "settleMs": 1000
+          },
+          "service": {
+            "checks": 7002,
+            "evaluation": {
+              "p50Ms": 7.8961194260886565,
+              "p99Ms": 19.61171518870679,
+              "meanMs": 7.802324704370195
+            },
+            "queriesPerCheck": 21.70194230219937,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.019152065613971474,
+              "meanMs": 0.007217967963530985
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.027085110938737854,
+              "p99Ms": 1.0307138124475228,
+              "meanMs": 0.17169021701580783
+            },
+            "cache": {
+              "answerHits": 15114,
+              "readHits": 20386,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9400,
+              "walksPastIndex": 46,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 29.967983,
+            "memoryBytes": 290373632
+          },
+          "valid": true,
+          "allowedShare": 0.4875,
+          "checks": {
+            "p50Ms": 8.29963,
+            "p99Ms": 20.397661,
+            "p999Ms": 30.080768500000584,
+            "maxMs": 39.247409,
+            "requests": 3501,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 9.577126,
+            "p99Ms": 16.1159674,
+            "p999Ms": 16.14439804,
+            "maxMs": 16.147557,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 8.5007905,
+              "p99Ms": 20.082386029999977,
+              "p999Ms": 35.49237696200001,
+              "maxMs": 53.550128,
+              "requests": 3500,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 5.402969000000001,
+              "p99Ms": 10.822461089999898,
+              "p999Ms": 16.52779213900017,
+              "maxMs": 23.313518,
+              "requests": 3500,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 50
+            },
+            "allowedShare": 0.5
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 86173,
+                "sharedReadSubjects": 26526,
+                "sharedReadWeight": 86183,
+                "answerEvictions": 25341,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96544,
+                "sharedReadEntries": 83738,
+                "sharedReadSubjects": 25768,
+                "sharedReadWeight": 83747,
+                "answerEvictions": 25341,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 165541584,
+              "change": 66876736
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 3501,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 3500,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q5000-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 5000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 164.71004666666667,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:12:44.827Z",
+          "clock": {
+            "offsetMs": 81,
+            "uncertaintyMs": 100
+          },
+          "labBusyCores": 2.5569412692692266,
+          "generatorCores": 0.18858850162417068,
+          "clockReference": 163.9000053076923,
+          "quiet": {
+            "measuredMs": 70202,
+            "windowsSamples": 12,
+            "vmSamples": 13,
+            "processorPerformanceMean": 164.71004666666667,
+            "outsideVmMeanPercent": 3.019226046875001,
+            "outsideVmMaxPercent": 4.381895374999999,
+            "othersCoresMean": 0.0015765119903286243,
+            "othersCoresMax": 0.004722067594420831,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.4764000669368313,
+            "unattributedCoresMax": 1.5466777335942923,
+            "othersIoMBpsMax": 0.05618767395627543,
+            "vmCoresMean": 4.307274484959109,
+            "vmmemCoresMean": 4.056396605833333,
+            "memoryPeakBytes": {
+              "postgres": 2896175104,
+              "k6": 1834500096,
+              "sampler": 7077888,
+              "spicedb": 100806656
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1801699328,
+              "peakSinceStartBytes": 1864032256,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 8635
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 101.278913,
+            "memoryBytes": 2744315904
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 5000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 90.33,
+            "checks": 7003,
+            "dispatches": 322045,
+            "dispatchCache": {
+              "hits": 480,
+              "misses": 215925
+            },
+            "datastoreQueries": 264011,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 256885,
+                "emptyAcquires": 493,
+                "emptyAcquireWaitMs": 118.765931,
+                "acquired": {
+                  "before": 5,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 83,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 2,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 105611264,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "5000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 5.560727,
+            "p99Ms": 12.86207,
+            "p999Ms": 16.866118000000082,
+            "maxMs": 17.690335,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 6.9886015,
+            "p99Ms": 12.928287950000007,
+            "p999Ms": 14.517206495000028,
+            "maxMs": 14.693753,
+            "requests": 70,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 72,
+            "perSecond": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-spicedb-grpc-shipped",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "shipped"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 164.2687013076923,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:14:25.050Z",
+          "clock": {
+            "offsetMs": 88.5,
+            "uncertaintyMs": 106.5
+          },
+          "labBusyCores": 2.6071195123058293,
+          "generatorCores": 0.18608781663444882,
+          "clockReference": 162.83484053846152,
+          "quiet": {
+            "measuredMs": 70194,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 164.2687013076923,
+            "outsideVmMeanPercent": 2.673281855769231,
+            "outsideVmMaxPercent": 3.191642187500001,
+            "othersCoresMean": 0.0021870552933925935,
+            "othersCoresMax": 0.011919880715708524,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.545383216239959,
+            "unattributedCoresMax": 1.6023727634198537,
+            "othersIoMBpsMax": 0.07964444444454562,
+            "vmCoresMean": 4.429613406254033,
+            "vmmemCoresMean": 4.16719334,
+            "memoryPeakBytes": {
+              "postgres": 3096186880,
+              "k6": 1800155136,
+              "spicedb": 100790272,
+              "sampler": 7065600
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 1762455552,
+              "peakSinceStartBytes": 1864032256,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 8065
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 102.898395,
+            "memoryBytes": 2919211008
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "shipped"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 92.34,
+            "checks": 7002,
+            "dispatches": 322088,
+            "dispatchCache": {
+              "hits": 271,
+              "misses": 223181
+            },
+            "datastoreQueries": 272681,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 265610,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 20,
+                  "after": 20
+                }
+              },
+              "write": {
+                "acquires": 140,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 103923712,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 5.578835,
+            "p99Ms": 12.90203,
+            "p999Ms": 16.340669000000016,
+            "maxMs": 21.719952,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 7.4005054999999995,
+            "p99Ms": 14.06137735,
+            "p999Ms": 14.355970435000005,
+            "maxMs": 14.388703,
+            "requests": 70,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 72,
+            "perSecond": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "hot-folder-spicedb-grpc",
+      "run": {
+        "hot": {
+          "target": "folder",
+          "dedup": true,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 172.8432993076923,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:16:05.489Z",
+          "clock": {
+            "offsetMs": 91.5,
+            "uncertaintyMs": 109.5
+          },
+          "labBusyCores": 1.2947898886712301,
+          "generatorCores": 0.04896129783887691,
+          "clockReference": 171.51678015384613,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 172.8432993076923,
+            "outsideVmMeanPercent": 1.431783182692308,
+            "outsideVmMaxPercent": 1.7500546874999987,
+            "othersCoresMean": 0.002138596219190244,
+            "othersCoresMax": 0.014982470119509752,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.0549660866246386,
+            "unattributedCoresMax": 1.1073418326716338,
+            "othersIoMBpsMax": 0.026872365805175207,
+            "vmCoresMean": 2.498073770067402,
+            "vmmemCoresMean": 2.534702223076923,
+            "memoryPeakBytes": {
+              "spicedb": 161091584,
+              "postgres": 3128078336,
+              "k6": 113541120,
+              "sampler": 7450624
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 78446592,
+              "peakSinceStartBytes": 1864032256,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 52.712529,
+            "memoryBytes": 3128991744
+          },
+          "cell": {
+            "target": "folder",
+            "dedup": true,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "valid": true,
+          "checks": {
+            "p50Ms": 161.919848,
+            "p99Ms": 179.59791153,
+            "p999Ms": 183.615958973,
+            "maxMs": 184.349287,
+            "requests": 14200,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "spiceDb": {
+            "cpuSeconds": 47.78,
+            "checks": 14200,
+            "dispatches": 1434200,
+            "dispatchCache": {
+              "hits": 13,
+              "misses": 130627
+            },
+            "datastoreQueries": 150621,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 136492,
+                "emptyAcquires": 133054,
+                "emptyAcquireWaitMs": 7339008.866904,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 70,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 162086912,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "warmUp": {
+            "requests": 400,
+            "drainMs": 379
+          },
+          "bursts": []
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 0,
+          "settleMs": 200
+        }
+      },
+      "contaminated": false,
+      "clock": 168.83752669230768,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:17:55.618Z",
+          "clock": {
+            "offsetMs": 104,
+            "uncertaintyMs": 123
+          },
+          "labBusyCores": 0.7128224407224161,
+          "generatorCores": 0.07408537320934908,
+          "clockReference": 168.71470846153846,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 168.83752669230768,
+            "outsideVmMeanPercent": 1.8680601682692308,
+            "outsideVmMaxPercent": 6.166775562499998,
+            "othersCoresMean": 0.0017132282919102323,
+            "othersCoresMax": 0.0057596421471186295,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.1453512276937852,
+            "unattributedCoresMax": 1.2821286852616398,
+            "othersIoMBpsMax": 0.05863061630220045,
+            "vmCoresMean": 1.9724853453599551,
+            "vmmemCoresMean": 1.9017626315384615,
+            "memoryPeakBytes": {
+              "postgres": 2851102720,
+              "k6": 244207616,
+              "keymaker": 358629376,
+              "sampler": 7340032
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 208961536,
+              "peakSinceStartBytes": 1864032256,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 30.291702,
+            "memoryBytes": 2847916032
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 0,
+            "settleMs": 200
+          },
+          "service": {
+            "checks": 7002,
+            "evaluation": {
+              "p50Ms": 6.358311997816238,
+              "p99Ms": 19.61171518870679,
+              "meanMs": 6.990784145101373
+            },
+            "queriesPerCheck": 20.541416738074837,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02,
+              "meanMs": 0.007172458908125416
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.014142135623730952,
+              "p99Ms": 0.9451687334012796,
+              "meanMs": 0.14093144139512417
+            },
+            "cache": {
+              "answerHits": 15092,
+              "readHits": 27627,
+              "inexactRefused": 0,
+              "joinedAnswers": 1,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 9398,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 23.316555,
+            "memoryBytes": 360226816
+          },
+          "valid": true,
+          "allowedShare": 0.4785714285714286,
+          "checks": {
+            "p50Ms": 6.849038,
+            "p99Ms": 20.060099,
+            "p999Ms": 27.820371000002396,
+            "maxMs": 39.564073,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 14.758507,
+            "p99Ms": 19.0127667,
+            "p999Ms": 19.16932737,
+            "maxMs": 19.186723,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "caches": {
+            "occupancy": {
+              "after": {
+                "answerEntries": 100000,
+                "sharedReadEntries": 78178,
+                "sharedReadSubjects": 24083,
+                "sharedReadWeight": 78178,
+                "answerEvictions": 24732,
+                "sharedReadEvictions": 0
+              },
+              "change": {
+                "answerEntries": 96465,
+                "sharedReadEntries": 76028,
+                "sharedReadSubjects": 23416,
+                "sharedReadWeight": 76028,
+                "answerEvictions": 24732,
+                "sharedReadEvictions": 0
+              }
+            },
+            "heapUsedBytes": {
+              "after": 180529616,
+              "change": 85657744
+            },
+            "evicted": {
+              "answers": true,
+              "sharedReads": false
+            }
+          },
+          "snapshots": {
+            "minimize_latency": {
+              "window": 7001,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "fully_consistent": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_least_as_fresh": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            },
+            "at_exact_snapshot": {
+              "window": 0,
+              "head": 0,
+              "zookie": 0,
+              "exact": 0,
+              "horizon": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "hot-folder",
+      "run": {
+        "hot": {
+          "target": "folder",
+          "dedup": true
+        }
+      },
+      "contaminated": false,
+      "clock": 173.60580153846152,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:19:40.725Z",
+          "clock": {
+            "offsetMs": 88,
+            "uncertaintyMs": 106
+          },
+          "labBusyCores": 0.3040412558317763,
+          "generatorCores": 0.02564287709822364,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 173.60580153846152,
+            "outsideVmMeanPercent": 1.489184764423077,
+            "outsideVmMaxPercent": 4.8577281249999995,
+            "othersCoresMean": 0.0013780184355097402,
+            "othersCoresMax": 0.004825099601589709,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.0818893317385347,
+            "unattributedCoresMax": 1.135062624254736,
+            "othersIoMBpsMax": 0.34445487077542764,
+            "vmCoresMean": 1.4309271554246452,
+            "vmmemCoresMean": 1.3536336623076923,
+            "memoryPeakBytes": {
+              "postgres": 2861842432,
+              "k6": 153432064,
+              "sampler": 7012352,
+              "keymaker": 317911040
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 108707840,
+              "peakSinceStartBytes": 1864032256,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 11.079534,
+            "memoryBytes": 2862628864
+          },
+          "cell": {
+            "target": "folder",
+            "dedup": true
+          },
+          "valid": true,
+          "checks": {
+            "p50Ms": 117.4835895,
+            "p99Ms": 163.32811302000002,
+            "p999Ms": 174.64396810000042,
+            "maxMs": 183.280069,
+            "requests": 14000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 14000,
+            "evaluation": {
+              "p50Ms": 110.94061440507025,
+              "p99Ms": 150.24194243865333,
+              "meanMs": 100.50583275392883
+            },
+            "queriesPerCheck": 3.1158571428571427,
+            "poolWait": {
+              "p50Ms": 19.61171518870679,
+              "p99Ms": 35.968044244445174,
+              "meanMs": 17.13808731851264
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.19869724993175744,
+              "p99Ms": 4.122855249790091,
+              "meanMs": 0.2985818327969269
+            },
+            "cache": {
+              "answerHits": 2995,
+              "readHits": 72722,
+              "inexactRefused": 0,
+              "joinedAnswers": 25450,
+              "joinsRefused": 622,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 140,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.288933,
+            "memoryBytes": 312184832
+          },
+          "warmUp": {
+            "requests": 400,
+            "drainMs": 666
+          },
+          "bursts": []
+        }
+      ]
+    },
+    {
+      "name": "org-1-q1000-fresh-50-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": {
+            "quantumMs": 1000
+          },
+          "dedup": true,
+          "freshShare": 50,
+          "settleMs": 1000,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 158.6855450769231,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:21:31.022Z",
+          "clock": {
+            "offsetMs": 84,
+            "uncertaintyMs": 100
+          },
+          "labBusyCores": 3.005707110887003,
+          "generatorCores": 0.29396938751692264,
+          "clockReference": 160.27131246153843,
+          "quiet": {
+            "measuredMs": 70998,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.6855450769231,
+            "outsideVmMeanPercent": 3.500677774038461,
+            "outsideVmMaxPercent": 7.122151312499998,
+            "othersCoresMean": 0.0019203415344324433,
+            "othersCoresMax": 0.00620694444445233,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.3334361506480887,
+            "unattributedCoresMax": 1.3991242063509843,
+            "othersIoMBpsMax": 1.9732317460342528,
+            "vmCoresMean": 4.870159688997093,
+            "vmmemCoresMean": 4.91941355,
+            "memoryPeakBytes": {
+              "postgres": 2390810624,
+              "spicedb": 172605440,
+              "k6": 2727206912,
+              "sampler": 7340032
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 2680377344,
+              "peakSinceStartBytes": 2758705152,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 2660
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 118.87384,
+            "memoryBytes": 2316070912
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": {
+              "quantumMs": 1000
+            },
+            "dedup": true,
+            "freshShare": 50,
+            "settleMs": 1000,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 114.89999999999999,
+            "checks": 7002,
+            "dispatches": 325673,
+            "dispatchCache": {
+              "hits": 116,
+              "misses": 225383
+            },
+            "datastoreQueries": 292071,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 277995,
+                "emptyAcquires": 1140,
+                "emptyAcquireWaitMs": 414.986448,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 3643,
+                "emptyAcquires": 0,
+                "emptyAcquireWaitMs": 0,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 129945600,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4875,
+          "checks": {
+            "p50Ms": 6.441179,
+            "p99Ms": 16.320148409999994,
+            "p999Ms": 20.745882085000005,
+            "maxMs": 22.138783,
+            "requests": 3500,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 9.159434,
+            "p99Ms": 15.511719799999998,
+            "p999Ms": 15.774376880000004,
+            "maxMs": 15.803561,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 7.06384,
+              "p99Ms": 16.181281,
+              "p999Ms": 20.89540600000032,
+              "maxMs": 23.941057,
+              "requests": 3501,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 6.88541,
+              "p99Ms": 12.645273,
+              "p999Ms": 14.91980250000011,
+              "maxMs": 23.302252,
+              "requests": 3501,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 50.01428571428571
+            },
+            "allowedShare": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "org-1-fully-consistent-fresh-50-spicedb-grpc",
+      "run": {
+        "org": {
+          "rate": 100,
+          "seconds": 70,
+          "freshness": "fully_consistent",
+          "dedup": true,
+          "freshShare": 50,
+          "settleMs": 1000,
+          "spiceDb": {
+            "transport": "grpc",
+            "setup": "matched"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 158.8028024285714,
+      "attempts": [
+        {
+          "commit": "664a4c3d22ba81c945cade5721bc30a756961934",
+          "startedAt": "2026-11-29T09:23:21.636Z",
+          "clock": {
+            "offsetMs": 92,
+            "uncertaintyMs": 109
+          },
+          "labBusyCores": 3.062755508818203,
+          "generatorCores": 0.28041143144172137,
+          "clockReference": 157.40780576923078,
+          "quiet": {
+            "measuredMs": 70997,
+            "windowsSamples": 14,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.8028024285714,
+            "outsideVmMeanPercent": 3.208442897321428,
+            "outsideVmMaxPercent": 3.8254038749999957,
+            "othersCoresMean": 0.002020412840417395,
+            "othersCoresMax": 0.005574206349197337,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 1.3802597003752555,
+            "unattributedCoresMax": 1.4200228174580223,
+            "othersIoMBpsMax": 1.817549105368214,
+            "vmCoresMean": 4.95112444988174,
+            "vmmemCoresMean": 4.888448987857143,
+            "memoryPeakBytes": {
+              "postgres": 2503147520,
+              "k6": 3026497536,
+              "sampler": 7553024,
+              "spicedb": 158892032
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 2979110912,
+              "peakSinceStartBytes": 3046567936,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 776
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 121.308168,
+            "memoryBytes": 2222137344
+          },
+          "cell": {
+            "rate": 100,
+            "seconds": 70,
+            "freshness": "fully_consistent",
+            "dedup": true,
+            "freshShare": 50,
+            "settleMs": 1000,
+            "spiceDb": {
+              "transport": "grpc",
+              "setup": "matched"
+            }
+          },
+          "spiceDb": {
+            "cpuSeconds": 116.84,
+            "checks": 7002,
+            "dispatches": 325653,
+            "dispatchCache": {
+              "hits": 61,
+              "misses": 226507
+            },
+            "datastoreQueries": 293527,
+            "gcRuns": 0,
+            "reflectionsStarted": 0,
+            "pools": {
+              "read": {
+                "acquires": 286383,
+                "emptyAcquires": 336,
+                "emptyAcquireWaitMs": 102.999084,
+                "acquired": {
+                  "before": 0,
+                  "after": 0
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              },
+              "write": {
+                "acquires": 3643,
+                "emptyAcquires": 1,
+                "emptyAcquireWaitMs": 0.237111,
+                "acquired": {
+                  "before": 1,
+                  "after": 1
+                },
+                "maxConns": {
+                  "before": 10,
+                  "after": 10
+                }
+              }
+            },
+            "memoryBytes": 145862656,
+            "environment": {
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_INTERVAL": "1000ms",
+              "SPICEDB_DISPATCH_CACHE_ENABLED": "true",
+              "SPICEDB_DISPATCH_CACHE_MAX_COST": "149200000",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MAX_OPEN": "10",
+              "SPICEDB_DATASTORE_CONN_POOL_READ_MIN_OPEN": "10",
+              "SPICEDB_DATASTORE_REVISION_QUANTIZATION_MAX_STALENESS_PERCENT": "0"
+            }
+          },
+          "valid": true,
+          "allowedShare": 0.4875,
+          "checks": {
+            "p50Ms": 7.002314999999999,
+            "p99Ms": 16.07489967999999,
+            "p999Ms": 19.562991292000007,
+            "maxMs": 21.137925,
+            "requests": 3500,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "writes": {
+            "p50Ms": 9.807651,
+            "p99Ms": 13.9766849,
+            "p999Ms": 14.050075490000001,
+            "maxMs": 14.05823,
+            "requests": 71,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 73,
+            "perSecond": 1.0142857142857142
+          },
+          "fresh": {
+            "checks": {
+              "p50Ms": 7.569478,
+              "p99Ms": 16.521845,
+              "p999Ms": 21.126922000000445,
+              "maxMs": 26.99249,
+              "requests": 3501,
+              "failedRequests": 0,
+              "wrongAnswers": 0,
+              "dropped": 0
+            },
+            "writes": {
+              "p50Ms": 6.72568,
+              "p99Ms": 10.547418,
+              "p999Ms": 13.265444000000048,
+              "maxMs": 15.884221,
+              "requests": 3501,
+              "failedRequests": 0,
+              "dropped": 0,
+              "perSecond": 50.01428571428571
+            },
+            "allowedShare": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}
