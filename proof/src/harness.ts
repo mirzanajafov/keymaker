@@ -30,9 +30,10 @@ export interface HarnessRun {
   stopWhen?: (history: History) => boolean
   deadlineMs?: number
   groupMode?: GroupMode
+  clientsInProcess?: number
+  clientsOverHttp?: number
 }
 
-const clients = 8
 const quantumMs = 200
 type PauseRule = { chance: number; upToMs: number } | { everyMs: number; forMs: number }
 
@@ -153,7 +154,10 @@ export async function runHarness({
   stopWhen,
   deadlineMs = checkDeadlineMs,
   groupMode = 'index',
+  clientsInProcess = 8,
+  clientsOverHttp = 0,
 }: HarnessRun): Promise<History> {
+  const clients = clientsInProcess + clientsOverHttp
   const delays = new Random(seed ^ 0x5eed)
   let nextStall = Number.POSITIVE_INFINITY
   const recorder = await Recorder.start(url, schema, {
@@ -161,6 +165,7 @@ export async function runHarness({
     quantumMs,
     deadlineMs,
     groupMode,
+    overHttp: Array.from({ length: clientsOverHttp }, (_, index) => clientsInProcess + index),
     sweepEveryMs: 10,
     world: initialTuples(new Random(seed)).map((tuple) => ({ op: 'touch', tuple })),
     delay: async (point) => {

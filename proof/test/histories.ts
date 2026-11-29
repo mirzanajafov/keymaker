@@ -26,5 +26,6 @@ export function aHistoryOf(
     },
     gc: { sweeps: 0, horizonRaises: 0, rowsCollected: 0, heldByInFlight: 0, heldByIndex: 0 },
     lookup: { candidatesRefused: 0 },
+    overHttp: [],
   }
 }

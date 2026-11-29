@@ -43,6 +43,7 @@ describe('a recorded history', () => {
       },
       gc: { sweeps: 2, horizonRaises: 1, rowsCollected: 3, heldByInFlight: 1, heldByIndex: 0 },
       lookup: { candidatesRefused: 2 },
+      overHttp: [],
     }
 
     expect(deserialize(serialize(history))).toEqual(history)
