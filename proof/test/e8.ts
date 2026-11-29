@@ -4,6 +4,22 @@ export function required(name: string): string {
   return value
 }
 
+export function positiveIntegerOf(name: string, fallback: number): number {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`${name} must be a positive integer, got "${raw}"`)
+  return Number(raw)
+}
+
+export function bugsOf<Bug extends string>(text: string | undefined, known: readonly Bug[]): Bug[] {
+  if (text === undefined || text.trim() === '') return [...known]
+  return text.split(',').map((part) => {
+    const bug = known.find((name) => name === part.trim())
+    if (bug === undefined) throw new Error(`"${part.trim()}" is not a planted bug, which are ${known.join(', ')}`)
+    return bug
+  })
+}
+
 export function seedsOf(text: string): number[] {
   return text.split(',').flatMap((part) => {
     const match = /^(\d+)(?:-(\d+))?$/.exec(part.trim())

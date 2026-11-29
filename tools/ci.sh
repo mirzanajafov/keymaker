@@ -3,48 +3,22 @@ set -eu
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 
-postgres_image=$(docker compose config --images | grep '^postgres:')
+lab=ci
+. tools/lab.sh
 k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
-node_image=$(sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' apps/keymaker/Dockerfile | head -1)
-run="keymaker-ci-$(date +%s)-$$"
 commit=$(git rev-parse HEAD)
-cleanup() {
-  trap '' INT TERM HUP
-  docker rm -f "$run-checks" "$run-k6" "$run-keymaker" "$run-postgres" > /dev/null 2>&1 || true
-  docker network rm "$run" > /dev/null 2>&1 || true
-  docker volume rm "$run" > /dev/null 2>&1 || true
-  docker image rm keymaker:"$run" > /dev/null 2>&1 || true
-}
-trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
-docker network create --label keymaker-ci "$run" > /dev/null
+lab_containers="$run-checks $run-k6 $run-keymaker"
 docker volume create --label keymaker-ci "$run" > /dev/null
-docker run -d --rm --label keymaker-ci --name "$run-postgres" --network "$run" --tmpfs /var/lib/postgresql \
-  -e POSTGRES_USER=keymaker -e POSTGRES_PASSWORD=keymaker "$postgres_image" > /dev/null
-tries=0
-until docker exec "$run-postgres" pg_isready -h 127.0.0.1 -U keymaker > /dev/null 2>&1; do
-  tries=$((tries + 1))
-  [ "$tries" -lt 60 ] || { echo 'postgres did not start'; exit 1; }
-  sleep 1
-done
 
 git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-ci --name "$run-checks" --memory 3g --network "$run" -v "$run:/k6-inits" \
-  -e TEST_DATABASE_ADMIN_URL="postgresql://keymaker:keymaker@$run-postgres:5432/postgres" \
+  -e TEST_DATABASE_ADMIN_URL="$admin_url" \
   "$node_image" sh -c '
   set -e
   mkdir /work
   tar -x -C /work
   cd /work
   node tools/check-comments.ts
-  corepack enable > /dev/null
-  timeout 600 pnpm install --frozen-lockfile > /tmp/install.log 2>&1 || {
-    status=$?
-    tail -40 /tmp/install.log
-    [ "$status" -ne 124 ] || echo "pnpm install took over 10 minutes"
-    exit 1
-  }
+  sh tools/install.sh
   pnpm format:check
   pnpm typecheck
   pnpm lint

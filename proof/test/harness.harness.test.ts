@@ -8,7 +8,7 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
-import { catches, type PlantedCatch, runCatch } from '../src/catches.ts'
+import { catches, howCaught, type PlantedCatch, runCatch } from '../src/catches.ts'
 import { type HarnessRun, runHarness } from '../src/harness.ts'
 import { type History, type Operation, serialize } from '../src/history.ts'
 import { type CatchOutcome, type Verdict, verify } from '../src/verify.ts'
@@ -50,8 +50,8 @@ async function aCatchRun(
   const { history, outcome } = await runCatch(await aMigratedDatabase(), schema, aSeed(), planted, capSeconds * 1000, clients)
   if (outcome.kind !== 'missed') {
     const what = outcome.kind === 'caught' ? 'first caught' : 'a harness failure'
-    const by = outcome.by.kind === 'wrong' ? outcome.by.property : outcome.by.code
-    console.info(`${bug}: ${what} after ${String(Math.round(outcome.by.at - history.startedAt))} ms by ${by}: ${outcome.by.message}`)
+    const { by, atMs } = howCaught(outcome.by, history)
+    console.info(`${bug}: ${what} after ${String(atMs)} ms by ${by}: ${outcome.by.message}`)
   }
   return { history, outcome }
 }

@@ -3,7 +3,7 @@ import type { PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type HarnessRun, runHarness } from './harness.ts'
 import type { History } from './history.ts'
-import { type CatchOutcome, judgeCatch, settledPart, type Symptom, verify } from './verify.ts'
+import { type CatchOutcome, judgeCatch, settledPart, type Symptom, type Violation, verify } from './verify.ts'
 
 export interface PlantedCatch {
   bug: PlantedBug
@@ -31,6 +31,10 @@ export const catches: PlantedCatch[] = [
   { bug: 'lookup-skips-usersets', capSeconds: 10, slowestInStep9Ms: 4428, deadlineMs: checkDeadlineMs },
   { bug: 'watch-head-read-late', capSeconds: 10, slowestInStep9Ms: 1452, deadlineMs: checkDeadlineMs },
 ]
+
+export function howCaught(by: Violation, { startedAt }: History): { by: string; atMs: number } {
+  return { by: by.kind === 'wrong' ? by.property : by.code, atMs: Math.round(by.at - startedAt) }
+}
 
 export async function runCatch(
   url: string,

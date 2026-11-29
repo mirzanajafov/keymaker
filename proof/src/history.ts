@@ -81,6 +81,10 @@ function revive(_key: string, value: unknown): unknown {
   return value
 }
 
+export function operationsSent({ entries }: History): Entry[] {
+  return entries.filter(({ client }) => client >= 0)
+}
+
 export function serialize(history: History): string {
   return JSON.stringify(history, (_key, value: unknown) => (typeof value === 'bigint' ? { bigint: value.toString() } : value))
 }

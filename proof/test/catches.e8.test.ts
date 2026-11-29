@@ -6,22 +6,25 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
-import { catches, type PlantedCatch, runCatch } from '../src/catches.ts'
-import type { History } from '../src/history.ts'
+import { catches, howCaught, type PlantedCatch, runCatch } from '../src/catches.ts'
+import { type History, operationsSent } from '../src/history.ts'
 import type { CatchOutcome } from '../src/verify.ts'
-import { required, seedsOf, type Spread, spreadOf } from './e8.ts'
+import { bugsOf, required, seedsOf, type Spread, spreadOf } from './e8.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const results = required('E8_RESULTS')
 const seeds = seedsOf(process.env.E8_SEEDS ?? '1001-1020')
-const asked = process.env.E8_BUGS?.split(',')
-const planned = catches.filter(({ bug }) => asked?.includes(bug) ?? true).flatMap((planted) => seeds.map((seed) => ({ bug: planted.bug, seed, planted })))
+const asked = bugsOf(
+  process.env.E8_BUGS,
+  catches.map(({ bug }) => bug),
+)
+const planned = catches.filter(({ bug }) => asked.includes(bug)).flatMap((planted) => seeds.map((seed) => ({ bug: planted.bug, seed, planted })))
 
 interface CatchRun {
   bug: PlantedBug
   seed: number
   capMs: number
-  outcome: CatchOutcome['kind']
+  outcome: CatchOutcome['kind'] | 'error'
   by: string | undefined
   atMs: number | undefined
   operations: number
@@ -33,24 +36,14 @@ function e8CapMs({ slowestInStep9Ms, capSeconds }: PlantedCatch): number {
 }
 
 function sentBy(history: History, at: number): number {
-  return history.entries.filter(({ client, sentAt }) => client >= 0 && sentAt <= at).length
+  return operationsSent(history).filter(({ sentAt }) => sentAt <= at).length
 }
 
 function recorded(bug: PlantedBug, seed: number, capMs: number, history: History, outcome: CatchOutcome): CatchRun {
   if (outcome.kind === 'missed') {
     return { bug, seed, capMs, outcome: 'missed', by: undefined, atMs: undefined, operations: sentBy(history, Infinity), message: undefined }
   }
-  const { by } = outcome
-  return {
-    bug,
-    seed,
-    capMs,
-    outcome: outcome.kind,
-    by: by.kind === 'wrong' ? by.property : by.code,
-    atMs: Math.round(by.at - history.startedAt),
-    operations: sentBy(history, by.at),
-    message: by.message,
-  }
+  return { bug, seed, capMs, outcome: outcome.kind, ...howCaught(outcome.by, history), operations: sentBy(history, outcome.by.at), message: outcome.by.message }
 }
 
 interface BugSummary {
@@ -58,6 +51,7 @@ interface BugSummary {
   caught: number
   missed: number
   failed: number
+  errors: number
   operations: Spread | undefined
   seconds: Spread | undefined
 }
@@ -76,6 +70,7 @@ function summaryOf(runs: readonly CatchRun[]): Record<string, BugSummary> {
             caught: caught.length,
             missed: ofBug.filter((run) => run.outcome === 'missed').length,
             failed: ofBug.filter((run) => run.outcome === 'failed').length,
+            errors: ofBug.filter((run) => run.outcome === 'error').length,
             operations: spreadOf(caught.map((run) => run.operations)),
             seconds: spreadOf(caught.flatMap((run) => (run.atMs === undefined ? [] : [run.atMs / 1000]))),
           },
@@ -88,17 +83,29 @@ describe('E8, the catches', () => {
   const runs: CatchRun[] = []
   const startedAt = new Date().toISOString()
 
-  it.each(planned)('runs $bug from seed $seed', async ({ bug, seed, planted }) => {
-    const capMs = e8CapMs(planted)
-    const { history, outcome } = await runCatch(await aMigratedDatabase(), schema, seed, planted, capMs)
-    const run = recorded(bug, seed, capMs, history, outcome)
+  async function keep(run: CatchRun): Promise<void> {
     runs.push(run)
     const report = { commit: process.env.E8_COMMIT, startedAt, seeds, runs, perBug: summaryOf(runs) }
     await writeFile(join(results, 'catches.json'), `${JSON.stringify(report, null, 2)}\n`)
+  }
+
+  it.each(planned)('runs $bug from seed $seed', async ({ bug, seed, planted }) => {
+    const capMs = e8CapMs(planted)
+    let run: CatchRun
+    try {
+      const { history, outcome } = await runCatch(await aMigratedDatabase(), schema, seed, planted, capMs)
+      run = recorded(bug, seed, capMs, history, outcome)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      await keep({ bug, seed, capMs, outcome: 'error', by: undefined, atMs: undefined, operations: 0, message })
+      throw error
+    }
+    await keep(run)
     console.info(
       `${bug} from seed ${String(seed)}: ${run.outcome} after ${String(run.atMs ?? capMs)} ms and ${String(run.operations)} operations by ${run.by ?? 'nothing'}`,
     )
 
+    expect(run.outcome).not.toBe('failed')
     expect(run.operations).toBeGreaterThan(0)
   })
 })
