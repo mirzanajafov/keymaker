@@ -29,7 +29,7 @@ export type Entry =
       question: CheckQuestion
       consistency: RecordedConsistency
       snapshot: Revision
-      chosenBy: HeldSnapshot['chosenBy']
+      chosenBy: HeldSnapshot['chosenBy'] | undefined
       allowed: boolean
       version: Version | undefined
     })
@@ -45,7 +45,7 @@ export type Entry =
       resourceIds: string[]
       more: boolean
     })
-  | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean })
+  | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean | undefined })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
 export interface Version {
@@ -72,6 +72,7 @@ export interface History {
   cache: CacheStats
   gc: SweepStats
   lookup: LookupStats
+  overHttp: number[]
 }
 
 function revive(_key: string, value: unknown): unknown {
@@ -88,7 +89,7 @@ function isHistory(value: unknown): value is History {
   if (typeof value !== 'object' || value === null) return false
   const fields: Record<string, unknown> = { ...value }
   return (
-    ['entries', 'versions', 'pauses', 'clockReadings'].every((field) => Array.isArray(fields[field])) &&
+    ['entries', 'versions', 'pauses', 'clockReadings', 'overHttp'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs'].every((field) => typeof fields[field] === 'number') &&
     ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )
