@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+export MSYS_NO_PATHCONV=1
+
+usage='usage: tools/e8.sh <commit> catches|long-run <results directory>'
+driver="${2:?$usage}"
+case "$driver" in
+  catches | long-run) ;;
+  *) echo "$usage"; exit 2 ;;
+esac
+mkdir -p "${3:?$usage}"
+out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
+cd "$(dirname "$0")/.."
+commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
+memory="${E8_MEMORY:-3g}"
+
+lab=e8
+. tools/lab.sh
+lab_containers="$run-driver"
+
+(
+  while docker inspect "$run-postgres" > /dev/null 2>&1; do
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" \
+      "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
+      "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
+      "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)"
+    sleep 60
+  done
+) >> "$out/samples.log" &
+
+git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-e8 --name "$run-driver" --memory "$memory" --network "$run" -v "$out:/results" \
+  -e TEST_DATABASE_ADMIN_URL="$admin_url" -e E8_DRIVER="$driver" -e E8_COMMIT="$commit" -e E8_RESULTS=/results \
+  -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e NODE_OPTIONS \
+  "$node_image" sh -c '
+  set -e
+  mkdir /work
+  tar -x -C /work
+  cd /work
+  sh tools/install.sh
+  if [ "$E8_DRIVER" = catches ]; then
+    pnpm vitest run --project db proof/test/planted.db.test.ts --reporter=default --reporter=json --outputFile.json=/results/deterministic.json ||
+      echo "a deterministic test failed, and its report says which"
+  fi
+  pnpm vitest run --project e8 "proof/test/$E8_DRIVER.e8.test.ts" --reporter=verbose
+'
+echo "e8 $driver finished, results in $out"
