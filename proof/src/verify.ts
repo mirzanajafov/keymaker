@@ -2,7 +2,7 @@ import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type Change, formatSubject, formatTuple, type Revision, type Tuple, type TupleFilter } from '@keymaker/service/store/tuples'
-import type { Entry, History, Operation } from './history.ts'
+import type { ClockReading, Entry, History, Operation } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -13,6 +13,7 @@ type LookupEntry = Extract<Entry, { kind: 'lookup' }>
 type WatchEntry = Extract<Entry, { kind: 'watch' }>
 
 const settleMs = 1000
+const clockMarginMs = 2
 
 export interface Coverage {
   writes: number
@@ -48,7 +49,8 @@ export interface Coverage {
 export type Property = 'answer' | 'freshness' | 'new-enemy' | 'read' | 'expand' | 'lookup' | 'watch'
 
 export type Violation =
-  { kind: 'wrong'; at: number; message: string; property: Property } | { kind: 'failed'; at: number; message: string; operation: Operation; code: string }
+  | { kind: 'wrong'; at: number; message: string; property: Property }
+  | { kind: 'failed'; at: number; message: string; operation: Operation | 'clock'; code: string }
 
 export type Symptom = 'violation' | 'check-deadline' | 'tuples-check'
 
@@ -62,6 +64,19 @@ export interface Verdict {
 interface Transition {
   revision: Revision
   allowed: boolean
+}
+
+function clockSlackMs(readings: readonly ClockReading[]): number {
+  let longestRoundTripMs = 0
+  let largestMoveMs = 0
+  let lastOffsetMs: number | undefined
+  for (const reading of readings) {
+    if (!('offsetMs' in reading)) continue
+    longestRoundTripMs = Math.max(longestRoundTripMs, reading.roundTripMs)
+    if (lastOffsetMs !== undefined) largestMoveMs = Math.max(largestMoveMs, Math.abs(reading.offsetMs - lastOffsetMs))
+    lastOffsetMs = reading.offsetMs
+  }
+  return longestRoundTripMs + clockMarginMs + largestMoveMs
 }
 
 function byRevision(a: Revision, b: Revision): number {
@@ -275,7 +290,7 @@ function lookupProblem(
   return undefined
 }
 
-export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackMs, cache, gc, lookup }: History): Verdict {
+export function verify(schema: Schema, { entries, pauses, quantumMs, clockReadings, cache, gc, lookup }: History): Verdict {
   const writes = entries.filter((entry): entry is WriteEntry => entry.kind === 'write').toSorted((a, b) => byRevision(a.revision, b.revision))
   const checks = entries.filter((entry): entry is CheckEntry => entry.kind === 'check')
   const reads = entries.filter((entry): entry is ReadEntry => entry.kind === 'read')
@@ -318,6 +333,12 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
     watchesWoken: watches.filter(({ changes, woken }) => woken && changes.length > 0).length,
   }
   const flag = (at: number, message: string, property: Property) => violations.push({ kind: 'wrong', at, message, property })
+  const slackMs = clockSlackMs(clockReadings)
+  const lastReading = clockReadings.at(-1)
+  if (lastReading && 'failure' in lastReading) {
+    const message = `the last clock reading failed with ${lastReading.failure}, so the slack doesn't cover the run's end`
+    violations.push({ kind: 'failed', at: lastReading.at, message, operation: 'clock', code: 'unmeasured' })
+  }
   const where = (check: CheckEntry) => `client ${String(check.client)}: ${asked(check.question)} at ${String(check.snapshot)}`
 
   for (const entry of entries) {
@@ -345,7 +366,7 @@ export function verify(schema: Schema, { entries, pauses, quantumMs, clockSlackM
         break
       }
       case 'minimize_latency': {
-        const floor = acknowledged.before(sentAt - quantumMs - clockSlackMs)
+        const floor = acknowledged.before(sentAt - quantumMs - slackMs)
         if (snapshot < floor)
           flag(sentAt, `${where(check)} misses revision ${String(floor)}, acknowledged more than a quantum before the check was sent`, 'freshness')
         break

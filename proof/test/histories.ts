@@ -1,13 +1,16 @@
-import type { Entry, History } from '../src/history.ts'
+import type { ClockReading, Entry, History } from '../src/history.ts'
 
-export function aHistoryOf(entries: Entry[], { quantumMs = 200 } = {}): History {
+export function aHistoryOf(
+  entries: Entry[],
+  { quantumMs = 200, clockReadings = [{ at: 0, offsetMs: 0, roundTripMs: 0 }] }: { quantumMs?: number; clockReadings?: ClockReading[] } = {},
+): History {
   return {
     startedAt: 0,
     entries,
     versions: [],
     pauses: [],
     quantumMs,
-    clockSlackMs: 2,
+    clockReadings,
     cache: {
       answerHits: 0,
       readHits: 0,

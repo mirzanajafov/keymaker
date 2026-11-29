@@ -54,6 +54,8 @@ export interface Version {
   checkStartedAt: number
 }
 
+export type ClockReading = { at: number; offsetMs: number; roundTripMs: number } | { at: number; failure: string }
+
 export interface Pause {
   write: number
   startedAt: number
@@ -66,7 +68,7 @@ export interface History {
   versions: Version[]
   pauses: Pause[]
   quantumMs: number
-  clockSlackMs: number
+  clockReadings: ClockReading[]
   cache: CacheStats
   gc: SweepStats
   lookup: LookupStats
@@ -86,8 +88,8 @@ function isHistory(value: unknown): value is History {
   if (typeof value !== 'object' || value === null) return false
   const fields: Record<string, unknown> = { ...value }
   return (
-    ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
-    ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
+    ['entries', 'versions', 'pauses', 'clockReadings'].every((field) => Array.isArray(fields[field])) &&
+    ['startedAt', 'quantumMs'].every((field) => typeof fields[field] === 'number') &&
     ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )
 }

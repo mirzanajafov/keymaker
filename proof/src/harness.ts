@@ -209,7 +209,7 @@ export async function runHarness({
       clearTimeout(rebuilds)
     }
     if (stopCheckFailure) throw stopCheckFailure
-    return recorder.history()
+    return await recorder.finish()
   } finally {
     await recorder.close()
   }
