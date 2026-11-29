@@ -19,7 +19,7 @@ import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
 import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
-import { DatabaseClock } from './clock.ts'
+import { DatabaseClock, preciseNow, type TimedReading } from './clock.ts'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -34,10 +34,14 @@ function codeOf(error: unknown): string {
 
 const clockReadEveryMs = 300_000
 
-async function databaseTime(database: Database): Promise<Date> {
-  const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
-  if (!reading) throw new Error('reading the database clock returned no row')
-  return reading.now
+async function databaseTime(database: Database): Promise<TimedReading> {
+  return database.transaction('read committed', async (connection) => {
+    const before = preciseNow()
+    const [reading] = await connection.query<{ now: Date }>('SELECT clock_timestamp() AS now')
+    const after = preciseNow()
+    if (!reading) throw new Error('reading the database clock returned no row')
+    return { before, at: reading.now.getTime(), after }
+  })
 }
 
 export interface SystemOptions {
@@ -264,6 +268,11 @@ export class Recorder {
     }
   }
 
+  async finish(): Promise<History> {
+    await this.clock.stop()
+    return this.history()
+  }
+
   get indexApplied(): Revision {
     return this.system.consumer.index.applied
   }
@@ -277,14 +286,11 @@ export class Recorder {
   }
 
   async close(): Promise<void> {
-    try {
-      await this.clock.stop()
-    } finally {
-      await this.system.watch.stop()
-      await this.system.sweeper.stop()
-      await this.system.consumer.stop()
-      await this.system.database.close()
-    }
+    await this.clock.stop()
+    await this.system.watch.stop()
+    await this.system.sweeper.stop()
+    await this.system.consumer.stop()
+    await this.system.database.close()
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {

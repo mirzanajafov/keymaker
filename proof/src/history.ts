@@ -4,7 +4,6 @@ import type { SweepStats } from '@keymaker/service/gc/sweeper'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { LookupQuestion, LookupStats } from '@keymaker/service/lookup/lookup'
 import type { Change, Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
-import type { ClockReading } from './clock.ts'
 
 export type RecordedConsistency =
   { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Revision }
@@ -55,6 +54,8 @@ export interface Version {
   checkStartedAt: number
 }
 
+export type ClockReading = { at: number; offsetMs: number; roundTripMs: number } | { at: number; failure: string }
+
 export interface Pause {
   write: number
   startedAt: number
@@ -68,7 +69,7 @@ export interface History {
   pauses: Pause[]
   quantumMs: number
   clockSlackMs: number
-  clockReadings: ClockReading[]
+  clockReadings: readonly ClockReading[]
   cache: CacheStats
   gc: SweepStats
   lookup: LookupStats
