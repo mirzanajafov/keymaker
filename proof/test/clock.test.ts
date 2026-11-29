@@ -19,7 +19,7 @@ function offsets(clock: DatabaseClock): number[] {
   return clock.readings.flatMap((reading) => ('offsetMs' in reading ? [reading.offsetMs] : []))
 }
 
-async function aStoppedClock(read: () => Promise<TimedReading>, everyMs: number): Promise<DatabaseClock> {
+async function aRunningClock(read: () => Promise<TimedReading>, everyMs: number): Promise<DatabaseClock> {
   const clock = await DatabaseClock.start(read, everyMs)
   onTestFinished(() => clock.stop())
   return clock
@@ -28,7 +28,7 @@ async function aStoppedClock(read: () => Promise<TimedReading>, everyMs: number)
 describe("the recorder's database clock", () => {
   it('keeps stamping with its first offset when the database clock jumps, and its readings record the jump', async () => {
     let aheadMs = 0
-    const clock = await aStoppedClock(
+    const clock = await aRunningClock(
       aDatabaseAhead(() => aheadMs),
       50,
     )
@@ -42,7 +42,7 @@ describe("the recorder's database clock", () => {
 
   it('records a reading that failed and goes on reading', async () => {
     let calls = 0
-    const clock = await aStoppedClock(() => {
+    const clock = await aRunningClock(() => {
       calls += 1
       return calls === 2 ? Promise.reject(new Error('connection terminated')) : aDatabaseAhead(() => 0)()
     }, 10)
@@ -55,7 +55,7 @@ describe("the recorder's database clock", () => {
 
   it('takes one last reading when it finishes, so a jump since the reading before is measured', async () => {
     let aheadMs = 0
-    const clock = await aStoppedClock(
+    const clock = await aRunningClock(
       aDatabaseAhead(() => aheadMs),
       60_000,
     )
@@ -68,7 +68,7 @@ describe("the recorder's database clock", () => {
   })
 
   it('reads nothing more when it only stops', async () => {
-    const clock = await aStoppedClock(
+    const clock = await aRunningClock(
       aDatabaseAhead(() => 0),
       60_000,
     )
