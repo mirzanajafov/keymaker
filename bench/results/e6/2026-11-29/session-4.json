@@ -1,0 +1,3908 @@
+{
+  "experiment": "e6",
+  "session": 4,
+  "dir": "e6/2026-11-29/session-4",
+  "firstStood": {
+    "anchorP50Ms": 0.242837,
+    "clocks": {
+      "write-16x10-reads-100": 160.09214392307695,
+      "write-64x10-reads-100": 167.48763000000002,
+      "write-b-16x10": 170.8790190769231,
+      "write-2x1": 153.27347015384615,
+      "write-16x1": 156.7583096923077,
+      "write-2x100": 158.6828945384615,
+      "write-1x10-reads-100": 158.08970615384618,
+      "write-4x10": 154.6391119230769,
+      "write-1x100": 161.25202815384617,
+      "write-16x10": 158.26949415384615,
+      "write-b-16x1": 172.3422028461538,
+      "write-b-1x100": 167.89411084615384,
+      "write-b-2x1": 151.93671223076925,
+      "write-2x10-reads-100": 155.89274030769232,
+      "write-b-16x100": 155.6556163846154,
+      "write-4x1": 152.32907176923075,
+      "write-16x100": 159.94407192307696,
+      "write-1x10": 157.44399053846155,
+      "write-2x10": 154.6840856923077,
+      "write-b-1x10": 155.4787363076923,
+      "write-b-4x10": 156.48721992307694,
+      "write-64x10": 165.5076120769231,
+      "write-b-64x1": 166.7111666923077,
+      "write-b-4x1": 152.38006684615385,
+      "write-4x100": 159.00353476923075,
+      "write-b-64x100": 141.34808553846153,
+      "write-1x1": 155.70866315384615,
+      "write-4x10-reads-100": 155.79852084615385,
+      "write-64x1": 166.79159646153843,
+      "write-b-4x100": 167.7219763846154,
+      "write-64x100": 166.76997184615385,
+      "write-b-2x10": 153.8607330769231,
+      "write-b-64x10": 159.69478061538464,
+      "write-b-1x1": 153.7755736923077,
+      "write-b-2x100": 163.20561946153845
+    }
+  },
+  "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+  "startedAt": "2026-11-29T16:38:13.519Z",
+  "stood": true,
+  "problems": [],
+  "start": {
+    "windows": {
+      "pluggedIn": true,
+      "powerMode": "best performance",
+      "maxProcessorState": 100,
+      "maxProcessorStateClass1": 100,
+      "freeDiskCGb": 28.107059478759766,
+      "browsers": [
+        "chrome",
+        "msedge"
+      ]
+    },
+    "notes": [
+      "still running in the background: chrome, msedge"
+    ],
+    "waitedMs": 0,
+    "looks": 1
+  },
+  "floors": {
+    "selectOne": {
+      "count": 2000,
+      "p50Ms": 0.068817,
+      "p99Ms": 0.347965,
+      "p999Ms": 0.759353
+    }
+  },
+  "anchors": {
+    "opening": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 153.03214661538462,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:38:55.364Z",
+          "clock": {
+            "offsetMs": 85,
+            "uncertaintyMs": 104
+          },
+          "labBusyCores": 0.18159211943464024,
+          "generatorCores": 0.2602083170266756,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 153.03214661538462,
+            "outsideVmMeanPercent": 1.8597285240384618,
+            "outsideVmMaxPercent": 3.9171644375000003,
+            "othersCoresMean": 0.01443694334148413,
+            "othersCoresMax": 0.17277793240557535,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.022189607314739995,
+            "unattributedCoresMax": 0.24287872763420718,
+            "othersIoMBpsMax": 0.08550298210734474,
+            "vmCoresMean": 0.4975150628560894,
+            "vmmemCoresMean": 0.5962165192307693,
+            "memoryPeakBytes": {
+              "k6": 218275840,
+              "sampler": 3604480,
+              "postgres": 119721984,
+              "keymaker": 131457024
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 214167552,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.74123,
+            "memoryBytes": 119558144,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          },
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.247761,
+            "p99Ms": 0.756227,
+            "p999Ms": 2.5583540000003118,
+            "maxMs": 9.507927,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56001,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.01,
+              "meanMs": 0.0040921543901182925
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.028284271247461905,
+              "p99Ms": 0.09934862496587872,
+              "meanMs": 0.04717718565922873
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.04362030930661031,
+              "p99Ms": 0.8667235500396113,
+              "meanMs": 0.17215665467010882
+            },
+            "cache": {
+              "answerHits": 56001,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 12.090342,
+            "memoryBytes": 131469312
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.247761
+      }
+    },
+    "closing": {
+      "name": "anchor",
+      "run": {
+        "check": {
+          "world": "depth-1",
+          "subject": "allowed",
+          "rate": 800,
+          "seconds": 70,
+          "switches": {
+            "checkCaches": true,
+            "groupMode": "index"
+          }
+        }
+      },
+      "contaminated": false,
+      "clock": 152.09593376923078,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:38:12.380Z",
+          "clock": {
+            "offsetMs": 85,
+            "uncertaintyMs": 103
+          },
+          "labBusyCores": 0.17572416554026044,
+          "generatorCores": 0.2495492795898524,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 12,
+            "processorPerformanceMean": 152.09593376923078,
+            "outsideVmMeanPercent": 1.446929168269231,
+            "outsideVmMaxPercent": 6.5235408125,
+            "othersCoresMean": 0.0011640789723809351,
+            "othersCoresMax": 0.003849601593626558,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.009685626051130531,
+            "unattributedCoresMax": 0.03162962226640885,
+            "othersIoMBpsMax": 0.03508525896415309,
+            "vmCoresMean": 0.4527229055943309,
+            "vmmemCoresMean": 0.5557712592307692,
+            "memoryPeakBytes": {
+              "k6": 220979200,
+              "sampler": 3715072,
+              "postgres": 1663115264,
+              "keymaker": 128872448
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 217055232,
+              "peakSinceStartBytes": 221200384,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 0.687861,
+            "memoryBytes": 1663930368,
+            "settings": {
+              "DateStyle": "ISO, MDY",
+              "TimeZone": "UTC",
+              "autovacuum_worker_slots": "16",
+              "client_encoding": "UTF8",
+              "default_text_search_config": "pg_catalog.english",
+              "dynamic_shared_memory_type": "posix",
+              "fsync": "on",
+              "lc_messages": "en_US.utf8",
+              "lc_monetary": "en_US.utf8",
+              "lc_numeric": "en_US.utf8",
+              "lc_time": "en_US.utf8",
+              "listen_addresses": "*",
+              "log_timezone": "UTC",
+              "max_connections": "100",
+              "max_wal_size": "1024",
+              "min_wal_size": "80",
+              "shared_buffers": "131072",
+              "synchronous_commit": "on"
+            }
+          },
+          "cell": {
+            "world": "depth-1",
+            "subject": "allowed",
+            "rate": 800,
+            "seconds": 70,
+            "switches": {
+              "checkCaches": true,
+              "groupMode": "index"
+            }
+          },
+          "valid": true,
+          "client": {
+            "p50Ms": 0.241394,
+            "p99Ms": 0.705943,
+            "p999Ms": 3.0992500000004837,
+            "maxMs": 9.208544,
+            "requests": 56001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "service": {
+            "checks": 56002,
+            "evaluation": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.01,
+              "meanMs": 0.0039018331488139936
+            },
+            "queriesPerCheck": 0,
+            "poolWait": {
+              "p50Ms": 0.025936791093020193,
+              "p99Ms": 0.06441961327797018,
+              "meanMs": 0.05107540204862068
+            },
+            "eventLoopDelay": {
+              "p50Ms": 0.06441961327797018,
+              "p99Ms": 0.905096679918781,
+              "meanMs": 0.18021004446032682
+            },
+            "cache": {
+              "answerHits": 56002,
+              "readHits": 0,
+              "inexactRefused": 0,
+              "joinedAnswers": 0,
+              "joinsRefused": 0,
+              "inexactJoinsRedone": 0,
+              "joinedReads": 0,
+              "indexAnswers": 0,
+              "walksPastIndex": 0,
+              "walksBelowIndex": 0,
+              "cteAnswers": 0
+            },
+            "cpuSeconds": 11.725404,
+            "memoryBytes": 129318912
+          }
+        }
+      ],
+      "outcome": {
+        "p50Ms": 0.241394
+      }
+    }
+  },
+  "cells": [
+    {
+      "name": "write-b-64x100",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 64,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 144.44488546153846,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:40:34.857Z",
+          "clock": {
+            "offsetMs": 80,
+            "uncertaintyMs": 98
+          },
+          "labBusyCores": 9.812840979977608,
+          "generatorCores": 1.0740400340481617,
+          "clockReference": 141.34808553846153,
+          "quiet": {
+            "measuredMs": 70058,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 144.44488546153846,
+            "outsideVmMeanPercent": 4.288987322115384,
+            "outsideVmMaxPercent": 9.407698312500003,
+            "othersCoresMean": 0.002478112843056866,
+            "othersCoresMax": 0.0061681188118809654,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.22115464175227897,
+            "unattributedCoresMax": 0.28680336633662196,
+            "othersIoMBpsMax": 0.7429576237623495,
+            "vmCoresMean": 11.270882566039718,
+            "vmmemCoresMean": 11.205818570000002,
+            "memoryPeakBytes": {
+              "k6": 83857408,
+              "sampler": 3969024,
+              "postgres": 3221090304,
+              "bprototype": 143601664
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 81645568,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 633.225606,
+            "memoryBytes": 3221225472
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 64,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 65.433412,
+            "p99Ms": 123.96574960000004,
+            "p999Ms": 181.257507180009,
+            "maxMs": 341.697821,
+            "requests": 66111,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 67320,
+            "perSecond": 944.4428571428572,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 4770956548,
+            "flushes": 12698,
+            "flushesPerWrite": 0.1886215092097445
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 78.41066
+          },
+          "serverMemoryBytes": 144281600
+        }
+      ]
+    },
+    {
+      "name": "write-2x10",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 2,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 155.2206573846154,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:42:05.769Z",
+          "clock": {
+            "offsetMs": 90,
+            "uncertaintyMs": 106
+          },
+          "labBusyCores": 0.8314579826683751,
+          "generatorCores": 0.09717707417582418,
+          "clockReference": 154.6840856923077,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 155.2206573846154,
+            "outsideVmMeanPercent": 2.4394514326923074,
+            "outsideVmMaxPercent": 7.140515625,
+            "othersCoresMean": 0.0011755040093487249,
+            "othersCoresMax": 0.00427250996015899,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.0813576771976169,
+            "unattributedCoresMax": 0.18767051792827044,
+            "othersIoMBpsMax": 0.07654552683897008,
+            "vmCoresMean": 1.0235842072907297,
+            "vmmemCoresMean": 1.0734600538461538,
+            "memoryPeakBytes": {
+              "k6": 20955136,
+              "keymaker": 121995264,
+              "sampler": 4022272,
+              "postgres": 2142597120
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 19025920,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 38.11464,
+            "memoryBytes": 2145632256
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 2,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 8.901998,
+            "p99Ms": 12.300536779999998,
+            "p999Ms": 15.286044490000036,
+            "maxMs": 21.828714,
+            "requests": 15119,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 15517,
+            "perSecond": 215.9857142857143,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 89577691,
+            "flushes": 15580,
+            "flushesPerWrite": 1.004060063156538
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.613408,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.016104903319492544,
+              "meanMs": 0.007602178371443661
+            }
+          },
+          "serverMemoryBytes": 123596800
+        }
+      ]
+    },
+    {
+      "name": "write-16x1",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 16,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 157.99942192307694,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:43:40.555Z",
+          "clock": {
+            "offsetMs": 93,
+            "uncertaintyMs": 111
+          },
+          "labBusyCores": 0.9732036308082679,
+          "generatorCores": 0.10428668276884229,
+          "clockReference": 156.7583096923077,
+          "quiet": {
+            "measuredMs": 70191,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 157.99942192307694,
+            "outsideVmMeanPercent": 2.2491967692307693,
+            "outsideVmMaxPercent": 3.2729855624999997,
+            "othersCoresMean": 0.0018229565908257648,
+            "othersCoresMax": 0.011985089463219115,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.2916371107708649,
+            "unattributedCoresMax": 0.3159133466135186,
+            "othersIoMBpsMax": 0.06690677290837284,
+            "vmCoresMean": 1.3790569485325315,
+            "vmmemCoresMean": 1.2541348184615384,
+            "memoryPeakBytes": {
+              "k6": 30916608,
+              "keymaker": 122195968,
+              "sampler": 4132864,
+              "postgres": 2076389376
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 27508736,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 48.436232,
+            "memoryBytes": 2049953792
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 16,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 61.6335075,
+            "p99Ms": 322.9888753199997,
+            "p999Ms": 483.76616437900293,
+            "maxMs": 882.89843,
+            "requests": 14622,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 15001,
+            "perSecond": 208.88571428571427,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 13844487,
+            "flushes": 15029,
+            "flushesPerWrite": 1.001866542230518
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.653338,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.017562521603732995,
+              "meanMs": 0.0191399570159463
+            }
+          },
+          "serverMemoryBytes": 123846656
+        }
+      ]
+    },
+    {
+      "name": "write-16x10-reads-100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 16,
+          "tuplesPerWrite": 10,
+          "seconds": 70,
+          "readsRate": 100
+        }
+      },
+      "contaminated": false,
+      "clock": 159.64254069230768,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:45:15.628Z",
+          "clock": {
+            "offsetMs": 87,
+            "uncertaintyMs": 105
+          },
+          "labBusyCores": 1.0179858520867362,
+          "generatorCores": 0.14951231594692135,
+          "clockReference": 160.09214392307695,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 159.64254069230768,
+            "outsideVmMeanPercent": 2.3523886298076926,
+            "outsideVmMaxPercent": 4.8809544375,
+            "othersCoresMean": 0.0011771050375650556,
+            "othersCoresMax": 0.004062350597610681,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.239157891602271,
+            "unattributedCoresMax": 0.28916123260433607,
+            "othersIoMBpsMax": 0.05140398406375918,
+            "vmCoresMean": 1.4140955675691522,
+            "vmmemCoresMean": 1.3711244530769233,
+            "memoryPeakBytes": {
+              "k6": 187641856,
+              "sampler": 3911680,
+              "postgres": 2081284096,
+              "keymaker": 129368064
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 183209984,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 50.1363,
+            "memoryBytes": 2087530496
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 16,
+            "tuplesPerWrite": 10,
+            "seconds": 70,
+            "readsRate": 100
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 65.150741,
+            "p99Ms": 339.9729129199998,
+            "p999Ms": 543.5499257220013,
+            "maxMs": 749.217513,
+            "requests": 13747,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 14099,
+            "perSecond": 196.38571428571427,
+            "timedOutShare": 0
+          },
+          "reads": {
+            "p50Ms": 0.405347,
+            "p99Ms": 4.491506400000014,
+            "p999Ms": 7.650122482003889,
+            "maxMs": 23.851146,
+            "requests": 7000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "wal": {
+            "bytes": 82830065,
+            "flushes": 14166,
+            "flushesPerWrite": 1.0047521100787289
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 23.163009,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02,
+              "meanMs": 0.01204211285292529
+            }
+          },
+          "serverMemoryBytes": 130080768
+        }
+      ]
+    },
+    {
+      "name": "write-4x1",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 4,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 153.61520623076925,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:46:50.896Z",
+          "clock": {
+            "offsetMs": 95,
+            "uncertaintyMs": 117
+          },
+          "labBusyCores": 0.8477724709950405,
+          "generatorCores": 0.10190529710443255,
+          "clockReference": 152.32907176923075,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 154.28188146153846,
+            "outsideVmMeanPercent": 2.5096045384615384,
+            "outsideVmMaxPercent": 4.294883187500001,
+            "othersCoresMean": 0.03907406479016902,
+            "othersCoresMax": 0.47790258964139276,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.14414955730569542,
+            "unattributedCoresMax": 0.5382996015935787,
+            "othersIoMBpsMax": 0.06690677290836071,
+            "vmCoresMean": 1.1436757757092653,
+            "vmmemCoresMean": 1.1907879015384615,
+            "memoryPeakBytes": {
+              "k6": 23867392,
+              "sampler": 3768320,
+              "postgres": 1958363136,
+              "keymaker": 120651776
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20705280,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": [
+              "the VM outside the lab reached 0.48 cores"
+            ]
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 39.173823,
+            "memoryBytes": 1960407040
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 4,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 13.826607,
+            "p99Ms": 50.19937319999986,
+            "p999Ms": 71.62085720000096,
+            "maxMs": 98.604453,
+            "requests": 15437,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 15843,
+            "perSecond": 220.52857142857144,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 14423608,
+            "flushes": 15864,
+            "flushesPerWrite": 1.0013255065328537
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.774226,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.019152065613971474,
+              "meanMs": 0.00797624410094045
+            }
+          },
+          "serverMemoryBytes": 122576896
+        },
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:48:25.955Z",
+          "clock": {
+            "offsetMs": 84,
+            "uncertaintyMs": 103
+          },
+          "labBusyCores": 0.822966682137013,
+          "generatorCores": 0.09464483336538726,
+          "clockReference": 152.32907176923075,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 153.61520623076925,
+            "outsideVmMeanPercent": 2.0363523221153845,
+            "outsideVmMaxPercent": 4.1083843125,
+            "othersCoresMean": 0.0011218527632854262,
+            "othersCoresMax": 0.0039944223107566245,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.05433022237400425,
+            "unattributedCoresMax": 0.21705546719686925,
+            "othersIoMBpsMax": 0.035901195219120385,
+            "vmCoresMean": 0.975183834169374,
+            "vmmemCoresMean": 1.054802336153846,
+            "memoryPeakBytes": {
+              "k6": 23302144,
+              "sampler": 3624960,
+              "postgres": 1949499392,
+              "keymaker": 121892864
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20230144,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 37.715987,
+            "memoryBytes": 1947336704
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 4,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 13.360141,
+            "p99Ms": 49.46118987999996,
+            "p999Ms": 73.46387800000053,
+            "maxMs": 107.450684,
+            "requests": 15954,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 16365,
+            "perSecond": 227.9142857142857,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 14929106,
+            "flushes": 16383,
+            "flushesPerWrite": 1.0010999083409715
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.398142,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.016104903319492544,
+              "meanMs": 0.008222552032394085
+            }
+          },
+          "serverMemoryBytes": 122781696
+        }
+      ]
+    },
+    {
+      "name": "write-64x1",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 64,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 166.86676784615386,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:50:01.112Z",
+          "clock": {
+            "offsetMs": 91.5,
+            "uncertaintyMs": 109.5
+          },
+          "labBusyCores": 1.2330743862626643,
+          "generatorCores": 0.09320090742111467,
+          "clockReference": 166.79159646153843,
+          "quiet": {
+            "measuredMs": 70189,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 166.86676784615386,
+            "outsideVmMeanPercent": 2.5727450817307695,
+            "outsideVmMaxPercent": 3.964443874999999,
+            "othersCoresMean": 0.001207303619289455,
+            "othersCoresMax": 0.0043456175298801,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.29480813500852243,
+            "unattributedCoresMax": 0.3263529880477802,
+            "othersIoMBpsMax": 0.06282709163348343,
+            "vmCoresMean": 1.6359480262159876,
+            "vmmemCoresMean": 1.5840677776923076,
+            "memoryPeakBytes": {
+              "k6": 61157376,
+              "sampler": 3723264,
+              "postgres": 2072150016,
+              "keymaker": 123650048
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 57454592,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 71.916019,
+            "memoryBytes": 2072698880
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 64,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 11.167365,
+            "p99Ms": 1914.495556599999,
+            "p999Ms": 2747.4789626080083,
+            "maxMs": 4515.67958,
+            "requests": 12945,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 13240,
+            "perSecond": 184.92857142857142,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 12046930,
+            "flushes": 13318,
+            "flushesPerWrite": 1.0058912386706949
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 17.357899,
+            "poolWait": {
+              "p50Ms": 2.9152989049771305,
+              "p99Ms": 5.12,
+              "meanMs": 2.9407324463283215
+            }
+          },
+          "serverMemoryBytes": 125497344
+        }
+      ]
+    },
+    {
+      "name": "write-b-64x10",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 64,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 159.29234300000002,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:51:36.241Z",
+          "clock": {
+            "offsetMs": 80,
+            "uncertaintyMs": 98
+          },
+          "labBusyCores": 5.309544061372584,
+          "generatorCores": 0.9218341088463387,
+          "clockReference": 159.69478061538464,
+          "quiet": {
+            "measuredMs": 70181,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 159.29234300000002,
+            "outsideVmMeanPercent": 3.6138965336538473,
+            "outsideVmMaxPercent": 5.210170687499996,
+            "othersCoresMean": 0.0018904033976846065,
+            "othersCoresMax": 0.006692261904760746,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.38271427612589737,
+            "unattributedCoresMax": 0.5309380952381952,
+            "othersIoMBpsMax": 0.5566984126983162,
+            "vmCoresMean": 6.6971756154160085,
+            "vmmemCoresMean": 6.627564554615385,
+            "memoryPeakBytes": {
+              "k6": 99373056,
+              "sampler": 3727360,
+              "postgres": 2778705920,
+              "bprototype": 124096512
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 96071680,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 313.95269,
+            "memoryBytes": 2787131392
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 64,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 23.8411145,
+            "p99Ms": 35.2821942,
+            "p999Ms": 56.04715851800012,
+            "maxMs": 138.448277,
+            "requests": 181648,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 186108,
+            "perSecond": 2594.9714285714285,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 1120854778,
+            "flushes": 18775,
+            "flushesPerWrite": 0.10088228340533453
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 70.19944
+          },
+          "serverMemoryBytes": 125915136
+        }
+      ]
+    },
+    {
+      "name": "write-2x1",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 2,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 152.93405907692306,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:53:06.843Z",
+          "clock": {
+            "offsetMs": 88.5,
+            "uncertaintyMs": 106.5
+          },
+          "labBusyCores": 0.7802269067741044,
+          "generatorCores": 0.09222213219440516,
+          "clockReference": 153.27347015384615,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 152.93405907692306,
+            "outsideVmMeanPercent": 2.1854390192307696,
+            "outsideVmMaxPercent": 7.6697741875,
+            "othersCoresMean": 0.001134379594331024,
+            "othersCoresMax": 0.0041286852589637844,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.0644128256205946,
+            "unattributedCoresMax": 0.22674015904569622,
+            "othersIoMBpsMax": 0.05058804780876054,
+            "vmCoresMean": 0.9450142540405841,
+            "vmmemCoresMean": 1.0261151969230768,
+            "memoryPeakBytes": {
+              "k6": 21147648,
+              "sampler": 3649536,
+              "postgres": 2269437952,
+              "keymaker": 122056704
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18862080,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 35.297619,
+            "memoryBytes": 2269495296
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 2,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 8.4137565,
+            "p99Ms": 11.211818330000002,
+            "p999Ms": 17.932441592000046,
+            "maxMs": 26.794112,
+            "requests": 16092,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 16525,
+            "perSecond": 229.88571428571427,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 14923436,
+            "flushes": 16542,
+            "flushesPerWrite": 1.0010287443267776
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 20.741999,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.013542555469368927,
+              "meanMs": 0.007041540282491818
+            }
+          },
+          "serverMemoryBytes": 124166144
+        }
+      ]
+    },
+    {
+      "name": "write-b-4x100",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 4,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 168.21554553846153,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:54:41.773Z",
+          "clock": {
+            "offsetMs": 93.5,
+            "uncertaintyMs": 112.5
+          },
+          "labBusyCores": 1.6950129817149775,
+          "generatorCores": 0.2857306620161213,
+          "clockReference": 167.7219763846154,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 168.21554553846153,
+            "outsideVmMeanPercent": 2.606073427884615,
+            "outsideVmMaxPercent": 5.831430374999998,
+            "othersCoresMean": 0.01694969566602631,
+            "othersCoresMax": 0.19826819085484496,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.18339578505065143,
+            "unattributedCoresMax": 0.4698679920476527,
+            "othersIoMBpsMax": 0.5439618290257741,
+            "vmCoresMean": 2.202742173986457,
+            "vmmemCoresMean": 2.159951328461539,
+            "memoryPeakBytes": {
+              "k6": 26722304,
+              "bprototype": 115822592,
+              "sampler": 4038656,
+              "postgres": 2788089856
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 23420928,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 100.853231,
+            "memoryBytes": 2794549248
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 4,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 9.673028,
+            "p99Ms": 18.98404304,
+            "p999Ms": 30.815938880003177,
+            "maxMs": 55.715979,
+            "requests": 25889,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 26681,
+            "perSecond": 369.84285714285716,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 1758133847,
+            "flushes": 19115,
+            "flushesPerWrite": 0.7164274202616094
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 21.767126
+          },
+          "serverMemoryBytes": 116928512
+        }
+      ]
+    },
+    {
+      "name": "write-b-4x10",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 4,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 156.32731850000002,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:56:12.352Z",
+          "clock": {
+            "offsetMs": 84.5,
+            "uncertaintyMs": 100.5
+          },
+          "labBusyCores": 0.8236360456939719,
+          "generatorCores": 0.20463715671323965,
+          "clockReference": 156.48721992307694,
+          "quiet": {
+            "measuredMs": 70190,
+            "windowsSamples": 14,
+            "vmSamples": 13,
+            "processorPerformanceMean": 156.32731850000002,
+            "outsideVmMeanPercent": 2.4675391071428563,
+            "outsideVmMaxPercent": 6.5851085,
+            "othersCoresMean": 0.0017476413050961097,
+            "othersCoresMax": 0.011911952191234023,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.07835223747919674,
+            "unattributedCoresMax": 0.23552107355861765,
+            "othersIoMBpsMax": 0.05140398406374055,
+            "vmCoresMean": 1.1152767733165858,
+            "vmmemCoresMean": 1.17027204,
+            "memoryPeakBytes": {
+              "bprototype": 124493824,
+              "k6": 29913088,
+              "sampler": 4251648,
+              "postgres": 2347794432
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 27783168,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 41.071507,
+            "memoryBytes": 2350870528
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 4,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 5.988067,
+            "p99Ms": 8.1438024,
+            "p999Ms": 21.526894748000018,
+            "maxMs": 30.884672,
+            "requests": 45133,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 46377,
+            "perSecond": 644.7571428571429,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 254019829,
+            "flushes": 23224,
+            "flushesPerWrite": 0.5007654656402958
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 18.206004
+          },
+          "serverMemoryBytes": 126054400
+        }
+      ]
+    },
+    {
+      "name": "write-2x100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 2,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 160.36481215384615,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:57:47.466Z",
+          "clock": {
+            "offsetMs": 78.5,
+            "uncertaintyMs": 98.5
+          },
+          "labBusyCores": 1.0068258499396046,
+          "generatorCores": 0.11161896655867333,
+          "clockReference": 158.6828945384615,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 160.36481215384615,
+            "outsideVmMeanPercent": 1.9143078028846148,
+            "outsideVmMaxPercent": 5.204694,
+            "othersCoresMean": 0.0018455705546067082,
+            "othersCoresMax": 0.01220836653386348,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.18825960421962035,
+            "unattributedCoresMax": 0.3595763419483934,
+            "othersIoMBpsMax": 0.09220079681277439,
+            "vmCoresMean": 1.320145020164048,
+            "vmmemCoresMean": 1.2480205853846156,
+            "memoryPeakBytes": {
+              "k6": 21667840,
+              "keymaker": 123842560,
+              "sampler": 4161536,
+              "postgres": 2261942272
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18821120,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 51.080866,
+            "memoryBytes": 2266460160
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 2,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 14.319956,
+            "p99Ms": 19.94310772000001,
+            "p999Ms": 26.68394916800132,
+            "maxMs": 38.022191,
+            "requests": 9425,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 9684,
+            "perSecond": 134.64285714285714,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 577376010,
+            "flushes": 9878,
+            "flushesPerWrite": 1.020033044196613
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.451461,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.021810154653305155,
+              "meanMs": 0.008775704688511948
+            }
+          },
+          "serverMemoryBytes": 124706816
+        }
+      ]
+    },
+    {
+      "name": "write-b-2x1",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 2,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 152.30772423076922,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T16:59:22.743Z",
+          "clock": {
+            "offsetMs": 84,
+            "uncertaintyMs": 104
+          },
+          "labBusyCores": 0.36289191726630426,
+          "generatorCores": 0.1069054924528561,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 152.30772423076922,
+            "outsideVmMeanPercent": 1.6879117307692308,
+            "outsideVmMaxPercent": 5.8241362500000005,
+            "othersCoresMean": 0.0015021620811447175,
+            "othersCoresMax": 0.009161752988047011,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.0424120126924666,
+            "unattributedCoresMax": 0.0914440239043745,
+            "othersIoMBpsMax": 0.018766533864540202,
+            "vmCoresMean": 0.5162512513031002,
+            "vmmemCoresMean": 0.6051180738461539,
+            "memoryPeakBytes": {
+              "k6": 22917120,
+              "sampler": 3706880,
+              "postgres": 2070736896,
+              "bprototype": 89694208
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 21544960,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 14.519126,
+            "memoryBytes": 2072698880
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 2,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 5.85962,
+            "p99Ms": 8.194994090000003,
+            "p999Ms": 21.225441444000005,
+            "maxMs": 39.906025,
+            "requests": 23172,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 23837,
+            "perSecond": 331.0285714285714,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 13402793,
+            "flushes": 23839,
+            "flushesPerWrite": 1.0000839031757351
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 11.475667
+          },
+          "serverMemoryBytes": 91787264
+        }
+      ]
+    },
+    {
+      "name": "write-b-16x100",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 16,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 155.74171461538464,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:00:57.761Z",
+          "clock": {
+            "offsetMs": 91.5,
+            "uncertaintyMs": 116.5
+          },
+          "labBusyCores": 6.102559341419137,
+          "generatorCores": 0.7172929720226895,
+          "clockReference": 155.6556163846154,
+          "quiet": {
+            "measuredMs": 70190,
+            "windowsSamples": 13,
+            "vmSamples": 12,
+            "processorPerformanceMean": 155.74171461538464,
+            "outsideVmMeanPercent": 3.251099980769231,
+            "outsideVmMaxPercent": 4.020049125,
+            "othersCoresMean": 0.0020057355290046585,
+            "othersCoresMax": 0.0058890873015862814,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.36169261217010834,
+            "unattributedCoresMax": 0.4369427722772916,
+            "othersIoMBpsMax": 0.6180644135188063,
+            "vmCoresMean": 7.218671723392123,
+            "vmmemCoresMean": 7.111859719999999,
+            "memoryPeakBytes": {
+              "k6": 39149568,
+              "sampler": 3629056,
+              "postgres": 3221037056,
+              "bprototype": 137154560
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 37675008,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 388.003076,
+            "memoryBytes": 3221094400
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 16,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 20.210168,
+            "p99Ms": 34.848247,
+            "p999Ms": 53.060512000000294,
+            "maxMs": 89.083167,
+            "requests": 52801,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 54411,
+            "perSecond": 754.3,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 3625029280,
+            "flushes": 14993,
+            "flushesPerWrite": 0.27555089963426516
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 54.292356
+          },
+          "serverMemoryBytes": 138473472
+        }
+      ]
+    },
+    {
+      "name": "write-b-2x10",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 2,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 152.70678923076923,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:02:28.484Z",
+          "clock": {
+            "offsetMs": 87.5,
+            "uncertaintyMs": 106.5
+          },
+          "labBusyCores": 0.4559804888227866,
+          "generatorCores": 0.1208913363105462,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 152.70678923076923,
+            "outsideVmMeanPercent": 1.8789110624999998,
+            "outsideVmMaxPercent": 6.836115125,
+            "othersCoresMean": 0.001047847819610064,
+            "othersCoresMax": 0.00393027888446181,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.08139784983022261,
+            "unattributedCoresMax": 0.28013081510930754,
+            "othersIoMBpsMax": 0.025294023904389437,
+            "vmCoresMean": 0.6621170921147994,
+            "vmmemCoresMean": 0.6883826976923078,
+            "memoryPeakBytes": {
+              "k6": 23056384,
+              "bprototype": 115843072,
+              "sampler": 4194304,
+              "postgres": 2065428480
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20832256,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 20.101155,
+            "memoryBytes": 2068369408
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 2,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 5.855466,
+            "p99Ms": 8.4512355,
+            "p999Ms": 21.65590525000002,
+            "maxMs": 35.343198,
+            "requests": 23051,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 23698,
+            "perSecond": 329.3,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 128096446,
+            "flushes": 23708,
+            "flushesPerWrite": 1.0004219765381044
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 12.619196
+          },
+          "serverMemoryBytes": 118984704
+        }
+      ]
+    },
+    {
+      "name": "write-1x10-reads-100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 1,
+          "tuplesPerWrite": 10,
+          "seconds": 70,
+          "readsRate": 100
+        }
+      },
+      "contaminated": false,
+      "clock": 158.54100476923074,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:04:03.025Z",
+          "clock": {
+            "offsetMs": 86.5,
+            "uncertaintyMs": 104.5
+          },
+          "labBusyCores": 0.7326161748794567,
+          "generatorCores": 0.1359684854638001,
+          "clockReference": 158.08970615384618,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.54100476923074,
+            "outsideVmMeanPercent": 1.7428747307692303,
+            "outsideVmMaxPercent": 6.872152250000001,
+            "othersCoresMean": 0.0017558643846390422,
+            "othersCoresMax": 0.011993638170972593,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.04382311022007815,
+            "unattributedCoresMax": 0.2213986055777503,
+            "othersIoMBpsMax": 0.06772270916334072,
+            "vmCoresMean": 0.9193164640718423,
+            "vmmemCoresMean": 0.9633576430769231,
+            "memoryPeakBytes": {
+              "k6": 176259072,
+              "sampler": 3805184,
+              "keymaker": 132239360,
+              "postgres": 1969844224
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 172703744,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 32.247522,
+            "memoryBytes": 1972371456
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 1,
+            "tuplesPerWrite": 10,
+            "seconds": 70,
+            "readsRate": 100
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 4.877557,
+            "p99Ms": 7.050840200000006,
+            "p999Ms": 12.889493392000006,
+            "maxMs": 28.81288,
+            "requests": 13625,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 13964,
+            "perSecond": 194.64285714285714,
+            "timedOutShare": 0
+          },
+          "reads": {
+            "p50Ms": 0.379285,
+            "p99Ms": 4.206187,
+            "p999Ms": 6.164523000000162,
+            "maxMs": 18.031986,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "wal": {
+            "bytes": 80224122,
+            "flushes": 14010,
+            "flushesPerWrite": 1.0032941850472643
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 20.370077,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.019152065613971474,
+              "meanMs": 0.006743175664331953
+            }
+          },
+          "serverMemoryBytes": 133038080
+        }
+      ]
+    },
+    {
+      "name": "write-b-4x1",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 4,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 152.5947492307692,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:05:33.404Z",
+          "clock": {
+            "offsetMs": 83,
+            "uncertaintyMs": 102
+          },
+          "labBusyCores": 0.6283501731868809,
+          "generatorCores": 0.17594622105002883,
+          "clockReference": 152.38006684615385,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 152.5947492307692,
+            "outsideVmMeanPercent": 1.960793870192307,
+            "outsideVmMaxPercent": 9.509604874999999,
+            "othersCoresMean": 0.0016719743750185988,
+            "othersCoresMax": 0.01113984063744923,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.06290893840146371,
+            "unattributedCoresMax": 0.20087495029818453,
+            "othersIoMBpsMax": 0.05140398406375918,
+            "vmCoresMean": 0.877968474778062,
+            "vmmemCoresMean": 0.9344904823076925,
+            "memoryPeakBytes": {
+              "k6": 27443200,
+              "bprototype": 124542976,
+              "sampler": 4038656,
+              "postgres": 1869271040
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 25542656,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 28.736136,
+            "memoryBytes": 1871650816
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 4,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 5.966461000000001,
+            "p99Ms": 7.288881230000001,
+            "p999Ms": 13.459412109001534,
+            "maxMs": 22.938427,
+            "requests": 45564,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 46822,
+            "perSecond": 650.9142857142857,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 26793558,
+            "flushes": 23417,
+            "flushesPerWrite": 0.5001281448891547
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 16.398641
+          },
+          "serverMemoryBytes": 129257472
+        }
+      ]
+    },
+    {
+      "name": "write-1x10",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 1,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 157.61395315384613,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:07:03.396Z",
+          "clock": {
+            "offsetMs": 82,
+            "uncertaintyMs": 100
+          },
+          "labBusyCores": 0.7125657066708861,
+          "generatorCores": 0.08681253432180121,
+          "clockReference": 157.44399053846155,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 12,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.12567708333336,
+            "outsideVmMeanPercent": 2.111415380208333,
+            "outsideVmMaxPercent": 6.641502812500001,
+            "othersCoresMean": 0.03555284179080745,
+            "othersCoresMax": 0.4479335984094844,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.0513088683650415,
+            "unattributedCoresMax": 0.5459369781311418,
+            "othersIoMBpsMax": 0.08468866799203668,
+            "vmCoresMean": 0.895162887218498,
+            "vmmemCoresMean": 1.0228508991666667,
+            "memoryPeakBytes": {
+              "k6": 20348928,
+              "sampler": 3784704,
+              "postgres": 1896140800,
+              "keymaker": 122171392
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18309120,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": [
+              "the VM outside the lab reached 0.45 cores"
+            ]
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 32.047359,
+            "memoryBytes": 1901043712
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 1,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 4.857418,
+            "p99Ms": 7.819866359999999,
+            "p999Ms": 13.179445844000664,
+            "maxMs": 18.801213,
+            "requests": 13589,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 13945,
+            "perSecond": 194.12857142857143,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 80919064,
+            "flushes": 13993,
+            "flushesPerWrite": 1.0034420939404805
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 19.135182,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.019152065613971474,
+              "meanMs": 0.007452467368145438
+            }
+          },
+          "serverMemoryBytes": 124129280
+        },
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:08:33.617Z",
+          "clock": {
+            "offsetMs": 86.5,
+            "uncertaintyMs": 103.5
+          },
+          "labBusyCores": 0.7003470636228639,
+          "generatorCores": 0.0867320467032967,
+          "clockReference": 157.44399053846155,
+          "quiet": {
+            "measuredMs": 70198,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 157.61395315384613,
+            "outsideVmMeanPercent": 1.8002897499999997,
+            "outsideVmMaxPercent": 7.394137124999999,
+            "othersCoresMean": 0.0014712429377153494,
+            "othersCoresMax": 0.008782470119521149,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.06884592098039545,
+            "unattributedCoresMax": 0.21053745019918493,
+            "othersIoMBpsMax": 0.06188787276341143,
+            "vmCoresMean": 0.865598624008305,
+            "vmmemCoresMean": 0.8864816892307693,
+            "memoryPeakBytes": {
+              "k6": 20553728,
+              "keymaker": 123437056,
+              "sampler": 4251648,
+              "postgres": 1850970112
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18497536,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 31.994532,
+            "memoryBytes": 1853759488
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 1,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 4.855942,
+            "p99Ms": 6.905437159999989,
+            "p999Ms": 12.970403296000047,
+            "maxMs": 25.515476,
+            "requests": 13655,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 14010,
+            "perSecond": 195.07142857142858,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 81384815,
+            "flushes": 14046,
+            "flushesPerWrite": 1.0025695931477516
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 18.311972,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.014768261459394994,
+              "meanMs": 0.007106628511444412
+            }
+          },
+          "serverMemoryBytes": 125038592
+        }
+      ]
+    },
+    {
+      "name": "write-b-2x100",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 2,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 164.72755838461538,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:10:08.824Z",
+          "clock": {
+            "offsetMs": 97,
+            "uncertaintyMs": 117
+          },
+          "labBusyCores": 0.9744758690821513,
+          "generatorCores": 0.17970909565408494,
+          "clockReference": 163.20561946153845,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 164.72755838461538,
+            "outsideVmMeanPercent": 2.511184552884615,
+            "outsideVmMaxPercent": 11.366224062499999,
+            "othersCoresMean": 0.0016997474545920076,
+            "othersCoresMax": 0.010944930417493604,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.08763136126544506,
+            "unattributedCoresMax": 0.30097768924300156,
+            "othersIoMBpsMax": 2.6481495029817625,
+            "vmCoresMean": 1.2523254588314523,
+            "vmmemCoresMean": 1.257615653076923,
+            "memoryPeakBytes": {
+              "k6": 24174592,
+              "bprototype": 110710784,
+              "sampler": 4026368,
+              "postgres": 2603667456
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20897792,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 56.010053,
+            "memoryBytes": 2617085952
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 2,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 7.173743,
+            "p99Ms": 15.833858679999963,
+            "p999Ms": 39.5504996760002,
+            "maxMs": 52.594124,
+            "requests": 17709,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 18225,
+            "perSecond": 252.9857142857143,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 1170150458,
+            "flushes": 18477,
+            "flushesPerWrite": 1.0138271604938272
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 14.400864
+          },
+          "serverMemoryBytes": 112259072
+        }
+      ]
+    },
+    {
+      "name": "write-64x100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 64,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 165.50420707692305,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:11:39.314Z",
+          "clock": {
+            "offsetMs": 87,
+            "uncertaintyMs": 105
+          },
+          "labBusyCores": 1.249338769377143,
+          "generatorCores": 0.09241400612289524,
+          "clockReference": 166.76997184615385,
+          "quiet": {
+            "measuredMs": 70179,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 165.50420707692305,
+            "outsideVmMeanPercent": 1.9944476923076921,
+            "outsideVmMaxPercent": 4.43108675,
+            "othersCoresMean": 0.0012089089429100975,
+            "othersCoresMax": 0.003958648111331492,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.34981527290440895,
+            "unattributedCoresMax": 0.4077920477136646,
+            "othersIoMBpsMax": 0.05874741035856063,
+            "vmCoresMean": 1.7014194331406736,
+            "vmmemCoresMean": 1.516793883076923,
+            "memoryPeakBytes": {
+              "k6": 72687616,
+              "keymaker": 137318400,
+              "sampler": 4071424,
+              "postgres": 2540380160
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 69091328,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 74.41226,
+            "memoryBytes": 2551238656
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 64,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 606.39094,
+            "p99Ms": 2996.0712941200018,
+            "p999Ms": 5003.448271432,
+            "maxMs": 5004.270854,
+            "requests": 6825,
+            "failedRequests": 0,
+            "timedOut": 11,
+            "dropped": 0,
+            "succeededWholeRun": 7004,
+            "perSecond": 97.5,
+            "timedOutShare": 0.0016117216117216117
+          },
+          "wal": {
+            "bytes": 410317916,
+            "flushes": 7276,
+            "flushesPerWrite": 1.0388349514563107
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 16.304915,
+            "poolWait": {
+              "p50Ms": 4.695060701207916,
+              "p99Ms": 40.96,
+              "meanMs": 6.641783386728868
+            }
+          },
+          "serverMemoryBytes": 138936320
+        }
+      ]
+    },
+    {
+      "name": "write-2x10-reads-100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 2,
+          "tuplesPerWrite": 10,
+          "seconds": 70,
+          "readsRate": 100
+        }
+      },
+      "contaminated": false,
+      "clock": 156.06738876923075,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:13:14.476Z",
+          "clock": {
+            "offsetMs": 94,
+            "uncertaintyMs": 114
+          },
+          "labBusyCores": 0.8816855201573784,
+          "generatorCores": 0.1587699905345899,
+          "clockReference": 155.89274030769232,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 156.06738876923075,
+            "outsideVmMeanPercent": 2.6121800625,
+            "outsideVmMaxPercent": 6.698117312499999,
+            "othersCoresMean": 0.00129131609363135,
+            "othersCoresMax": 0.004682306163022953,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.048270453588611414,
+            "unattributedCoresMax": 0.18949542743536277,
+            "othersIoMBpsMax": 0.0814314115308045,
+            "vmCoresMean": 1.0961006867163514,
+            "vmmemCoresMean": 1.1542934053846154,
+            "memoryPeakBytes": {
+              "k6": 178061312,
+              "keymaker": 128630784,
+              "sampler": 4169728,
+              "postgres": 2134278144
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 174567424,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 39.476471,
+            "memoryBytes": 2137243648
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 2,
+            "tuplesPerWrite": 10,
+            "seconds": 70,
+            "readsRate": 100
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 9.224077,
+            "p99Ms": 13.140059019999997,
+            "p999Ms": 24.078308982000117,
+            "maxMs": 28.654146,
+            "requests": 14519,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 14888,
+            "perSecond": 207.4142857142857,
+            "timedOutShare": 0
+          },
+          "reads": {
+            "p50Ms": 0.4172525,
+            "p99Ms": 4.503636670000001,
+            "p999Ms": 6.094297939000348,
+            "maxMs": 19.771077,
+            "requests": 7000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "wal": {
+            "bytes": 86011967,
+            "flushes": 14951,
+            "flushesPerWrite": 1.004231595916174
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 23.877019,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.018340080864093423,
+              "meanMs": 0.006985401183817802
+            }
+          },
+          "serverMemoryBytes": 129187840
+        }
+      ]
+    },
+    {
+      "name": "write-16x10",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 16,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 158.14587600000002,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:14:49.492Z",
+          "clock": {
+            "offsetMs": 87,
+            "uncertaintyMs": 106
+          },
+          "labBusyCores": 0.9828787174161766,
+          "generatorCores": 0.09733227100390131,
+          "clockReference": 158.26949415384615,
+          "quiet": {
+            "measuredMs": 70195,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.14587600000002,
+            "outsideVmMeanPercent": 2.165726807692308,
+            "outsideVmMaxPercent": 2.673542812500001,
+            "othersCoresMean": 0.0011784119067391131,
+            "othersCoresMax": 0.004187450199202823,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.28407072709315145,
+            "unattributedCoresMax": 0.3136202783299791,
+            "othersIoMBpsMax": 0.04406055776892047,
+            "vmCoresMean": 1.3723777470024798,
+            "vmmemCoresMean": 1.248584683076923,
+            "memoryPeakBytes": {
+              "k6": 31891456,
+              "sampler": 3706880,
+              "postgres": 2090217472,
+              "keymaker": 122195968
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 28372992,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 49.371765,
+            "memoryBytes": 2084397056
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 16,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 63.397777000000005,
+            "p99Ms": 372.88441822999994,
+            "p999Ms": 554.9220901690128,
+            "maxMs": 1047.028072,
+            "requests": 14018,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 14386,
+            "perSecond": 200.25714285714287,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 84362753,
+            "flushes": 14452,
+            "flushesPerWrite": 1.004587793688308
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.385459,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.016104903319492544,
+              "meanMs": 0.017295407731217537
+            }
+          },
+          "serverMemoryBytes": 122986496
+        }
+      ]
+    },
+    {
+      "name": "write-64x10",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 64,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 165.98286161538465,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:16:24.727Z",
+          "clock": {
+            "offsetMs": 83,
+            "uncertaintyMs": 101
+          },
+          "labBusyCores": 1.2392406010030392,
+          "generatorCores": 0.09516306343334703,
+          "clockReference": 165.5076120769231,
+          "quiet": {
+            "measuredMs": 70193,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 165.98286161538465,
+            "outsideVmMeanPercent": 2.3500116153846156,
+            "outsideVmMaxPercent": 2.8577090624999997,
+            "othersCoresMean": 0.0012551849186829113,
+            "othersCoresMax": 0.005056175298806173,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.3220815520301433,
+            "unattributedCoresMax": 0.34370697211152373,
+            "othersIoMBpsMax": 0.05956334661354064,
+            "vmCoresMean": 1.6700852196048426,
+            "vmmemCoresMean": 1.6029536492307694,
+            "memoryPeakBytes": {
+              "k6": 63565824,
+              "sampler": 3727360,
+              "postgres": 2112712704,
+              "keymaker": 127438848
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 59936768,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 72.370446,
+            "memoryBytes": 2109648896
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 64,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 23.426088,
+            "p99Ms": 1963.7630709199993,
+            "p999Ms": 3008.9435537480317,
+            "maxMs": 4499.955138,
+            "requests": 12037,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 12322,
+            "perSecond": 171.95714285714286,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 70906974,
+            "flushes": 12443,
+            "flushesPerWrite": 1.0098198344424607
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 17.388828,
+            "poolWait": {
+              "p50Ms": 3.179155998908119,
+              "p99Ms": 13.279637039626339,
+              "meanMs": 3.2704986068432294
+            }
+          },
+          "serverMemoryBytes": 128929792
+        }
+      ]
+    },
+    {
+      "name": "write-4x100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 4,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 158.65621792307695,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:17:59.919Z",
+          "clock": {
+            "offsetMs": 79.5,
+            "uncertaintyMs": 98.5
+          },
+          "labBusyCores": 1.022505154717407,
+          "generatorCores": 0.11026866737139797,
+          "clockReference": 159.00353476923075,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 158.65621792307695,
+            "outsideVmMeanPercent": 2.8807962451923075,
+            "outsideVmMaxPercent": 7.8570971875,
+            "othersCoresMean": 0.001578746156222492,
+            "othersCoresMax": 0.009299005964216865,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.22064528401152875,
+            "unattributedCoresMax": 0.35934990059637467,
+            "othersIoMBpsMax": 0.05700198807158376,
+            "vmCoresMean": 1.3676457954693007,
+            "vmmemCoresMean": 1.2430234561538462,
+            "memoryPeakBytes": {
+              "k6": 22974464,
+              "keymaker": 122179584,
+              "sampler": 4124672,
+              "postgres": 2051244032
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20045824,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 52.283732,
+            "memoryBytes": 2056380416
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 4,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 25.562897,
+            "p99Ms": 88.27807286999999,
+            "p999Ms": 144.28523528601315,
+            "maxMs": 195.575366,
+            "requests": 9010,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 9259,
+            "perSecond": 128.71428571428572,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 552261865,
+            "flushes": 9443,
+            "flushesPerWrite": 1.01987255643158
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.390565,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02483715624146968,
+              "meanMs": 0.009991078467635646
+            }
+          },
+          "serverMemoryBytes": 122867712
+        }
+      ]
+    },
+    {
+      "name": "write-b-16x1",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 16,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 171.812242,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:19:35.377Z",
+          "clock": {
+            "offsetMs": 77.5,
+            "uncertaintyMs": 95.5
+          },
+          "labBusyCores": 2.4809494065323214,
+          "generatorCores": 0.5119561473383508,
+          "clockReference": 172.3422028461538,
+          "quiet": {
+            "measuredMs": 70190,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 171.812242,
+            "outsideVmMeanPercent": 2.878706913461539,
+            "outsideVmMaxPercent": 3.3895651250000007,
+            "othersCoresMean": 0.0020518016709417525,
+            "othersCoresMax": 0.012561155378484963,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.463002000884049,
+            "unattributedCoresMax": 0.5323545816732604,
+            "othersIoMBpsMax": 0.05618767395627543,
+            "vmCoresMean": 3.506048315519233,
+            "vmmemCoresMean": 3.356772826153846,
+            "memoryPeakBytes": {
+              "k6": 59789312,
+              "bprototype": 118812672,
+              "sampler": 4128768,
+              "postgres": 1931001856
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 57249792,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 131.357351,
+            "memoryBytes": 1932894208
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 16,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 6.541839,
+            "p99Ms": 10.49866616,
+            "p999Ms": 14.700600872002429,
+            "maxMs": 23.013036,
+            "requests": 161449,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 165253,
+            "perSecond": 2306.4142857142856,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 96049155,
+            "flushes": 21668,
+            "flushesPerWrite": 0.13112016120736084
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 47.510738
+          },
+          "serverMemoryBytes": 120377344
+        }
+      ]
+    },
+    {
+      "name": "write-b-1x1",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 1,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 153.50283946153849,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:21:10.132Z",
+          "clock": {
+            "offsetMs": 80.5,
+            "uncertaintyMs": 97.5
+          },
+          "labBusyCores": 0.24563888608447992,
+          "generatorCores": 0.0744596446421706,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 153.50283946153849,
+            "outsideVmMeanPercent": 1.8317233317307688,
+            "outsideVmMaxPercent": 5.206472,
+            "othersCoresMean": 0.0010790084805295868,
+            "othersCoresMax": 0.004049701789263886,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.027197016613162543,
+            "unattributedCoresMax": 0.18748051689858386,
+            "othersIoMBpsMax": 0.02039840637450022,
+            "vmCoresMean": 0.3526676289184851,
+            "vmmemCoresMean": 0.4159294115384616,
+            "memoryPeakBytes": {
+              "bprototype": 81346560,
+              "k6": 21454848,
+              "sampler": 4173824,
+              "postgres": 1865379840
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 19509248,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 9.42734,
+            "memoryBytes": 1866498048
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 1,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 3.9535575,
+            "p99Ms": 6.0326283699999985,
+            "p999Ms": 13.073968817000283,
+            "maxMs": 28.291244,
+            "requests": 16794,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 17242,
+            "perSecond": 239.9142857142857,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 9225717,
+            "flushes": 17247,
+            "flushesPerWrite": 1.0002899895603758
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 8.156347
+          },
+          "serverMemoryBytes": 83439616
+        }
+      ]
+    },
+    {
+      "name": "write-b-1x100",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 1,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 167.57081307692306,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:22:40.286Z",
+          "clock": {
+            "offsetMs": 84.5,
+            "uncertaintyMs": 101.5
+          },
+          "labBusyCores": 0.49569581920787975,
+          "generatorCores": 0.09907857005520916,
+          "quiet": {
+            "measuredMs": 70197,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 167.57081307692306,
+            "outsideVmMeanPercent": 1.2244793509615384,
+            "outsideVmMaxPercent": 7.088171812500001,
+            "othersCoresMean": 0.0015899207574045873,
+            "othersCoresMax": 0.010563021868785901,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.059806901983744526,
+            "unattributedCoresMax": 0.2162356573704991,
+            "othersIoMBpsMax": 0.03834900398406041,
+            "vmCoresMean": 0.6644664650771319,
+            "vmmemCoresMean": 0.664365396153846,
+            "memoryPeakBytes": {
+              "k6": 20639744,
+              "bprototype": 108273664,
+              "sampler": 4091904,
+              "postgres": 2057400320
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18120704,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 27.594018,
+            "memoryBytes": 2061299712
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 1,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 6.514889,
+            "p99Ms": 9.964523369999997,
+            "p999Ms": 13.083224195000295,
+            "maxMs": 26.295031,
+            "requests": 10120,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 10385,
+            "perSecond": 144.57142857142858,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 628623944,
+            "flushes": 10533,
+            "flushesPerWrite": 1.0142513240250361
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 8.194095
+          },
+          "serverMemoryBytes": 110272512
+        }
+      ]
+    },
+    {
+      "name": "write-4x10-reads-100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 4,
+          "tuplesPerWrite": 10,
+          "seconds": 70,
+          "readsRate": 100
+        }
+      },
+      "contaminated": false,
+      "clock": 156.87987707692307,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:24:10.732Z",
+          "clock": {
+            "offsetMs": 87,
+            "uncertaintyMs": 104
+          },
+          "labBusyCores": 0.8921610737029313,
+          "generatorCores": 0.14932189582819058,
+          "clockReference": 155.79852084615385,
+          "quiet": {
+            "measuredMs": 70192,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 156.87987707692307,
+            "outsideVmMeanPercent": 2.1497586298076925,
+            "outsideVmMaxPercent": 3.942536562500001,
+            "othersCoresMean": 0.015691708620479302,
+            "othersCoresMax": 0.18418466135456565,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.21182071591292034,
+            "unattributedCoresMax": 0.3811157370517597,
+            "othersIoMBpsMax": 0.03664413518886203,
+            "vmCoresMean": 1.2739974495655635,
+            "vmmemCoresMean": 1.22050417,
+            "memoryPeakBytes": {
+              "keymaker": 130215936,
+              "k6": 179978240,
+              "sampler": 4022272,
+              "postgres": 1909116928
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 175349760,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 40.920611,
+            "memoryBytes": 1911091200
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 4,
+            "tuplesPerWrite": 10,
+            "seconds": 70,
+            "readsRate": 100
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 14.548425,
+            "p99Ms": 53.32340312000009,
+            "p999Ms": 78.8875868360002,
+            "maxMs": 103.327478,
+            "requests": 14715,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 15105,
+            "perSecond": 210.21428571428572,
+            "timedOutShare": 0
+          },
+          "reads": {
+            "p50Ms": 0.387664,
+            "p99Ms": 4.374414,
+            "p999Ms": 5.824678000000189,
+            "maxMs": 15.769325,
+            "requests": 7001,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "wal": {
+            "bytes": 88504504,
+            "flushes": 15159,
+            "flushesPerWrite": 1.0035749751737835
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 23.231754,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.016104903319492544,
+              "meanMs": 0.007116157820835858
+            }
+          },
+          "serverMemoryBytes": 130158592
+        }
+      ]
+    },
+    {
+      "name": "write-1x100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 1,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 161.8358513076923,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:25:45.773Z",
+          "clock": {
+            "offsetMs": 86.5,
+            "uncertaintyMs": 103.5
+          },
+          "labBusyCores": 0.8546377660808525,
+          "generatorCores": 0.09907648982058961,
+          "clockReference": 161.25202815384617,
+          "quiet": {
+            "measuredMs": 70198,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 161.8358513076923,
+            "outsideVmMeanPercent": 2.201613730769231,
+            "outsideVmMaxPercent": 9.3073751875,
+            "othersCoresMean": 0.0017670425805570466,
+            "othersCoresMax": 0.012011553784859512,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.1195019776224727,
+            "unattributedCoresMax": 0.34354850894640165,
+            "othersIoMBpsMax": 0.05211610337971488,
+            "vmCoresMean": 1.0863589532373812,
+            "vmmemCoresMean": 1.034522,
+            "memoryPeakBytes": {
+              "k6": 20205568,
+              "sampler": 3923968,
+              "postgres": 2022027264,
+              "keymaker": 121364480
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 17424384,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 42.300383,
+            "memoryBytes": 2025172992
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 1,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 7.86679,
+            "p99Ms": 11.881489399999998,
+            "p999Ms": 17.11117448800007,
+            "maxMs": 21.259216,
+            "requests": 8437,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 8662,
+            "perSecond": 120.52857142857142,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 498331462,
+            "flushes": 8815,
+            "flushesPerWrite": 1.0176633571923344
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 19.202007,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.020885475648548275,
+              "meanMs": 0.00898714377121007
+            }
+          },
+          "serverMemoryBytes": 123351040
+        }
+      ]
+    },
+    {
+      "name": "write-b-16x10",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 16,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 170.73132546153846,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:27:16.227Z",
+          "clock": {
+            "offsetMs": 83.5,
+            "uncertaintyMs": 102.5
+          },
+          "labBusyCores": 2.8108661561238995,
+          "generatorCores": 0.5006280580777208,
+          "clockReference": 170.8790190769231,
+          "quiet": {
+            "measuredMs": 70192,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 170.73132546153846,
+            "outsideVmMeanPercent": 2.9208579134615387,
+            "outsideVmMaxPercent": 3.2950470625,
+            "othersCoresMean": 0.001648678351138538,
+            "othersCoresMax": 0.005684294234591705,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.46243131707313967,
+            "unattributedCoresMax": 0.523145526838898,
+            "othersIoMBpsMax": 0.04478727634195868,
+            "vmCoresMean": 3.8177646574763924,
+            "vmmemCoresMean": 3.5926613184615386,
+            "memoryPeakBytes": {
+              "k6": 52162560,
+              "sampler": 3751936,
+              "postgres": 2125623296,
+              "bprototype": 125587456
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 50180096,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 159.282195,
+            "memoryBytes": 2128576512
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 16,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 10.078023,
+            "p99Ms": 14.063342199999992,
+            "p999Ms": 22.151290650000004,
+            "maxMs": 34.535377,
+            "requests": 115331,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 118389,
+            "perSecond": 1647.5857142857142,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 651623972,
+            "flushes": 19864,
+            "flushesPerWrite": 0.16778585848347397
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 43.722166
+          },
+          "serverMemoryBytes": 127680512
+        }
+      ]
+    },
+    {
+      "name": "write-64x10-reads-100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 64,
+          "tuplesPerWrite": 10,
+          "seconds": 70,
+          "readsRate": 100
+        }
+      },
+      "contaminated": false,
+      "clock": 167.34336776923075,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:28:51.585Z",
+          "clock": {
+            "offsetMs": 82,
+            "uncertaintyMs": 100
+          },
+          "labBusyCores": 1.2805114321733673,
+          "generatorCores": 0.1499154651879236,
+          "clockReference": 167.48763000000002,
+          "quiet": {
+            "measuredMs": 70190,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 167.34336776923075,
+            "outsideVmMeanPercent": 2.5888647019230766,
+            "outsideVmMaxPercent": 3.1804361875,
+            "othersCoresMean": 0.0012145863708341203,
+            "othersCoresMax": 0.003962350597609217,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.34241163286904547,
+            "unattributedCoresMax": 0.3797268924302457,
+            "othersIoMBpsMax": 0.07098645418326076,
+            "vmCoresMean": 1.7817194290585117,
+            "vmmemCoresMean": 1.7179098692307688,
+            "memoryPeakBytes": {
+              "k6": 217059328,
+              "keymaker": 132288512,
+              "sampler": 4087808,
+              "postgres": 2046414848
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 212983808,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 73.330184,
+            "memoryBytes": 2045849600
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 64,
+            "tuplesPerWrite": 10,
+            "seconds": 70,
+            "readsRate": 100
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 357.5834745,
+            "p99Ms": 1715.6200360600005,
+            "p999Ms": 2645.7357629270055,
+            "maxMs": 4029.71869,
+            "requests": 11850,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 12118,
+            "perSecond": 169.28571428571428,
+            "timedOutShare": 0
+          },
+          "reads": {
+            "p50Ms": 0.4468745,
+            "p99Ms": 54.29807753,
+            "p999Ms": 139.03019798701115,
+            "maxMs": 208.883956,
+            "requests": 7000,
+            "failedRequests": 0,
+            "wrongAnswers": 0,
+            "dropped": 0
+          },
+          "wal": {
+            "bytes": 69997002,
+            "flushes": 12223,
+            "flushesPerWrite": 1.0086647961709854
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 19.405412,
+            "poolWait": {
+              "p50Ms": 3.3199092599065847,
+              "p99Ms": 11.16679918249224,
+              "meanMs": 3.525751211027293
+            }
+          },
+          "serverMemoryBytes": 132247552
+        }
+      ]
+    },
+    {
+      "name": "write-16x100",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 16,
+          "tuplesPerWrite": 100,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 160.05946623076917,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:30:26.231Z",
+          "clock": {
+            "offsetMs": 84,
+            "uncertaintyMs": 102
+          },
+          "labBusyCores": 1.1092576186186403,
+          "generatorCores": 0.10462495708655471,
+          "clockReference": 159.94407192307696,
+          "quiet": {
+            "measuredMs": 70199,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 160.05946623076917,
+            "outsideVmMeanPercent": 1.9746130625,
+            "outsideVmMaxPercent": 2.778756562499999,
+            "othersCoresMean": 0.0012451069251058896,
+            "othersCoresMax": 0.004289043824702377,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.4013019482857725,
+            "unattributedCoresMax": 0.45549043824713736,
+            "othersIoMBpsMax": 0.04487649402391674,
+            "vmCoresMean": 1.6234898302492893,
+            "vmmemCoresMean": 1.3597123715384616,
+            "memoryPeakBytes": {
+              "k6": 33193984,
+              "sampler": 3739648,
+              "postgres": 2072469504,
+              "keymaker": 127156224
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 29622272,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 59.177656,
+            "memoryBytes": 2073952256
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 16,
+            "tuplesPerWrite": 100,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 101.32226750000001,
+            "p99Ms": 530.7655476000006,
+            "p999Ms": 718.8029800180024,
+            "maxMs": 867.383132,
+            "requests": 8598,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 8834,
+            "perSecond": 122.82857142857142,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 520843512,
+            "flushes": 9041,
+            "flushesPerWrite": 1.0234321937966946
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 20.821876,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.02483715624146968,
+              "meanMs": 0.02313539678672084
+            }
+          },
+          "serverMemoryBytes": 129216512
+        }
+      ]
+    },
+    {
+      "name": "write-1x1",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 1,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 154.72769346153848,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:32:01.814Z",
+          "clock": {
+            "offsetMs": 98.5,
+            "uncertaintyMs": 116.5
+          },
+          "labBusyCores": 0.6765675583390497,
+          "generatorCores": 0.08275808689202369,
+          "clockReference": 155.70866315384615,
+          "quiet": {
+            "measuredMs": 70200,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 154.72769346153848,
+            "outsideVmMeanPercent": 2.091091168269231,
+            "outsideVmMaxPercent": 5.3091410625,
+            "othersCoresMean": 0.0011648284062099538,
+            "othersCoresMax": 0.004372564612325475,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.023457839082569813,
+            "unattributedCoresMax": 0.1424715139442108,
+            "othersIoMBpsMax": 0.0741025844930589,
+            "vmCoresMean": 0.792649862394722,
+            "vmmemCoresMean": 0.8887494992307693,
+            "memoryPeakBytes": {
+              "k6": 20688896,
+              "keymaker": 122822656,
+              "sampler": 4100096,
+              "postgres": 1874464768
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18501632,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 29.742568,
+            "memoryBytes": 1874702336
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 1,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 4.580905,
+            "p99Ms": 6.1656249600000015,
+            "p999Ms": 12.63725925200036,
+            "maxMs": 36.299198,
+            "requests": 14525,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 14903,
+            "perSecond": 207.5,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 12847735,
+            "flushes": 14914,
+            "flushesPerWrite": 1.000738106421526
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 18.815891,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.014768261459394994,
+              "meanMs": 0.006793170510057309
+            }
+          },
+          "serverMemoryBytes": 124510208
+        }
+      ]
+    },
+    {
+      "name": "write-b-64x1",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 64,
+          "tuplesPerWrite": 1,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 165.51323584615386,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:33:36.735Z",
+          "clock": {
+            "offsetMs": 93.5,
+            "uncertaintyMs": 112.5
+          },
+          "labBusyCores": 4.1130354763002686,
+          "generatorCores": 0.8093142845376675,
+          "clockReference": 166.7111666923077,
+          "quiet": {
+            "measuredMs": 70184,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 165.51323584615386,
+            "outsideVmMeanPercent": 3.691780158653847,
+            "outsideVmMaxPercent": 7.4097017500000035,
+            "othersCoresMean": 0.0017943471041881388,
+            "othersCoresMax": 0.006511332007953794,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.403796020883238,
+            "unattributedCoresMax": 0.6166053571427507,
+            "othersIoMBpsMax": 0.04967316103379075,
+            "vmCoresMean": 5.403238990962601,
+            "vmmemCoresMean": 5.403919888461538,
+            "memoryPeakBytes": {
+              "bprototype": 124379136,
+              "k6": 104587264,
+              "sampler": 4128768,
+              "postgres": 2059190272
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 101552128,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 226.39127,
+            "memoryBytes": 2063810560
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 64,
+            "tuplesPerWrite": 1,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 19.185223999999998,
+            "p99Ms": 26.953989500000002,
+            "p999Ms": 31.76528393000011,
+            "maxMs": 140.983397,
+            "requests": 229116,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 234495,
+            "perSecond": 3273.0857142857144,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 136968865,
+            "flushes": 20443,
+            "flushesPerWrite": 0.08717883110514084
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 70.556981
+          },
+          "serverMemoryBytes": 126685184
+        }
+      ]
+    },
+    {
+      "name": "write-4x10",
+      "run": {
+        "write": {
+          "scheme": "a",
+          "writers": 4,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 154.4550083846154,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:35:07.081Z",
+          "clock": {
+            "offsetMs": 88.5,
+            "uncertaintyMs": 107.5
+          },
+          "labBusyCores": 0.8546734743754706,
+          "generatorCores": 0.09785612251905776,
+          "clockReference": 154.6391119230769,
+          "quiet": {
+            "measuredMs": 70194,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 154.4550083846154,
+            "outsideVmMeanPercent": 2.036493533653846,
+            "outsideVmMaxPercent": 7.0349924999999995,
+            "othersCoresMean": 0.0015022144180579047,
+            "othersCoresMax": 0.009307157057652865,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": 0.12832263309508243,
+            "unattributedCoresMax": 0.23237529880476077,
+            "othersIoMBpsMax": 0.06119521912350065,
+            "vmCoresMean": 1.0937293797740486,
+            "vmmemCoresMean": 1.0746336992307692,
+            "memoryPeakBytes": {
+              "k6": 23797760,
+              "keymaker": 123858944,
+              "sampler": 4038656,
+              "postgres": 1889050624
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 20512768,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 39.842575,
+            "memoryBytes": 1892761600
+          },
+          "cell": {
+            "scheme": "a",
+            "writers": 4,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 14.207743,
+            "p99Ms": 54.466611639999996,
+            "p999Ms": 80.31092088000058,
+            "maxMs": 118.355105,
+            "requests": 14985,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 15377,
+            "perSecond": 214.07142857142858,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 90123358,
+            "flushes": 15429,
+            "flushesPerWrite": 1.0033816739285946
+          },
+          "service": {
+            "scheme": "a",
+            "cpuSeconds": 21.579246,
+            "poolWait": {
+              "p50Ms": 0.01,
+              "p99Ms": 0.015422108254079407,
+              "meanMs": 0.007930459047750263
+            }
+          },
+          "serverMemoryBytes": 125251584
+        }
+      ]
+    },
+    {
+      "name": "write-b-1x10",
+      "run": {
+        "write": {
+          "scheme": "b",
+          "writers": 1,
+          "tuplesPerWrite": 10,
+          "seconds": 70
+        }
+      },
+      "contaminated": false,
+      "clock": 156.32364561538463,
+      "attempts": [
+        {
+          "commit": "e571c30998a600a235d595eb6cce145febfb3e96",
+          "startedAt": "2026-11-29T17:36:42.304Z",
+          "clock": {
+            "offsetMs": 89.5,
+            "uncertaintyMs": 110.5
+          },
+          "labBusyCores": 0.28781580177205796,
+          "generatorCores": 0.08022971731109496,
+          "quiet": {
+            "measuredMs": 70196,
+            "windowsSamples": 13,
+            "vmSamples": 13,
+            "processorPerformanceMean": 156.32364561538463,
+            "outsideVmMeanPercent": 1.500258966346154,
+            "outsideVmMaxPercent": 5.167826750000001,
+            "othersCoresMean": 0.0011025313336043164,
+            "othersCoresMax": 0.004200398406375659,
+            "othersVanishedSamples": 0,
+            "unattributedCoresMean": -0.028208267526315015,
+            "unattributedCoresMax": 0.0821517928286781,
+            "othersIoMBpsMax": 0.05711553784860061,
+            "vmCoresMean": 0.3477928018770573,
+            "vmmemCoresMean": 0.47894278692307696,
+            "memoryPeakBytes": {
+              "k6": 19853312,
+              "sampler": 3772416,
+              "postgres": 1782419456,
+              "bprototype": 109060096
+            },
+            "generatorMemory": {
+              "limitBytes": 3221225472,
+              "anonPeakBytes": 18391040,
+              "peakSinceStartBytes": 219037696,
+              "limitHits": 0,
+              "ooms": 0,
+              "oomKills": 0,
+              "fullStallUsec": 0
+            },
+            "noise": []
+          },
+          "postgres": {
+            "cpuSecondsWholeRun": 12.309826,
+            "memoryBytes": 1785278464
+          },
+          "cell": {
+            "scheme": "b",
+            "writers": 1,
+            "tuplesPerWrite": 10,
+            "seconds": 70
+          },
+          "valid": true,
+          "writes": {
+            "p50Ms": 4.207637,
+            "p99Ms": 6.618914439999997,
+            "p999Ms": 12.53840262000011,
+            "maxMs": 17.403122,
+            "requests": 15653,
+            "failedRequests": 0,
+            "timedOut": 0,
+            "dropped": 0,
+            "succeededWholeRun": 16058,
+            "perSecond": 223.61428571428573,
+            "timedOutShare": 0
+          },
+          "wal": {
+            "bytes": 84785228,
+            "flushes": 16075,
+            "flushesPerWrite": 1.001058662348985
+          },
+          "service": {
+            "scheme": "b",
+            "cpuSeconds": 8.351425
+          },
+          "serverMemoryBytes": 111153152
+        }
+      ]
+    }
+  ]
+}
