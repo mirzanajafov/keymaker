@@ -25,6 +25,7 @@ describe('a recorded history', () => {
       pauses: [{ write: 1, startedAt: 1001, endedAt: 1002 }],
       quantumMs: 200,
       clockSlackMs: 3,
+      clockReadings: [{ at: 1000, offsetMs: -0.5, roundTripMs: 1 }],
       cache: {
         answerHits: 4,
         readHits: 2,

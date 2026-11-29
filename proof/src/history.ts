@@ -4,6 +4,7 @@ import type { SweepStats } from '@keymaker/service/gc/sweeper'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { LookupQuestion, LookupStats } from '@keymaker/service/lookup/lookup'
 import type { Change, Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
+import type { ClockReading } from './clock.ts'
 
 export type RecordedConsistency =
   { mode: 'minimize_latency' } | { mode: 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: Revision }
@@ -67,6 +68,7 @@ export interface History {
   pauses: Pause[]
   quantumMs: number
   clockSlackMs: number
+  clockReadings: ClockReading[]
   cache: CacheStats
   gc: SweepStats
   lookup: LookupStats
@@ -86,7 +88,7 @@ function isHistory(value: unknown): value is History {
   if (typeof value !== 'object' || value === null) return false
   const fields: Record<string, unknown> = { ...value }
   return (
-    ['entries', 'versions', 'pauses'].every((field) => Array.isArray(fields[field])) &&
+    ['entries', 'versions', 'pauses', 'clockReadings'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
     ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )

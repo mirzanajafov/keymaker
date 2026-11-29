@@ -19,6 +19,7 @@ import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
 import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
+import { DatabaseClock } from './clock.ts'
 import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
 
 type WriteEntry = Extract<Entry, { kind: 'write' }>
@@ -31,8 +32,12 @@ function codeOf(error: unknown): string {
   return 'unexpected'
 }
 
-function preciseNow(): number {
-  return performance.timeOrigin + performance.now()
+const clockReadEveryMs = 300_000
+
+async function databaseTime(database: Database): Promise<Date> {
+  const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
+  if (!reading) throw new Error('reading the database clock returned no row')
+  return reading.now
 }
 
 export interface SystemOptions {
@@ -43,11 +48,6 @@ export interface SystemOptions {
   world?: Update[]
   sweepEveryMs?: number
   groupMode?: GroupMode
-}
-
-interface Clock {
-  now: () => number
-  slackMs: number
 }
 
 interface System {
@@ -67,7 +67,7 @@ class PauseLog {
   readonly currentWrite = new AsyncLocalStorage<number>()
 
   constructor(
-    private readonly clock: Clock,
+    private readonly clock: DatabaseClock,
     private readonly delay: Delay,
   ) {}
 
@@ -87,7 +87,7 @@ export class Recorder {
 
   private constructor(
     private readonly system: System,
-    private readonly clock: Clock,
+    private readonly clock: DatabaseClock,
     private readonly pauseLog: PauseLog,
     private readonly quantumMs: number,
   ) {
@@ -96,9 +96,12 @@ export class Recorder {
 
   static async start(url: string, schema: Schema, options: SystemOptions): Promise<Recorder> {
     const database = new Database(url, checkDeadlineMs)
+    let clock: DatabaseClock | undefined
     try {
-      return await Recorder.startOn(database, schema, options)
+      clock = await DatabaseClock.start(() => databaseTime(database), clockReadEveryMs)
+      return await Recorder.startOn(database, clock, schema, options)
     } catch (error) {
+      await clock?.stop()
       await database.close()
       throw error
     }
@@ -106,15 +109,10 @@ export class Recorder {
 
   private static async startOn(
     database: Database,
+    clock: DatabaseClock,
     schema: Schema,
     { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs, groupMode = 'index' }: SystemOptions,
   ): Promise<Recorder> {
-    const before = preciseNow()
-    const [reading] = await database.query<{ now: Date }>('SELECT clock_timestamp() AS now')
-    const after = preciseNow()
-    if (!reading) throw new Error('reading the database clock returned no row')
-    const offsetMs = reading.now.getTime() - (before + after) / 2
-    const clock = { now: () => preciseNow() + offsetMs, slackMs: after - before + 2 }
     const pauseLog = new PauseLog(clock, delay)
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
@@ -259,6 +257,7 @@ export class Recorder {
       pauses: this.pauseLog.pauses,
       quantumMs: this.quantumMs,
       clockSlackMs: this.clock.slackMs,
+      clockReadings: [...this.clock.readings],
       cache: { ...this.system.checker.stats },
       gc: { ...this.system.sweeper.stats },
       lookup: { ...this.system.lookup.stats },
@@ -278,10 +277,14 @@ export class Recorder {
   }
 
   async close(): Promise<void> {
-    await this.system.watch.stop()
-    await this.system.sweeper.stop()
-    await this.system.consumer.stop()
-    await this.system.database.close()
+    try {
+      await this.clock.stop()
+    } finally {
+      await this.system.watch.stop()
+      await this.system.sweeper.stop()
+      await this.system.consumer.stop()
+      await this.system.database.close()
+    }
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {

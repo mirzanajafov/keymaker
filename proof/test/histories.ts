@@ -8,6 +8,7 @@ export function aHistoryOf(entries: Entry[], { quantumMs = 200 } = {}): History 
     pauses: [],
     quantumMs,
     clockSlackMs: 2,
+    clockReadings: [{ at: 0, offsetMs: 0, roundTripMs: 0 }],
     cache: {
       answerHits: 0,
       readHits: 0,
