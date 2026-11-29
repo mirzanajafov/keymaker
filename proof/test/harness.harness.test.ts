@@ -4,44 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { GroupMode } from '@keymaker/service/config'
-import type { PlantedBug } from '@keymaker/service/planted/planted'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
+import { catches, type PlantedCatch, runCatch } from '../src/catches.ts'
 import { type HarnessRun, runHarness } from '../src/harness.ts'
 import { type History, type Operation, serialize } from '../src/history.ts'
-import { type CatchOutcome, type Coverage, judgeCatch, type Symptom, settledPart, type Verdict, verify } from '../src/verify.ts'
+import { type CatchOutcome, type Verdict, verify } from '../src/verify.ts'
+import { expectCoverage, notApplyingToTheIndex } from './coverage.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
-interface PlantedCatch {
-  bug: PlantedBug
-  capSeconds: number
-  deadlineMs: number
-  symptom?: Symptom
-}
-
-const catches: PlantedCatch[] = [
-  { bug: 'sequence-revision', capSeconds: 10, deadlineMs: checkDeadlineMs, symptom: 'tuples-check' },
-  { bug: 'quantize-ignores-zookie', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
-  { bug: 'read-cache-no-revision', capSeconds: 10, deadlineMs: checkDeadlineMs },
-  { bug: 'cut-cached', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'dedup-across-revisions', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'dedup-any-check', capSeconds: 10, deadlineMs: 500, symptom: 'check-deadline' },
-  { bug: 'cut-shared', capSeconds: 60, deadlineMs: checkDeadlineMs },
-  { bug: 'stale-index', capSeconds: 20, deadlineMs: checkDeadlineMs },
-  { bug: 'index-delete-shortcut', capSeconds: 30, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-early', capSeconds: 50, deadlineMs: checkDeadlineMs },
-  { bug: 'gc-past-index', capSeconds: 30, deadlineMs: checkDeadlineMs },
-  { bug: 'expand-reuses-cut', capSeconds: 260, deadlineMs: checkDeadlineMs },
-  { bug: 'lookup-unchecked', capSeconds: 10, deadlineMs: checkDeadlineMs },
-  { bug: 'lookup-skips-usersets', capSeconds: 10, deadlineMs: checkDeadlineMs },
-  { bug: 'watch-head-read-late', capSeconds: 10, deadlineMs: checkDeadlineMs },
-]
-
-const notApplyingToTheIndex = ['cteAnswers']
 const cleanRuns: { groupMode: GroupMode; seconds: number; notApplying: string[] }[] = [
   { groupMode: 'index', seconds: cleanRunSeconds, notApplying: notApplyingToTheIndex },
   { groupMode: 'cte', seconds: 15, notApplying: ['indexAnswers', 'walksPastIndex', 'walksBelowIndex'] },
@@ -68,28 +42,12 @@ async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun
   return { history, violations, coverage }
 }
 
-function expectCoverage(coverage: Coverage, notApplying: readonly string[]): void {
-  for (const [counter, count] of Object.entries(coverage)) {
-    if (notApplying.includes(counter)) expect(count, counter).toBe(0)
-    else expect(count, counter).toBeGreaterThan(0)
-  }
-}
-
 async function aCatchRun(
-  { bug, capSeconds, deadlineMs, symptom = 'violation' }: PlantedCatch,
+  planted: Pick<PlantedCatch, 'bug' | 'capSeconds' | 'deadlineMs' | 'symptom'>,
   clients: Pick<HarnessRun, 'clientsInProcess' | 'clientsOverHttp'> = {},
 ): Promise<{ history: History; outcome: CatchOutcome }> {
-  const history = await runHarness({
-    url: await aMigratedDatabase(),
-    schema,
-    seed: aSeed(),
-    durationMs: capSeconds * 1000,
-    bugs: [bug],
-    deadlineMs,
-    stopWhen: (sofar) => judgeCatch(verify(schema, settledPart(sofar)).violations, symptom).kind !== 'missed',
-    ...clients,
-  })
-  const outcome = judgeCatch(verify(schema, history).violations, symptom)
+  const { bug, capSeconds } = planted
+  const { history, outcome } = await runCatch(await aMigratedDatabase(), schema, aSeed(), planted, capSeconds * 1000, clients)
   if (outcome.kind !== 'missed') {
     const what = outcome.kind === 'caught' ? 'first caught' : 'a harness failure'
     const by = outcome.by.kind === 'wrong' ? outcome.by.property : outcome.by.code
