@@ -5,7 +5,7 @@ import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Change } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
-import type { Entry, Operation } from '../src/history.ts'
+import type { ClockReading, Entry, Operation } from '../src/history.ts'
 import { judgeCatch, settledPart, verify } from '../src/verify.ts'
 import { aHistoryOf } from './histories.ts'
 
@@ -310,5 +310,51 @@ describe('a watch', () => {
     const { violations } = verify(schema, aHistoryOf([...writes, aWatch(1n, 1n, [])]))
 
     expect(violations.map(({ message }) => message)).toEqual(['client 6: a watch after 1 stopped at 1, below revision 3, acknowledged before it was sent'])
+  })
+})
+
+describe("the default mode's window", () => {
+  const first: ClockReading = { at: 0, offsetMs: 0, roundTripMs: 1 }
+  const readings: ClockReading[] = [
+    first,
+    { at: 100, failure: 'connection terminated' },
+    { at: 200, offsetMs: 50, roundTripMs: 3 },
+    { at: 300, offsetMs: 40, roundTripMs: 1 },
+  ]
+  const bobAtTheWindow = (sentAt: number): Entry => ({
+    kind: 'check',
+    client: 7,
+    sentAt,
+    ackAt: sentAt + 1,
+    question: { objectType: 'document', objectId: 'roadmap', permission: 'view', subject: { type: 'user', id: 'bob', relation: '' } },
+    consistency: { mode: 'minimize_latency' },
+    snapshot: 0n,
+    chosenBy: 'window',
+    allowed: false,
+    version: undefined,
+  })
+
+  it('allows the longest round trip plus 2 ms plus the largest move between measured readings, past a failed one', () => {
+    const slackMs = 3 + 2 + 50
+    const writtenAt = 11
+
+    expect(verify(schema, aHistoryOf([aWrite(1n, 10), bobAtTheWindow(writtenAt + 200 + slackMs)], { clockReadings: readings })).violations).toEqual([])
+    expect(verify(schema, aHistoryOf([aWrite(1n, 10), bobAtTheWindow(writtenAt + 200 + slackMs + 2)], { clockReadings: readings })).violations).toMatchObject([
+      { kind: 'wrong', property: 'freshness' },
+    ])
+  })
+
+  it('fails a run whose last clock reading failed, since its slack does not cover the end of the run', () => {
+    const clockReadings: ClockReading[] = [first, { at: 500, failure: 'connection terminated' }]
+
+    expect(verify(schema, aHistoryOf([aWrite(1n, 10)], { clockReadings })).violations).toEqual([
+      {
+        kind: 'failed',
+        at: 500,
+        operation: 'clock',
+        code: 'unmeasured',
+        message: "the last clock reading failed with connection terminated, so the slack doesn't cover the run's end",
+      },
+    ])
   })
 })

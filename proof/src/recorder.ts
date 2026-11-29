@@ -260,7 +260,6 @@ export class Recorder {
       versions: this.versions,
       pauses: this.pauseLog.pauses,
       quantumMs: this.quantumMs,
-      clockSlackMs: this.clock.slackMs,
       clockReadings: [...this.clock.readings],
       cache: { ...this.system.checker.stats },
       gc: { ...this.system.sweeper.stats },
@@ -269,7 +268,7 @@ export class Recorder {
   }
 
   async finish(): Promise<History> {
-    await this.clock.stop()
+    await this.clock.finish()
     return this.history()
   }
 

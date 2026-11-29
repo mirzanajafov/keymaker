@@ -68,8 +68,7 @@ export interface History {
   versions: Version[]
   pauses: Pause[]
   quantumMs: number
-  clockSlackMs: number
-  clockReadings: readonly ClockReading[]
+  clockReadings: ClockReading[]
   cache: CacheStats
   gc: SweepStats
   lookup: LookupStats
@@ -90,7 +89,7 @@ function isHistory(value: unknown): value is History {
   const fields: Record<string, unknown> = { ...value }
   return (
     ['entries', 'versions', 'pauses', 'clockReadings'].every((field) => Array.isArray(fields[field])) &&
-    ['startedAt', 'quantumMs', 'clockSlackMs'].every((field) => typeof fields[field] === 'number') &&
+    ['startedAt', 'quantumMs'].every((field) => typeof fields[field] === 'number') &&
     ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
   )
 }

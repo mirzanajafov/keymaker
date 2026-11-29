@@ -6,8 +6,6 @@ export interface TimedReading {
   after: number
 }
 
-const marginMs = 2
-
 export function preciseNow(): number {
   return performance.timeOrigin + performance.now()
 }
@@ -18,20 +16,15 @@ function offsetOf({ before, at, after }: TimedReading): number {
 
 export class DatabaseClock {
   private readonly taken: ClockReading[] = []
-  private lastOffsetMs: number
-  private longestRoundTripMs = 0
-  private largestMoveMs = 0
   private timer: NodeJS.Timeout | undefined
   private reading: Promise<void> | undefined
-  private stopped = false
+  private stopping: Promise<void> | undefined
 
   private constructor(
     private readonly read: () => Promise<TimedReading>,
     private readonly everyMs: number,
     private readonly stampOffsetMs: number,
-  ) {
-    this.lastOffsetMs = stampOffsetMs
-  }
+  ) {}
 
   static async start(read: () => Promise<TimedReading>, everyMs: number): Promise<DatabaseClock> {
     const first = await read()
@@ -49,22 +42,25 @@ export class DatabaseClock {
     return preciseNow() + this.stampOffsetMs
   }
 
-  get slackMs(): number {
-    return this.longestRoundTripMs + marginMs + this.largestMoveMs
+  stop(): Promise<void> {
+    this.stopping ??= this.halt()
+    return this.stopping
   }
 
-  async stop(): Promise<void> {
-    if (this.stopped) return
-    this.stopped = true
+  async finish(): Promise<void> {
+    await this.stop()
+    await this.take()
+  }
+
+  private async halt(): Promise<void> {
     clearTimeout(this.timer)
     await this.reading
-    await this.take()
   }
 
   private schedule(): void {
     this.timer = setTimeout(() => {
       this.reading = this.take().then(() => {
-        if (!this.stopped) this.schedule()
+        if (this.stopping === undefined) this.schedule()
       })
     }, this.everyMs)
   }
@@ -78,11 +74,7 @@ export class DatabaseClock {
   }
 
   private record(reading: TimedReading): void {
-    const offsetMs = offsetOf(reading)
-    const roundTripMs = reading.after - reading.before
-    this.largestMoveMs = Math.max(this.largestMoveMs, Math.abs(offsetMs - this.lastOffsetMs))
-    this.longestRoundTripMs = Math.max(this.longestRoundTripMs, roundTripMs)
-    this.lastOffsetMs = offsetMs
-    this.taken.push({ at: (reading.before + reading.after) / 2 + this.stampOffsetMs, offsetMs, roundTripMs })
+    const at = (reading.before + reading.after) / 2 + this.stampOffsetMs
+    this.taken.push({ at, offsetMs: offsetOf(reading), roundTripMs: reading.after - reading.before })
   }
 }
