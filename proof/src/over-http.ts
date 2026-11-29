@@ -83,6 +83,14 @@ function changeOpOf(value: unknown): Change['op'] {
   throw new Error(`a change's op is neither create nor delete: ${JSON.stringify(value)}`)
 }
 
+function fromAnswer<T>(path: string, read: () => T): T {
+  try {
+    return read()
+  } catch (error) {
+    throw new Error(`the answer to ${path} is malformed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+  }
+}
+
 export class OverHttp implements Transport {
   constructor(
     private readonly url: string,
@@ -91,65 +99,65 @@ export class OverHttp implements Transport {
   ) {}
 
   async write(updates: Update[]): Promise<Revision> {
-    const body = await this.post('/v1/write', { updates: updates.map(({ op, tuple }) => ({ op, tuple: formatTuple(tuple) })) })
-    return revisionOf(body.writtenAt, 'writtenAt')
+    return this.ask('/v1/write', { updates: updates.map(({ op, tuple }) => ({ op, tuple: formatTuple(tuple) })) }, (body) =>
+      revisionOf(body.writtenAt, 'writtenAt'),
+    )
   }
 
   async check({ objectType, objectId, permission, subject }: CheckQuestion, consistency: RecordedConsistency): Promise<Checked> {
-    const body = await this.post('/v1/check', {
-      resource: `${objectType}:${objectId}`,
-      permission,
-      subject: formatSubject(subject),
-      consistency: apiConsistency(consistency, this.epoch),
+    const request = { resource: `${objectType}:${objectId}`, permission, subject: formatSubject(subject), consistency: apiConsistency(consistency, this.epoch) }
+    return this.ask('/v1/check', request, (body) => {
+      if (typeof body.allowed !== 'boolean') throw new Error(`allowed is not true or false: ${JSON.stringify(body.allowed)}`)
+      return { allowed: body.allowed, snapshot: revisionOf(body.checkedAt, 'checkedAt'), chosenBy: undefined }
     })
-    if (typeof body.allowed !== 'boolean') throw new Error(`a check answered without allowed: ${JSON.stringify(body)}`)
-    return { allowed: body.allowed, snapshot: revisionOf(body.checkedAt, 'checkedAt'), chosenBy: undefined }
   }
 
   async read(filter: TupleFilter, consistency: RecordedConsistency, limit: number): Promise<Read> {
-    const body = await this.post('/v1/read', { filter, consistency: apiConsistency(consistency, this.epoch), limit })
-    return { snapshot: revisionOf(body.readAt, 'readAt'), tuples: textsOf(body.tuples, 'tuples').map(parseTuple) }
+    return this.ask('/v1/read', { filter, consistency: apiConsistency(consistency, this.epoch), limit }, (body) => ({
+      snapshot: revisionOf(body.readAt, 'readAt'),
+      tuples: textsOf(body.tuples, 'tuples').map(parseTuple),
+    }))
   }
 
   async expand({ objectType, objectId, permission }: ExpandQuestion, consistency: RecordedConsistency): Promise<Expanded> {
-    const body = await this.post('/v1/expand', { resource: `${objectType}:${objectId}`, permission, consistency: apiConsistency(consistency, this.epoch) })
-    if (typeof body.truncated !== 'boolean') throw new Error(`an expand answered without truncated: ${JSON.stringify(body)}`)
-    return { snapshot: revisionOf(body.expandedAt, 'expandedAt'), tree: expandNodeOf(body.tree), truncated: body.truncated }
+    const request = { resource: `${objectType}:${objectId}`, permission, consistency: apiConsistency(consistency, this.epoch) }
+    return this.ask('/v1/expand', request, (body) => {
+      if (typeof body.truncated !== 'boolean') throw new Error(`truncated is not true or false: ${JSON.stringify(body.truncated)}`)
+      return { snapshot: revisionOf(body.expandedAt, 'expandedAt'), tree: expandNodeOf(body.tree), truncated: body.truncated }
+    })
   }
 
   async lookupPage(request: Record<string, unknown>): Promise<LookupPage> {
-    const body = await this.post('/v1/lookup-resources', request)
-    const cursor = body.cursor === null ? null : textOf(body.cursor, 'cursor')
-    return { resourceIds: textsOf(body.resourceIds, 'resourceIds'), lookedUpAt: textOf(body.lookedUpAt, 'lookedUpAt'), cursor }
+    return this.ask('/v1/lookup-resources', request, (body) => ({
+      resourceIds: textsOf(body.resourceIds, 'resourceIds'),
+      lookedUpAt: textOf(body.lookedUpAt, 'lookedUpAt'),
+      cursor: body.cursor === null ? null : textOf(body.cursor, 'cursor'),
+    }))
   }
 
-  async watch(query: WatchQuery): Promise<Watched> {
-    const body = await this.answer(
-      await fetch(`${this.url}/v1/watch?${new URLSearchParams({ after: query.after, waitMs: query.waitMs }).toString()}`, { headers: this.headers() }),
+  async watch({ after, waitMs }: WatchQuery): Promise<Watched> {
+    return this.ask(`/v1/watch?${new URLSearchParams({ after, waitMs }).toString()}`, undefined, (body) => {
+      const changes = listOf(body.changes, 'changes').map((item) => {
+        const change = fieldsOf(item, 'a change')
+        return { revision: textOf(change.revision, "a change's revision"), op: changeOpOf(change.op), tuple: textOf(change.tuple, "a change's tuple") }
+      })
+      return { page: { changes, next: textOf(body.next, 'next') }, woken: undefined }
+    })
+  }
+
+  private async ask<T>(path: string, request: unknown, read: (body: Fields) => T): Promise<T> {
+    const headers = { authorization: `Bearer ${this.token}` }
+    const response = await fetch(
+      `${this.url}${path}`,
+      request === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(request) },
     )
-    const changes = listOf(body.changes, 'changes').map((item) => {
-      const change = fieldsOf(item, 'a change')
-      return { revision: textOf(change.revision, "a change's revision"), op: changeOpOf(change.op), tuple: textOf(change.tuple, "a change's tuple") }
+    const answer = await response.text()
+    const route = path.split('?')[0] ?? path
+    const body = fromAnswer(route, () => {
+      const parsed: unknown = JSON.parse(answer)
+      return fieldsOf(parsed, 'its body')
     })
-    return { page: { changes, next: textOf(body.next, 'next') }, woken: undefined }
-  }
-
-  private headers(): Record<string, string> {
-    return { authorization: `Bearer ${this.token}` }
-  }
-
-  private async post(path: string, request: unknown): Promise<Fields> {
-    const response = await fetch(`${this.url}${path}`, {
-      method: 'POST',
-      headers: { ...this.headers(), 'content-type': 'application/json' },
-      body: JSON.stringify(request),
-    })
-    return this.answer(response)
-  }
-
-  private async answer(response: Response): Promise<Fields> {
-    const body = fieldsOf(await response.json(), `the answer to ${response.url}`)
-    if (response.ok) return body
-    throw new ServiceFailure(textOf(body.code, "a failure's code"), textOf(body.message, "a failure's message"))
+    if (!response.ok) throw fromAnswer(route, () => new ServiceFailure(textOf(body.code, 'its code'), textOf(body.message, 'its message')))
+    return fromAnswer(route, () => read(body))
   }
 }

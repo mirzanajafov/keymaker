@@ -72,16 +72,16 @@ interface System {
   watch: Watch
 }
 
-interface ServedRun {
+interface HttpClients {
   app: Served
   transport: Transport
-  clients: ReadonlySet<number>
+  ids: ReadonlySet<number>
 }
 
-async function serve(system: System, schema: Schema, planted: Planted, clients: readonly number[]): Promise<ServedRun> {
+async function serve(system: System, schema: Schema, planted: Planted, ids: readonly number[]): Promise<HttpClients> {
   const serviceToken = randomBytes(32).toString('hex')
   const app = await Served.start({ ...system, schema, planted }, serviceToken)
-  return { app, transport: new OverHttp(app.url, serviceToken, system.snapshots.epoch), clients: new Set(clients) }
+  return { app, transport: new OverHttp(app.url, serviceToken, system.snapshots.epoch), ids: new Set(ids) }
 }
 
 class PauseLog {
@@ -114,13 +114,19 @@ export class Recorder {
     private readonly clock: DatabaseClock,
     private readonly pauseLog: PauseLog,
     private readonly quantumMs: number,
-    private readonly served: ServedRun | undefined,
+    private readonly overHttp: HttpClients | undefined,
   ) {
     this.startedAt = clock.now()
     this.inProcess = new InProcess(system)
   }
 
   static async start(url: string, schema: Schema, options: SystemOptions): Promise<Recorder> {
+    const { overHttp = [], deadlineMs = checkDeadlineMs } = options
+    if (overHttp.length > 0 && deadlineMs !== checkDeadlineMs) {
+      throw new Error(
+        `clients over HTTP reach the served app's lookups and expands, which keep the service's ${String(checkDeadlineMs)} ms deadline, so a run with them can't take a deadline of ${String(deadlineMs)} ms`,
+      )
+    }
     const database = new Database(url, checkDeadlineMs)
     let clock: DatabaseClock | undefined
     try {
@@ -158,8 +164,16 @@ export class Recorder {
     const lookup = new Lookup(schema, reads, checker, planted, deadlineMs)
     const watch = await Watch.start(store)
     const system = { database, store, reads, snapshots, consumer, sweeper, checker, expander, lookup, watch }
-    const served = overHttp.length === 0 ? undefined : await serve(system, schema, planted, overHttp)
-    const recorder = new Recorder(system, clock, pauseLog, quantumMs, served)
+    let httpClients: HttpClients | undefined
+    try {
+      httpClients = overHttp.length === 0 ? undefined : await serve(system, schema, planted, overHttp)
+    } catch (error) {
+      await watch.stop()
+      await sweeper.stop()
+      await consumer.stop()
+      throw error
+    }
+    const recorder = new Recorder(system, clock, pauseLog, quantumMs, httpClients)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -283,8 +297,8 @@ export class Recorder {
       clockReadings: [...this.clock.readings],
       cache: { ...this.system.checker.stats },
       gc: { ...this.system.sweeper.stats },
-      lookup: { candidatesRefused: this.system.lookup.stats.candidatesRefused + (this.served?.app.lookupStats.candidatesRefused ?? 0) },
-      overHttp: [...(this.served?.clients ?? [])],
+      lookup: { candidatesRefused: this.system.lookup.stats.candidatesRefused + (this.overHttp?.app.lookupStats.candidatesRefused ?? 0) },
+      overHttp: [...(this.overHttp?.ids ?? [])],
     }
   }
 
@@ -307,18 +321,15 @@ export class Recorder {
 
   async close(): Promise<void> {
     await this.clock.stop()
+    await this.overHttp?.app.close()
     await this.system.watch.stop()
     await this.system.sweeper.stop()
-    if (this.served) {
-      await this.served.app.close()
-      return
-    }
     await this.system.consumer.stop()
     await this.system.database.close()
   }
 
   private via(client: number): Transport {
-    return this.served?.clients.has(client) ? this.served.transport : this.inProcess
+    return this.overHttp?.ids.has(client) ? this.overHttp.transport : this.inProcess
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {

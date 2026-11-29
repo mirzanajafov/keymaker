@@ -24,25 +24,34 @@ export interface ServedParts {
   planted: Planted
 }
 
-@Module({})
-class ServedSystem {
-  static of({ database, store, reads, snapshots, consumer, checker, schema, planted }: ServedParts): DynamicModule {
-    const providers = [
-      { provide: Database, useValue: database },
-      { provide: TupleStore, useValue: store },
-      { provide: CheckReads, useValue: reads },
-      { provide: Snapshots, useValue: snapshots },
-      { provide: IndexConsumer, useValue: consumer },
-      { provide: Checker, useValue: checker },
-      { provide: SCHEMA, useValue: schema },
-      { provide: PLANTED, useValue: planted },
-    ]
-    return { module: ServedSystem, global: true, providers, exports: providers.map(({ provide }) => provide) }
-  }
+const lifecycleHooks = new Set<PropertyKey>(['onModuleInit', 'onApplicationBootstrap', 'onModuleDestroy', 'beforeApplicationShutdown', 'onApplicationShutdown'])
+
+function withoutLifecycleHooks<T extends object>(instance: T): T {
+  return new Proxy(instance, { get: (target, key): unknown => (lifecycleHooks.has(key) ? undefined : Reflect.get(target, key)) })
 }
 
 @Module({})
-class ServedApp {}
+class ServedSystem {
+  static register({ database, store, reads, snapshots, consumer, checker, schema, planted }: ServedParts, serviceToken: string): DynamicModule {
+    const providers = [
+      { provide: Database, useValue: withoutLifecycleHooks(database) },
+      { provide: TupleStore, useValue: withoutLifecycleHooks(store) },
+      { provide: CheckReads, useValue: withoutLifecycleHooks(reads) },
+      { provide: Snapshots, useValue: withoutLifecycleHooks(snapshots) },
+      { provide: IndexConsumer, useValue: withoutLifecycleHooks(consumer) },
+      { provide: Checker, useValue: withoutLifecycleHooks(checker) },
+      { provide: SCHEMA, useValue: schema },
+      { provide: PLANTED, useValue: planted },
+    ]
+    return {
+      module: ServedSystem,
+      global: true,
+      imports: [ApiModule.register(serviceToken)],
+      providers,
+      exports: providers.map(({ provide }) => provide),
+    }
+  }
+}
 
 export class Served {
   private constructor(
@@ -51,12 +60,16 @@ export class Served {
   ) {}
 
   static async start(parts: ServedParts, serviceToken: string): Promise<Served> {
-    const app = await NestFactory.create<NestFastifyApplication>(
-      { module: ServedApp, imports: [ServedSystem.of(parts), ApiModule.register(serviceToken)] },
-      new FastifyAdapter(),
-      { abortOnError: false, logger: ['error', 'warn'] },
-    )
-    await app.listen(0, '127.0.0.1')
+    const app = await NestFactory.create<NestFastifyApplication>(ServedSystem.register(parts, serviceToken), new FastifyAdapter(), {
+      abortOnError: false,
+      logger: ['error', 'warn'],
+    })
+    try {
+      await app.listen(0, '127.0.0.1')
+    } catch (error) {
+      await app.close()
+      throw error
+    }
     return new Served(app, await app.getUrl())
   }
 

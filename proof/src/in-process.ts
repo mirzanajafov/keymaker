@@ -10,7 +10,7 @@ import type { Watch } from '@keymaker/service/watch/watch'
 import type { ExpandQuestion, RecordedConsistency } from './history.ts'
 import type { Checked, Expanded, Read, Transport, Watched, WatchQuery } from './transport.ts'
 
-export interface Modules {
+interface ServiceInstances {
   store: TupleStore
   snapshots: Snapshots
   checker: Checker
@@ -20,40 +20,40 @@ export interface Modules {
 }
 
 export class InProcess implements Transport {
-  constructor(private readonly modules: Modules) {}
+  constructor(private readonly service: ServiceInstances) {}
 
   async write(updates: Update[]): Promise<Revision> {
-    return this.modules.store.write(updates)
+    return this.service.store.write(updates)
   }
 
   async check(question: CheckQuestion, consistency: RecordedConsistency): Promise<Checked> {
-    const { revision: snapshot, chosenBy, release } = await this.modules.snapshots.hold(this.forService(consistency))
-    const { allowed } = await this.modules.checker.check(question, snapshot).finally(release)
+    const { revision: snapshot, chosenBy, release } = await this.service.snapshots.hold(this.forService(consistency))
+    const { allowed } = await this.service.checker.check(question, snapshot).finally(release)
     return { allowed, snapshot, chosenBy }
   }
 
   async read(filter: TupleFilter, consistency: RecordedConsistency, limit: number): Promise<Read> {
-    const { revision: snapshot, release } = await this.modules.snapshots.hold(this.forService(consistency))
-    const tuples = await this.modules.store.read(filter, snapshot, { limit }).finally(release)
+    const { revision: snapshot, release } = await this.service.snapshots.hold(this.forService(consistency))
+    const tuples = await this.service.store.read(filter, snapshot, { limit }).finally(release)
     return { snapshot, tuples }
   }
 
   async expand({ objectType, objectId, permission }: ExpandQuestion, consistency: RecordedConsistency): Promise<Expanded> {
-    const { revision: snapshot, release } = await this.modules.snapshots.hold(this.forService(consistency))
-    const { tree, truncated } = await this.modules.expander.expand(objectType, objectId, permission, snapshot).finally(release)
+    const { revision: snapshot, release } = await this.service.snapshots.hold(this.forService(consistency))
+    const { tree, truncated } = await this.service.expander.expand(objectType, objectId, permission, snapshot).finally(release)
     return { snapshot, tree, truncated }
   }
 
   async lookupPage(request: Record<string, unknown>): Promise<LookupPage> {
-    return lookupPage(request, this.modules.snapshots, this.modules.lookup)
+    return lookupPage(request, this.service.snapshots, this.service.lookup)
   }
 
   async watch(query: WatchQuery): Promise<Watched> {
-    return watchPage(query, this.modules.snapshots, this.modules.watch)
+    return watchPage(query, this.service.snapshots, this.service.watch)
   }
 
   private forService(consistency: RecordedConsistency): Consistency {
     if (consistency.mode === 'minimize_latency' || consistency.mode === 'fully_consistent') return consistency
-    return { mode: consistency.mode, zookie: { epoch: this.modules.snapshots.epoch, revision: consistency.zookie } }
+    return { mode: consistency.mode, zookie: { epoch: this.service.snapshots.epoch, revision: consistency.zookie } }
   }
 }
