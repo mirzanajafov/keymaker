@@ -1,6 +1,7 @@
 import type { ClockReading } from './history.ts'
 
 const clockMarginMs = 2
+const readsPerReading = 3
 
 export interface TimedReading {
   before: number
@@ -29,6 +30,25 @@ function offsetOf({ before, at, after }: TimedReading): number {
   return at - (before + after) / 2
 }
 
+function roundTripOf({ before, after }: TimedReading): number {
+  return after - before
+}
+
+async function shortestOf(read: () => Promise<TimedReading>): Promise<TimedReading> {
+  let shortest: TimedReading | undefined
+  let failure: unknown
+  for (let attempt = 0; attempt < readsPerReading; attempt++) {
+    try {
+      const timed = await read()
+      if (shortest === undefined || roundTripOf(timed) < roundTripOf(shortest)) shortest = timed
+    } catch (error) {
+      failure = error
+    }
+  }
+  if (shortest === undefined) throw failure
+  return shortest
+}
+
 export class DatabaseClock {
   private readonly taken: ClockReading[] = []
   private timer: NodeJS.Timeout | undefined
@@ -44,7 +64,7 @@ export class DatabaseClock {
   ) {}
 
   static async start(read: () => Promise<TimedReading>, everyMs: number, onReading: (reading: ClockReading) => void = () => undefined): Promise<DatabaseClock> {
-    const first = await read()
+    const first = await shortestOf(read)
     const clock = new DatabaseClock(read, everyMs, offsetOf(first), onReading)
     clock.keep(clock.readingOf(first))
     clock.schedule()
@@ -91,7 +111,7 @@ export class DatabaseClock {
   private async take(): Promise<void> {
     let reading: ClockReading
     try {
-      reading = this.readingOf(await this.read())
+      reading = this.readingOf(await shortestOf(this.read))
     } catch (error) {
       reading = { at: this.now(), failure: error instanceof Error ? error.message : String(error) }
     }
@@ -100,7 +120,7 @@ export class DatabaseClock {
 
   private readingOf(timed: TimedReading): ClockReading {
     const at = (timed.before + timed.after) / 2 + this.stampOffsetMs
-    return { at, offsetMs: offsetOf(timed), roundTripMs: timed.after - timed.before }
+    return { at, offsetMs: offsetOf(timed), roundTripMs: roundTripOf(timed) }
   }
 
   private keep(reading: ClockReading): void {

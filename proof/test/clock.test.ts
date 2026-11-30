@@ -12,12 +12,30 @@ function aReadingAhead(byMs: number): TimedReading {
   return { before, at: before + byMs, after: preciseNow() }
 }
 
+function aReadingTaking(roundTripMs: number, aheadMs: number): TimedReading {
+  const before = preciseNow()
+  return { before, at: before + roundTripMs / 2 + aheadMs, after: before + roundTripMs }
+}
+
 function aDatabaseAhead(by: () => number): () => Promise<TimedReading> {
   return () => Promise.resolve(aReadingAhead(by()))
 }
 
+function aDatabaseAnswering(answers: readonly (TimedReading | Error)[]): () => Promise<TimedReading> {
+  let calls = 0
+  return () => {
+    const answer = answers[calls] ?? aReadingAhead(0)
+    calls += 1
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
+  }
+}
+
 function offsets(clock: DatabaseClock): number[] {
   return clock.readings.flatMap((reading) => ('offsetMs' in reading ? [reading.offsetMs] : []))
+}
+
+function roundTrips(clock: DatabaseClock): number[] {
+  return clock.readings.flatMap((reading) => ('roundTripMs' in reading ? [reading.roundTripMs] : []))
 }
 
 async function aRunningClock(read: () => Promise<TimedReading>, everyMs: number): Promise<DatabaseClock> {
@@ -41,32 +59,55 @@ describe("the recorder's database clock", () => {
     expect(offsets(clock)[1]).toBeCloseTo(jumpMs, 0)
   })
 
-  it('records a reading that failed and goes on reading', async () => {
-    let calls = 0
-    const clock = await aRunningClock(() => {
-      calls += 1
-      return calls === 2 ? Promise.reject(new Error('connection terminated')) : aDatabaseAhead(() => 0)()
-    }, 10)
+  it('keeps only the read with the shortest round trip of three, from its first reading on', async () => {
+    const clock = await aRunningClock(aDatabaseAnswering([aReadingTaking(30, 100), aReadingTaking(2, 200), aReadingTaking(15, 300)]), 60_000)
+
+    expect(clock.readings).toHaveLength(1)
+    expect(roundTrips(clock)[0]).toBeCloseTo(2, 3)
+    expect(offsets(clock)[0]).toBeCloseTo(200, 3)
+    expect(clock.now() - preciseNow()).toBeCloseTo(200, 0)
+  })
+
+  it("keeps the best of the reads that succeeded when some of a reading's three fail", async () => {
+    const lost = new Error('connection terminated')
+    const clock = await aRunningClock(aDatabaseAnswering([aReadingAhead(0), aReadingAhead(0), aReadingAhead(0), lost, aReadingTaking(8, 50), lost]), 10)
+
+    await until(() => Promise.resolve(clock.readings.length >= 2), 'a second reading')
+
+    expect(roundTrips(clock)[1]).toBeCloseTo(8, 3)
+    expect(offsets(clock)[1]).toBeCloseTo(50, 3)
+  })
+
+  it("records exactly one failure when all three of a reading's reads fail, and goes on reading", async () => {
+    const clock = await aRunningClock(
+      aDatabaseAnswering([
+        aReadingAhead(0),
+        aReadingAhead(0),
+        aReadingAhead(0),
+        new Error('timeout'),
+        new Error('timeout'),
+        new Error('connection terminated'),
+      ]),
+      10,
+    )
 
     await until(() => Promise.resolve(clock.readings.length >= 3), 'a reading after the failed one')
 
-    expect(clock.readings[1]).toMatchObject({ failure: 'connection terminated' })
-    expect(clock.readings[2]).toHaveProperty('offsetMs')
+    expect(clock.readings.slice(0, 3).map((reading) => ('failure' in reading ? reading.failure : 'read'))).toEqual(['read', 'connection terminated', 'read'])
+  })
+
+  it('refuses to start when all three of its first reads fail', async () => {
+    await expect(
+      DatabaseClock.start(aDatabaseAnswering([new Error('timeout'), new Error('timeout'), new Error('connection terminated')]), 60_000),
+    ).rejects.toThrow('connection terminated')
   })
 
   it('hands each reading it keeps to its listener as it takes it, a failed one too', async () => {
-    let calls = 0
+    const lost = new Error('connection terminated')
     const handed: ClockReading[] = []
-    const clock = await DatabaseClock.start(
-      () => {
-        calls += 1
-        return calls === 2 ? Promise.reject(new Error('connection terminated')) : aDatabaseAhead(() => 0)()
-      },
-      10,
-      (reading) => {
-        handed.push(reading)
-      },
-    )
+    const clock = await DatabaseClock.start(aDatabaseAnswering([aReadingAhead(0), aReadingAhead(0), aReadingAhead(0), lost, lost, lost]), 10, (reading) => {
+      handed.push(reading)
+    })
     onTestFinished(() => clock.stop())
 
     await until(() => Promise.resolve(clock.readings.length >= 3), 'a reading after the failed one')
@@ -131,7 +172,7 @@ describe("the recorder's database clock", () => {
     let release: () => void = () => undefined
     const clock = await DatabaseClock.start(() => {
       calls += 1
-      if (calls === 1) return Promise.resolve(aReadingAhead(0))
+      if (calls !== 4) return Promise.resolve(aReadingAhead(0))
       return new Promise<TimedReading>((resolve) => {
         release = () => {
           resolve(aReadingAhead(0))
@@ -142,7 +183,7 @@ describe("the recorder's database clock", () => {
       release()
       return clock.stop()
     })
-    await until(() => Promise.resolve(calls >= 2), 'a reading in flight')
+    await until(() => Promise.resolve(calls >= 4), 'a reading in flight')
 
     const firstStop = clock.stop()
     const secondStop = clock.stop()
