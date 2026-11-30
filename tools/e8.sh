@@ -26,16 +26,22 @@ lab=e8
 lab_containers="$run-driver"
 if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
-driver_memory_stat() {
-  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
-    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }'
+driver_cgroup_memory() {
+  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null |
+    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }
+      $1 ~ /^(low|high|max|oom|oom_kill|oom_group_kill)$/ { printf "driver_events_%s=%s ", $1, $2 }'
 }
 
 driver_process_rss() {
   docker top "$run-driver" -o pid,rss,args 2> /dev/null |
     awk 'NR > 1 {
       label = $3
-      if (label ~ /(^|\/)node$/ && NF > 3) label = ($4 ~ /^\(/) ? substr($0, index($0, $4)) : $4
+      if (label ~ /(^|\/)node$/) {
+        for (field = 4; field <= NF; field++) {
+          if ($field == "--require" || $field == "-r") field++
+          else if ($field !~ /^-/) { label = $field; break }
+        }
+      }
       sub(/.*\//, "", label)
       gsub(/[^A-Za-z0-9.-]+/, "_", label)
       gsub(/^_+|_+$/, "", label)
@@ -49,7 +55,7 @@ driver_process_rss() {
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
-      "$(driver_memory_stat)" \
+      "$(driver_cgroup_memory)" \
       "$(driver_process_rss)"
     sleep 60
   done
@@ -60,6 +66,7 @@ git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm -
   -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e E8_HEAP_SNAPSHOTS -e NODE_OPTIONS \
   "$node_image" sh -c '
   set -e
+  trap "cat /sys/fs/cgroup/memory.events > /results/memory.events" EXIT
   mkdir /work
   tar -x -C /work
   cd /work
