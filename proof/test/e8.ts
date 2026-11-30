@@ -4,11 +4,22 @@ export function required(name: string): string {
   return value
 }
 
+function positiveIntegerIn(name: string, text: string): number {
+  const value = text.trim()
+  if (!/^[1-9]\d*$/.test(value)) throw new Error(`${name} takes positive integers, got "${value}"`)
+  return Number(value)
+}
+
 export function positiveIntegerOf(name: string, fallback: number): number {
   const raw = process.env[name]
-  if (raw === undefined || raw === '') return fallback
-  if (!/^[1-9]\d*$/.test(raw)) throw new Error(`${name} must be a positive integer, got "${raw}"`)
-  return Number(raw)
+  if (raw === undefined || raw.trim() === '') return fallback
+  return positiveIntegerIn(name, raw)
+}
+
+export function positiveIntegersOf(name: string): number[] {
+  const raw = process.env[name]
+  if (raw === undefined || raw.trim() === '') return []
+  return raw.split(',').map((part) => positiveIntegerIn(name, part))
 }
 
 export function bugsOf<Bug extends string>(text: string | undefined, known: readonly Bug[]): Bug[] {

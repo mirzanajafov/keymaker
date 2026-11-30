@@ -8,7 +8,7 @@ import { aMigratedDatabase, tuple } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
 import type { Update } from '@keymaker/service/store/tuples'
 import { describe, expect, it } from 'vitest'
-import type { Entry, Moment, RecordSink, RunEnd } from '../src/history.ts'
+import type { ClockReading, Entry, Moment, RecordSink, RunEnd } from '../src/history.ts'
 import { Recorder } from '../src/recorder.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
@@ -70,6 +70,20 @@ describe('the recorder', () => {
     await recorder.close()
 
     expect(ends.map(({ clockReadings, overHttp }) => ({ readings: clockReadings.length, overHttp }))).toEqual([{ readings: 1, overHttp: [] }])
+  })
+
+  it('hands its sink each clock reading as it is taken, the same readings the end carries', async () => {
+    const url = await aMigratedDatabase()
+    const readings: ClockReading[] = []
+    const ends: RunEnd[] = []
+    const sink: RecordSink = { record: () => undefined, pause: () => undefined, clock: (reading) => readings.push(reading), end: (end) => ends.push(end) }
+    const recorder = await Recorder.start(url, schema, { bugs: [], quantumMs: 3_600_000, delay: () => Promise.resolve(false), sink })
+
+    await recorder.finish()
+    await recorder.close()
+
+    expect(readings).toHaveLength(2)
+    expect(ends.map(({ clockReadings }) => clockReadings)).toEqual([readings])
   })
 
   it("refuses clients over HTTP with a deadline other than the service's, since the served app's lookups and expands keep the service's", async () => {

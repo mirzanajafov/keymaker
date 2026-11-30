@@ -8,27 +8,39 @@ case "$driver" in
   catches | long-run) ;;
   *) echo "$usage"; exit 2 ;;
 esac
-mkdir -p "${3:?$usage}"
+[ ! -e "${3:?$usage}" ] || { echo "$3 already exists, and a run never writes into an earlier run's results"; exit 2; }
+mkdir -p "$3"
 out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
 memory="${E8_MEMORY:-3g}"
 
+diagnosis=
+if [ -n "${E8_HEAP_SNAPSHOTS:-}" ]; then
+  diagnosis="heap snapshots at minutes $E8_HEAP_SNAPSHOTS stall the worker for seconds, so this run is a diagnosis and its verdict is not an E8 result"
+  echo "$diagnosis"
+fi
+
 lab=e8
 . tools/lab.sh
 lab_containers="$run-driver"
+if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
 driver_memory_stat() {
   docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
     awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }'
 }
 
-driver_node_rss() {
-  docker exec "$run-driver" sh -c 'for process in /proc/[0-9]*; do
-    grep -q "^Name:[[:space:]]*node\$" "$process/status" 2> /dev/null || continue
-    script=$(tr "\0" "\n" < "$process/cmdline" | sed -n 2p)
-    awk -v pid="$(basename "$process")" -v script="$(basename "$script")" "/^VmRSS:/ { printf \"node_%s_%s_rss_mib=%.0f \", pid, script, \$2 / 1024 }" "$process/status"
-  done' 2> /dev/null
+driver_process_rss() {
+  docker top "$run-driver" -o pid,rss,args 2> /dev/null |
+    awk 'NR > 1 {
+      label = $3
+      if (label ~ /(^|\/)node$/ && NF > 3) label = ($4 ~ /^\(/) ? substr($0, index($0, $4)) : $4
+      sub(/.*\//, "", label)
+      gsub(/[^A-Za-z0-9.-]+/, "_", label)
+      gsub(/^_+|_+$/, "", label)
+      printf "process_%s_%s_rss_mib=%.0f ", $1, label, $2 / 1024
+    }'
 }
 
 (
@@ -38,14 +50,14 @@ driver_node_rss() {
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
       "$(driver_memory_stat)" \
-      "$(driver_node_rss)"
+      "$(driver_process_rss)"
     sleep 60
   done
 ) >> "$out/samples.log" &
 
 git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-e8 --name "$run-driver" --memory "$memory" --network "$run" -v "$out:/results" \
   -e TEST_DATABASE_ADMIN_URL="$admin_url" -e E8_DRIVER="$driver" -e E8_COMMIT="$commit" -e E8_RESULTS=/results \
-  -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e NODE_OPTIONS \
+  -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e E8_HEAP_SNAPSHOTS -e NODE_OPTIONS \
   "$node_image" sh -c '
   set -e
   mkdir /work

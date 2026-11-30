@@ -85,6 +85,8 @@ export interface History {
 
 export type RunEnd = Omit<History, 'entries' | 'pauses'>
 
+export type RecordedEnd = Omit<RunEnd, 'clockReadings'>
+
 export interface Moment {
   inFlightSince: number
   slackMs: number
@@ -93,6 +95,7 @@ export interface Moment {
 export interface RecordSink {
   record(entry: Entry, moment: Moment): void
   pause(pause: Pause): void
+  clock?(reading: ClockReading): void
   end?(end: RunEnd): void
   caughtUp?(): Promise<void>
 }
@@ -117,6 +120,9 @@ export function tee(...sinks: RecordSink[]): RecordSink {
     },
     pause(pause) {
       for (const sink of sinks) sink.pause(pause)
+    },
+    clock(reading) {
+      for (const sink of sinks) sink.clock?.(reading)
     },
     end(end) {
       for (const sink of sinks) sink.end?.(end)
@@ -157,17 +163,20 @@ export function isEntry(value: unknown): value is Entry {
   return shape !== undefined && hasShape(value, { client: 'number', sentAt: 'number', ackAt: 'number', ...shape })
 }
 
-export function isRunEnd(value: unknown): value is RunEnd {
+export function isRecordedEnd(value: unknown): value is RecordedEnd {
   return hasShape(value, {
     startedAt: 'number',
     versions: 'array',
     quantumMs: 'number',
-    clockReadings: 'array',
     cache: 'object',
     gc: 'object',
     lookup: 'object',
     overHttp: 'array',
   })
+}
+
+export function isClockReading(value: unknown): value is ClockReading {
+  return hasShape(value, { at: 'number', offsetMs: 'number', roundTripMs: 'number' }) || hasShape(value, { at: 'number', failure: 'string' })
 }
 
 export function revive(_key: string, value: unknown): unknown {

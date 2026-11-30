@@ -7,10 +7,10 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Revision } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { type CheckEntry, type ClockReading, type Entry, type RecordedConsistency, replaceBigints, type Version } from '../src/history.ts'
 import { reverifyRecord } from '../src/long-run.ts'
-import { RecordWriter } from '../src/record.ts'
+import { linesOf, type RecordLine, RecordWriter } from '../src/record.ts'
 import { SettledVerifier } from '../src/settled.ts'
 import { verify } from '../src/verify.ts'
 import { aHistoryOf } from './histories.ts'
@@ -265,6 +265,59 @@ describe('a streamed record', () => {
     expect(violations).toMatchObject([{ property: 'answer' }])
     expect(coverage.writesThatWaited).toBe(1)
     expect({ violations, coverage }).toEqual(verify(schema, history))
+  })
+
+  it("rebuilds the clock readings from the record's own clock lines, so its end line carries none", async () => {
+    const file = join(directory, 'run.jsonl.gz')
+    const clockReadings: ClockReading[] = [
+      { at: 0, offsetMs: 0, roundTripMs: 1 },
+      { at: 500, failure: 'connection terminated' },
+    ]
+    const history = aHistoryOf([aWrite(1n, 10, 11)], { clockReadings })
+    const writer = new RecordWriter(file, history.quantumMs)
+    replayInto(writer, history)
+    writer.end(history)
+    await writer.close()
+
+    const { violations, coverage } = await reverifyRecord(schema, file)
+    const lines: RecordLine[] = []
+    for await (const line of linesOf(file)) lines.push(line)
+
+    expect(violations).toMatchObject([{ operation: 'clock', code: 'unmeasured' }])
+    expect({ violations, coverage }).toEqual(verify(schema, history))
+    expect(lines.flatMap((line) => (line.kind === 'clock' ? [line.reading] : []))).toEqual(clockReadings)
+    expect(lines.at(-1)).toMatchObject({ kind: 'end' })
+    expect(lines.at(-1)).not.toHaveProperty('clockReadings')
+  })
+
+  it('refuses a record with no clock line, such as one written before readings went in line by line, rather than judge it without its slack', async () => {
+    const file = join(directory, 'run.jsonl.gz')
+    const { quantumMs, entries, pauses, ...end } = aHistoryOf([aWrite(1n, 10, 11)])
+    const lines = [
+      { kind: 'start', quantumMs },
+      ...entries.map((entry) => ({ kind: 'entry', entry, moment: { inFlightSince: null, slackMs: 3 } })),
+      ...pauses.map((pause) => ({ kind: 'pause', pause })),
+      { kind: 'end', quantumMs, ...end },
+    ].map((line) => JSON.stringify(line, replaceBigints))
+    await writeFile(file, gzipSync(`${lines.join('\n')}\n`))
+
+    await expect(reverifyRecord(schema, file)).rejects.toThrow(`${file} holds no clock line`)
+  })
+
+  it('lets every client waiting for the drain share one wait, so twenty of them warn of no listener leak', async () => {
+    const writer = new RecordWriter(join(directory, 'run.jsonl.gz'), 200)
+    const warnings: string[] = []
+    const warned = ({ name }: Error) => warnings.push(name)
+    process.on('warning', warned)
+    onTestFinished(() => {
+      process.off('warning', warned)
+    })
+    for (let id = 1; id <= 5000; id += 1) writer.record(aWrite(BigInt(id), id, id + 1), { inFlightSince: Infinity, slackMs: 3 })
+
+    await Promise.all(Array.from({ length: 20 }, () => writer.caughtUp()))
+    await writer.close()
+
+    expect(warnings).not.toContain('MaxListenersExceededWarning')
   })
 
   it('refuses a line that is not well formed, such as an entry without its moment', async () => {
