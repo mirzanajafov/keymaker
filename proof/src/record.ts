@@ -1,21 +1,23 @@
+import { once } from 'node:events'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { finished } from 'node:stream/promises'
+import { pipeline } from 'node:stream/promises'
 import { createGunzip, createGzip } from 'node:zlib'
-import { type Entry, type History, type Moment, type Pause, replaceBigints, revive } from './history.ts'
-import type { RecordSink } from './recorder.ts'
-
-export type RecordEnd = Pick<History, 'clockReadings' | 'cache' | 'gc' | 'lookup' | 'overHttp'>
+import { type Entry, isEntry, isRunEnd, type Moment, type Pause, type RecordSink, replaceBigints, revive, type RunEnd } from './history.ts'
 
 export type RecordLine =
-  { kind: 'start'; quantumMs: number } | { kind: 'entry'; entry: Entry; moment: Moment } | { kind: 'pause'; pause: Pause } | ({ kind: 'end' } & RecordEnd)
+  { kind: 'start'; quantumMs: number } | { kind: 'entry'; entry: Entry; moment: Moment } | { kind: 'pause'; pause: Pause } | ({ kind: 'end' } & RunEnd)
 
 export class RecordWriter implements RecordSink {
   private readonly gzip = createGzip()
-  private readonly done: Promise<void>
+  private readonly written: Promise<void>
+  private failure: Error | undefined
 
   constructor(file: string, quantumMs: number) {
-    this.done = finished(this.gzip.pipe(createWriteStream(file)))
+    this.written = pipeline(this.gzip, createWriteStream(file))
+    void this.written.catch((error: unknown) => {
+      this.failure = error instanceof Error ? error : new Error(String(error))
+    })
     this.write({ kind: 'start', quantumMs })
   }
 
@@ -27,29 +29,69 @@ export class RecordWriter implements RecordSink {
     this.write({ kind: 'pause', pause })
   }
 
-  end({ clockReadings, cache, gc, lookup, overHttp }: RecordEnd): void {
+  end({ clockReadings, cache, gc, lookup, overHttp }: RunEnd): void {
     this.write({ kind: 'end', clockReadings, cache, gc, lookup, overHttp })
+  }
+
+  async caughtUp(): Promise<void> {
+    if (this.gzip.writableNeedDrain) await once(this.gzip, 'drain')
+    if (this.failure) throw this.failure
   }
 
   async close(): Promise<void> {
     this.gzip.end()
-    await this.done
+    await this.written
   }
 
   private write(line: RecordLine): void {
+    if (this.failure) throw this.failure
     this.gzip.write(`${JSON.stringify(line, replaceBigints)}\n`)
   }
 }
 
-function isRecordLine(value: unknown): value is RecordLine {
-  return typeof value === 'object' && value !== null && 'kind' in value && ['start', 'entry', 'pause', 'end'].includes(String(value.kind))
+function momentOf(value: unknown): Moment | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { inFlightSince, slackMs }: Record<string, unknown> = { ...value }
+  if (typeof slackMs !== 'number') return undefined
+  if (inFlightSince === null) return { inFlightSince: Infinity, slackMs }
+  return typeof inFlightSince === 'number' ? { inFlightSince, slackMs } : undefined
+}
+
+function pauseOf(value: unknown): Pause | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { write, startedAt, endedAt }: Record<string, unknown> = { ...value }
+  return typeof write === 'number' && typeof startedAt === 'number' && typeof endedAt === 'number' ? { write, startedAt, endedAt } : undefined
+}
+
+function recordLineOf(value: unknown): RecordLine | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const fields: Record<string, unknown> = { ...value }
+  switch (fields.kind) {
+    case 'start':
+      return typeof fields.quantumMs === 'number' ? { kind: 'start', quantumMs: fields.quantumMs } : undefined
+    case 'entry': {
+      const moment = momentOf(fields.moment)
+      return isEntry(fields.entry) && moment ? { kind: 'entry', entry: fields.entry, moment } : undefined
+    }
+    case 'pause': {
+      const pause = pauseOf(fields.pause)
+      return pause ? { kind: 'pause', pause } : undefined
+    }
+    case 'end': {
+      if (!isRunEnd(value)) return undefined
+      const { clockReadings, cache, gc, lookup, overHttp } = value
+      return { kind: 'end', clockReadings, cache, gc, lookup, overHttp }
+    }
+    default:
+      return undefined
+  }
 }
 
 export async function* linesOf(file: string): AsyncGenerator<RecordLine> {
   for await (const text of createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity })) {
     if (text === '') continue
-    const line: unknown = JSON.parse(text, revive)
-    if (!isRecordLine(line)) throw new Error(`${file} holds a line that is not part of a record: ${text.slice(0, 120)}`)
+    const line = recordLineOf(JSON.parse(text, revive))
+    if (!line) throw new Error(`${file} holds a line that is not a well-formed record line: ${text.slice(0, 120)}`)
     yield line
   }
 }

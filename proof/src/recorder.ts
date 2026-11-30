@@ -19,7 +19,18 @@ import { TupleStore } from '@keymaker/service/store/tuple-store'
 import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
 import { clockSlackMs, DatabaseClock, preciseNow, type TimedReading } from './clock.ts'
-import type { Entry, ExpandQuestion, History, Moment, Operation, Pause, RecordedConsistency, Version, WriteEntry } from './history.ts'
+import {
+  type Entry,
+  type ExpandQuestion,
+  type History,
+  HistoryCollector,
+  type Moment,
+  type Operation,
+  type RecordedConsistency,
+  type RecordSink,
+  type Version,
+  type WriteEntry,
+} from './history.ts'
 import { InProcess } from './in-process.ts'
 import { OverHttp, ServiceFailure } from './over-http.ts'
 import { Served } from './served.ts'
@@ -59,11 +70,6 @@ export interface SystemOptions {
   sink?: RecordSink
 }
 
-export interface RecordSink {
-  record(entry: Entry, moment: Moment): void
-  pause(pause: Pause): void
-}
-
 interface System {
   database: Database
   store: TupleStore
@@ -90,27 +96,22 @@ async function serve(system: System, schema: Schema, planted: Planted, ids: read
 }
 
 class PauseLog {
-  readonly pauses: Pause[] = []
   readonly currentWrite = new AsyncLocalStorage<number>()
 
   constructor(
     private readonly clock: DatabaseClock,
     private readonly delay: Delay,
-    private readonly sink: RecordSink | undefined,
+    private readonly sink: RecordSink,
   ) {}
 
   async pause(point: DelayPoint, detail: string): Promise<void> {
     const write = this.currentWrite.getStore()
     const startedAt = this.clock.now()
-    if (!(await this.delay(point, detail)) || write === undefined) return
-    const pause = { write, startedAt, endedAt: this.clock.now() }
-    if (this.sink) this.sink.pause(pause)
-    else this.pauses.push(pause)
+    if ((await this.delay(point, detail)) && write !== undefined) this.sink.pause({ write, startedAt, endedAt: this.clock.now() })
   }
 }
 
 export class Recorder {
-  readonly entries: Entry[] = []
   readonly versions: Version[] = []
   readonly acknowledged: Revision[] = []
   private readonly startedAt: number
@@ -125,7 +126,8 @@ export class Recorder {
     private readonly pauseLog: PauseLog,
     private readonly quantumMs: number,
     private readonly overHttp: HttpClients | undefined,
-    private readonly sink: RecordSink | undefined,
+    private readonly collector: HistoryCollector,
+    private readonly sink: RecordSink,
   ) {
     this.startedAt = clock.now()
     this.inProcess = new InProcess(system)
@@ -156,7 +158,9 @@ export class Recorder {
     schema: Schema,
     { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs, groupMode = 'index', overHttp = [], sink }: SystemOptions,
   ): Promise<Recorder> {
-    const pauseLog = new PauseLog(clock, delay, sink)
+    const collector = new HistoryCollector()
+    const output = sink ?? collector
+    const pauseLog = new PauseLog(clock, delay, output)
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
@@ -184,7 +188,7 @@ export class Recorder {
       await consumer.stop()
       throw error
     }
-    const recorder = new Recorder(system, clock, pauseLog, quantumMs, httpClients, sink)
+    const recorder = new Recorder(system, clock, pauseLog, quantumMs, httpClients, collector, output)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -197,9 +201,10 @@ export class Recorder {
     const sentAt = this.clock.now()
     this.writesInFlight.set(id, sentAt)
     try {
-      const revision = await this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates)).finally(() => this.writesInFlight.delete(id))
+      const revision = await this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates))
       return this.recordWrite({ id, client, sentAt, ackAt: this.clock.now(), updates, revision })
     } catch (error) {
+      this.writesInFlight.delete(id)
       this.failed(client, 'write', sentAt, error)
       return undefined
     }
@@ -296,16 +301,16 @@ export class Recorder {
     if (!answer?.allowed) return undefined
     const version = { document, zookie: answer.snapshot, checkStartedAt }
     this.versions.push(version)
-    if (this.sink) this.versions.splice(0, this.versions.length - recentKept)
+    this.versions.splice(0, this.versions.length - recentKept)
     return version
   }
 
   history(): History {
     return {
       startedAt: this.startedAt,
-      entries: this.entries,
+      entries: this.collector.entries,
       versions: this.versions,
-      pauses: this.pauseLog.pauses,
+      pauses: this.collector.pauses,
       quantumMs: this.quantumMs,
       clockReadings: [...this.clock.readings],
       cache: { ...this.system.checker.stats },
@@ -315,9 +320,8 @@ export class Recorder {
     }
   }
 
-  async finish(): Promise<History> {
+  async finish(): Promise<void> {
     await this.clock.finish()
-    return this.history()
   }
 
   get indexApplied(): Revision {
@@ -339,15 +343,20 @@ export class Recorder {
     await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()
+    const { clockReadings, cache, gc, lookup, overHttp } = this.history()
+    this.sink.end?.({ clockReadings, cache, gc, lookup, overHttp })
+  }
+
+  async caughtUp(): Promise<void> {
+    await this.sink.caughtUp?.()
   }
 
   private keep(entry: Entry): void {
-    if (this.sink) this.sink.record(entry, this.momentOf(entry))
-    else this.entries.push(entry)
+    this.sink.record(entry, this.moment())
   }
 
-  private momentOf({ ackAt }: Entry): Moment {
-    return { inFlightSince: Math.min(ackAt, ...this.writesInFlight.values()), slackMs: clockSlackMs(this.clock.readings) }
+  private moment(): Moment {
+    return { inFlightSince: Math.min(Infinity, ...this.writesInFlight.values()), slackMs: clockSlackMs(this.clock.readings) }
   }
 
   private via(client: number): Transport {
@@ -355,6 +364,7 @@ export class Recorder {
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {
+    this.writesInFlight.delete(write.id)
     this.system.snapshots.noteCommitted(write.revision)
     this.keep({ kind: 'write', ...write })
     this.acknowledged.push(write.revision)

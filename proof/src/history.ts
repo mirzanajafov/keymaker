@@ -70,11 +70,6 @@ export interface Pause {
   endedAt: number
 }
 
-export interface Moment {
-  inFlightSince: number
-  slackMs: number
-}
-
 export interface History {
   startedAt: number
   entries: Entry[]
@@ -86,6 +81,67 @@ export interface History {
   gc: SweepStats
   lookup: LookupStats
   overHttp: number[]
+}
+
+export type RunEnd = Pick<History, 'clockReadings' | 'cache' | 'gc' | 'lookup' | 'overHttp'>
+
+export interface Moment {
+  inFlightSince: number
+  slackMs: number
+}
+
+export interface RecordSink {
+  record(entry: Entry, moment: Moment): void
+  pause(pause: Pause): void
+  end?(end: RunEnd): void
+  caughtUp?(): Promise<void>
+}
+
+export class HistoryCollector implements RecordSink {
+  readonly entries: Entry[] = []
+  readonly pauses: Pause[] = []
+
+  record(entry: Entry): void {
+    this.entries.push(entry)
+  }
+
+  pause(pause: Pause): void {
+    this.pauses.push(pause)
+  }
+}
+
+type FieldKind = 'number' | 'bigint' | 'boolean' | 'string' | 'object' | 'array'
+
+const entryFields: Record<Entry['kind'], Record<string, FieldKind>> = {
+  write: { id: 'number', updates: 'array', revision: 'bigint' },
+  check: { question: 'object', consistency: 'object', snapshot: 'bigint', allowed: 'boolean' },
+  read: { filter: 'object', snapshot: 'bigint', tuples: 'array' },
+  expand: { question: 'object', snapshot: 'bigint', tree: 'object', truncated: 'boolean' },
+  lookup: { question: 'object', snapshot: 'bigint', first: 'bigint', limit: 'number', resourceIds: 'array', more: 'boolean' },
+  watch: { after: 'bigint', next: 'bigint', changes: 'array' },
+  failure: { operation: 'string', code: 'string', message: 'string' },
+}
+
+function isKind(value: unknown, kind: FieldKind): boolean {
+  if (kind === 'array') return Array.isArray(value)
+  if (kind === 'object') return typeof value === 'object' && value !== null
+  return typeof value === kind
+}
+
+function hasShape(value: unknown, shape: Record<string, FieldKind>): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const fields: Record<string, unknown> = { ...value }
+  return Object.entries(shape).every(([field, kind]) => isKind(fields[field], kind))
+}
+
+export function isEntry(value: unknown): value is Entry {
+  if (typeof value !== 'object' || value === null || !('kind' in value)) return false
+  const shape = Object.entries(entryFields).find(([kind]) => kind === value.kind)?.[1]
+  return shape !== undefined && hasShape(value, { client: 'number', sentAt: 'number', ackAt: 'number', ...shape })
+}
+
+export function isRunEnd(value: unknown): value is RunEnd {
+  return hasShape(value, { clockReadings: 'array', cache: 'object', gc: 'object', lookup: 'object', overHttp: 'array' })
 }
 
 export function revive(_key: string, value: unknown): unknown {
@@ -116,7 +172,9 @@ function isHistory(value: unknown): value is History {
   return (
     ['entries', 'versions', 'pauses', 'clockReadings', 'overHttp'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs'].every((field) => typeof fields[field] === 'number') &&
-    ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
+    ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null) &&
+    Array.isArray(fields.entries) &&
+    fields.entries.every(isEntry)
   )
 }
 

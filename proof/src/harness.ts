@@ -5,8 +5,8 @@ import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import { Random } from '@keymaker/service/test-support/random'
-import type { History, RecordedConsistency } from './history.ts'
-import { type RecordSink, Recorder } from './recorder.ts'
+import type { History, RecordedConsistency, RecordSink } from './history.ts'
+import { Recorder } from './recorder.ts'
 import {
   aSubjectForTheLoops,
   allFolders,
@@ -208,7 +208,10 @@ export async function runHarness({
       await Promise.all(
         Array.from({ length: clients }, async (_, client) => {
           const random = new Random(seed * 31 + client + 1)
-          while (Date.now() < deadline && !stopped) await step(recorder, random, client, sent)
+          while (Date.now() < deadline && !stopped) {
+            await step(recorder, random, client, sent)
+            await recorder.caughtUp()
+          }
         }),
       )
     } finally {
@@ -216,8 +219,9 @@ export async function runHarness({
       clearTimeout(rebuilds)
     }
     if (stopCheckFailure) throw stopCheckFailure
-    return await recorder.finish()
+    await recorder.finish()
   } finally {
     await recorder.close()
   }
+  return recorder.history()
 }

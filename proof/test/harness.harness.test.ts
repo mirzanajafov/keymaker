@@ -9,11 +9,13 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { catches, howCaught, type PlantedCatch, runCatch } from '../src/catches.ts'
-import { type HarnessRun, runHarness } from '../src/harness.ts'
-import { type History, type Operation, serialize } from '../src/history.ts'
-import { replay } from './replay.ts'
+import { type HarnessRun, quantumMs, runHarness } from '../src/harness.ts'
+import { type History, HistoryCollector, type Operation, type RecordSink, serialize } from '../src/history.ts'
+import { backlogLimit } from '../src/long-run.ts'
+import { SettledVerifier } from '../src/settled.ts'
 import { type CatchOutcome, type Verdict, verify } from '../src/verify.ts'
 import { expectCoverage, notApplyingToTheIndex } from './coverage.ts'
+import { replay } from './replay.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
 const cleanRunSeconds = Number(process.env.HARNESS_SECONDS ?? '15')
@@ -36,7 +38,23 @@ async function expectTheSettledVerifierToAgree(history: History, verdict: Verdic
 
 async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun, 'groupMode' | 'clientsOverHttp'>): Promise<{ history: History } & Verdict> {
   const seed = aSeed()
-  const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, ...options })
+  const collected = new HistoryCollector()
+  const live = new SettledVerifier(schema, quantumMs)
+  const sink: RecordSink = {
+    record(entry, moment) {
+      collected.record(entry)
+      live.record(entry, moment)
+    },
+    pause(pause) {
+      collected.pause(pause)
+      live.pause(pause)
+    },
+    async caughtUp() {
+      if (live.backlog > backlogLimit) await live.caughtUp()
+    },
+  }
+  const ran = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, sink, ...options })
+  const history = { ...ran, entries: collected.entries, pauses: collected.pauses }
   const { violations, coverage } = verify(schema, history)
   console.info(
     `clean run of ${String(seconds)} s with ${name} (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
@@ -46,7 +64,15 @@ async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun
     await writeFile(record, serialize(history))
     console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
   }
-  await expectTheSettledVerifierToAgree(history, { violations, coverage })
+  const settled = await live.finish(history)
+  const { peakHeld, heldAtFinish, peakBacklog, longestSliceMs } = settled
+  console.info(
+    `the live settled verifier on ${String(history.entries.length)} entries: ${JSON.stringify({ peakHeld, heldAtFinish, peakBacklog, longestSliceMs })}`,
+  )
+
+  expect({ violations: settled.violations, coverage: settled.coverage }).toEqual({ violations, coverage })
+  expect(peakHeld).toBeLessThan(history.entries.length / 5)
+  expect(heldAtFinish).toBeLessThan(history.entries.length / 100)
   return { history, violations, coverage }
 }
 
@@ -67,7 +93,7 @@ async function aCatchRun(
 
 describe('the random harness', () => {
   it.each(cleanRuns)(
-    'finds no violation in $seconds s with groups answered by $groupMode, with every coverage counter that applies above zero and the settled verifier agreeing',
+    'finds no violation in $seconds s with groups answered by $groupMode, with every coverage counter that applies above zero and the live settled verifier agreeing as it goes',
     async ({ groupMode, seconds, notApplying }) => {
       const { violations, coverage } = await aCleanRun(groupMode, seconds, { groupMode })
 
@@ -76,7 +102,7 @@ describe('the random harness', () => {
     },
   )
 
-  it('finds no violation in 15 s with 8 clients in process and 2 over HTTP, verifies every kind of operation the HTTP clients sent, and the settled verifier agrees', async () => {
+  it('finds no violation in 15 s with 8 clients in process and 2 over HTTP, verifies every kind of operation the HTTP clients sent, and the live settled verifier agrees as it goes', async () => {
     const { history, violations, coverage } = await aCleanRun('index and HTTP', 15, { clientsOverHttp: 2 })
 
     expect(violations.slice(0, 5)).toEqual([])

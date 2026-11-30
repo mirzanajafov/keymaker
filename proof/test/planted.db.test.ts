@@ -584,7 +584,7 @@ describe('Expand and LookupResources through an intersection, an exclusion and a
 
     expect(verdict.violations).toEqual([])
     expect(verdict.coverage).toMatchObject({ expandsEvaluated: 3, candidatesRefused: 2 })
-    expect(recorder.entries.flatMap((entry) => (entry.kind === 'lookup' ? [entry.resourceIds] : []))).toEqual([['plan', 'spec'], []])
+    expect(recorder.history().entries.flatMap((entry) => (entry.kind === 'lookup' ? [entry.resourceIds] : []))).toEqual([['plan', 'spec'], []])
   })
 
   it('catches the candidates an exclusion or an intersection refuses when nothing checks them', async () => {

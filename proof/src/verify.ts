@@ -20,7 +20,7 @@ import type {
 import { clockSlackMs } from './clock.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 
-const settleMs = 1000
+const agedMs = 1000
 
 export interface Counted {
   writes: number
@@ -535,6 +535,7 @@ export function verify(schema: Schema, history: History): Verdict {
   keep(clockViolation(clockReadings))
 
   for (const entry of entries) {
+    if (entry.kind === 'write') keep(revisionOrderViolation(entry, acknowledged))
     if (entry.kind !== 'failure') continue
     if (isRefusal(entry) && sent.before(entry.ackAt) > entry.exactSnapshot) counted.expiredRefused += 1
     else violations.push(failureViolation(entry))
@@ -590,9 +591,9 @@ export function verify(schema: Schema, history: History): Verdict {
   return { violations: violations.toSorted((a, b) => a.at - b.at), coverage: coverageOf(counted, history) }
 }
 
-export function settledPart(history: History): History {
+export function agedPart(history: History): History {
   const latest = history.entries.at(-1)?.ackAt ?? history.startedAt
-  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - settleMs) }
+  return { ...history, entries: history.entries.filter((entry) => entry.kind === 'write' || entry.ackAt < latest - agedMs) }
 }
 
 export function judgeCatch(violations: readonly Violation[], symptom: Symptom): CatchOutcome {

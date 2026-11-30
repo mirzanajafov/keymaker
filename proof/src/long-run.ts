@@ -1,16 +1,15 @@
 import { rm } from 'node:fs/promises'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type HarnessRun, quantumMs, runHarness } from './harness.ts'
-import { type ClockReading, type History, isSent } from './history.ts'
+import { type ClockReading, isSent, type RecordSink } from './history.ts'
 import { linesOf, RecordWriter } from './record.ts'
-import type { RecordSink } from './recorder.ts'
-import { type SettledVerdict, SettledVerifier } from './settled.ts'
+import { type Retained, type SettledVerdict, SettledVerifier } from './settled.ts'
 
 export interface LongRun extends Omit<HarnessRun, 'stopWhen' | 'sink'> {
   record: string
 }
 
-export interface Sample {
+export interface Sample extends Retained {
   atSeconds: number
   heapUsedMib: number
   rssMib: number
@@ -25,8 +24,8 @@ export interface LongRunResult extends SettledVerdict {
   record: string | undefined
 }
 
+export const backlogLimit = 10_000
 const sampleEveryMs = 60_000
-const backlogLimit = 10_000
 const mib = 2 ** 20
 
 export async function runLong({ record, ...run }: LongRun): Promise<LongRunResult> {
@@ -42,6 +41,7 @@ export async function runLong({ record, ...run }: LongRun): Promise<LongRunResul
       heapUsedMib: Math.round(heapUsed / mib),
       rssMib: Math.round(rss / mib),
       operations: Object.values(operations).reduce((sum, count) => sum + count, 0),
+      ...verifier.retained,
     })
   }
   const sink: RecordSink = {
@@ -54,17 +54,20 @@ export async function runLong({ record, ...run }: LongRun): Promise<LongRunResul
       writer.pause(pause)
       verifier.pause(pause)
     },
+    end(end) {
+      writer.end(end)
+    },
+    async caughtUp() {
+      if (verifier.backlog > backlogLimit) await verifier.caughtUp()
+      await writer.caughtUp()
+    },
   }
   sample()
   const sampler = setInterval(sample, sampleEveryMs)
-  let history: History
-  try {
-    history = await runHarness({ ...run, sink })
-    writer.end(history)
-  } finally {
+  const history = await runHarness({ ...run, sink }).finally(async () => {
     clearInterval(sampler)
     await writer.close()
-  }
+  })
   const finishing = performance.now()
   const verdict = await verifier.finish(history)
   const finishMs = Math.round(performance.now() - finishing)
