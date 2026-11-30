@@ -83,7 +83,7 @@ export interface History {
   overHttp: number[]
 }
 
-export type RunEnd = Pick<History, 'clockReadings' | 'cache' | 'gc' | 'lookup' | 'overHttp'>
+export type RunEnd = Omit<History, 'entries' | 'pauses'>
 
 export interface Moment {
   inFlightSince: number
@@ -107,6 +107,23 @@ export class HistoryCollector implements RecordSink {
 
   pause(pause: Pause): void {
     this.pauses.push(pause)
+  }
+}
+
+export function tee(...sinks: RecordSink[]): RecordSink {
+  return {
+    record(entry, moment) {
+      for (const sink of sinks) sink.record(entry, moment)
+    },
+    pause(pause) {
+      for (const sink of sinks) sink.pause(pause)
+    },
+    end(end) {
+      for (const sink of sinks) sink.end?.(end)
+    },
+    async caughtUp() {
+      for (const sink of sinks) await sink.caughtUp?.()
+    },
   }
 }
 
@@ -141,7 +158,16 @@ export function isEntry(value: unknown): value is Entry {
 }
 
 export function isRunEnd(value: unknown): value is RunEnd {
-  return hasShape(value, { clockReadings: 'array', cache: 'object', gc: 'object', lookup: 'object', overHttp: 'array' })
+  return hasShape(value, {
+    startedAt: 'number',
+    versions: 'array',
+    quantumMs: 'number',
+    clockReadings: 'array',
+    cache: 'object',
+    gc: 'object',
+    lookup: 'object',
+    overHttp: 'array',
+  })
 }
 
 export function revive(_key: string, value: unknown): unknown {

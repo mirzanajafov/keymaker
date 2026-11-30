@@ -29,8 +29,8 @@ export class RecordWriter implements RecordSink {
     this.write({ kind: 'pause', pause })
   }
 
-  end({ clockReadings, cache, gc, lookup, overHttp }: RunEnd): void {
-    this.write({ kind: 'end', clockReadings, cache, gc, lookup, overHttp })
+  end({ startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp }: RunEnd): void {
+    this.write({ kind: 'end', startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp })
   }
 
   async caughtUp(): Promise<void> {
@@ -79,8 +79,8 @@ function recordLineOf(value: unknown): RecordLine | undefined {
     }
     case 'end': {
       if (!isRunEnd(value)) return undefined
-      const { clockReadings, cache, gc, lookup, overHttp } = value
-      return { kind: 'end', clockReadings, cache, gc, lookup, overHttp }
+      const { startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp } = value
+      return { kind: 'end', startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp }
     }
     default:
       return undefined

@@ -28,6 +28,7 @@ import {
   type Operation,
   type RecordedConsistency,
   type RecordSink,
+  type RunEnd,
   type Version,
   type WriteEntry,
 } from './history.ts'
@@ -200,14 +201,9 @@ export class Recorder {
     const id = (this.writes += 1)
     const sentAt = this.clock.now()
     this.writesInFlight.set(id, sentAt)
-    try {
-      const revision = await this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates))
-      return this.recordWrite({ id, client, sentAt, ackAt: this.clock.now(), updates, revision })
-    } catch (error) {
-      this.writesInFlight.delete(id)
-      this.failed(client, 'write', sentAt, error)
-      return undefined
-    }
+    const revision = await this.answered(client, 'write', sentAt, undefined, () => this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates)))
+    this.writesInFlight.delete(id)
+    return revision === undefined ? undefined : this.recordWrite({ id, client, sentAt, ackAt: this.clock.now(), updates, revision })
   }
 
   async check(
@@ -217,34 +213,27 @@ export class Recorder {
     version?: Version,
   ): Promise<{ allowed: boolean; snapshot: Revision } | undefined> {
     const sentAt = this.clock.now()
-    try {
-      const { allowed, snapshot, chosenBy } = await this.via(client).check(question, consistency)
-      this.keep({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
-      return { allowed, snapshot }
-    } catch (error) {
-      this.failed(client, 'check', sentAt, error, consistency)
-      return undefined
-    }
+    const answer = await this.answered(client, 'check', sentAt, consistency, () => this.via(client).check(question, consistency))
+    if (!answer) return undefined
+    const { allowed, snapshot, chosenBy } = answer
+    this.keep({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
+    return { allowed, snapshot }
   }
 
   async read(client: number, filter: TupleFilter, consistency: RecordedConsistency): Promise<void> {
     const sentAt = this.clock.now()
-    try {
-      const { snapshot, tuples } = await this.via(client).read(filter, consistency, readLimit)
-      this.keep({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
-    } catch (error) {
-      this.failed(client, 'read', sentAt, error, consistency)
-    }
+    const answer = await this.answered(client, 'read', sentAt, consistency, () => this.via(client).read(filter, consistency, readLimit))
+    if (!answer) return
+    const { snapshot, tuples } = answer
+    this.keep({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
   }
 
   async expand(client: number, question: ExpandQuestion, consistency: RecordedConsistency): Promise<void> {
     const sentAt = this.clock.now()
-    try {
-      const { snapshot, tree, truncated } = await this.via(client).expand(question, consistency)
-      this.keep({ kind: 'expand', client, sentAt, ackAt: this.clock.now(), question, snapshot, tree, truncated })
-    } catch (error) {
-      this.failed(client, 'expand', sentAt, error, consistency)
-    }
+    const answer = await this.answered(client, 'expand', sentAt, consistency, () => this.via(client).expand(question, consistency))
+    if (!answer) return
+    const { snapshot, tree, truncated } = answer
+    this.keep({ kind: 'expand', client, sentAt, ackAt: this.clock.now(), question, snapshot, tree, truncated })
   }
 
   async lookup(client: number, question: LookupQuestion, consistency: RecordedConsistency, limit: number): Promise<void> {
@@ -261,34 +250,32 @@ export class Recorder {
     let first: Revision | undefined
     for (;;) {
       const sentAt = this.clock.now()
-      try {
+      const page = await this.answered(client, 'lookup', sentAt, pageConsistency, async () => {
         const { resourceIds, lookedUpAt, cursor } = await this.via(client).lookupPage(request)
-        const snapshot = decodeZookie(lookedUpAt).revision
-        first ??= snapshot
-        const more = cursor !== null
-        this.keep({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
-        const last = resourceIds.at(-1)
-        if (!more || last === undefined || (after !== undefined && last <= after)) return
-        after = last
-        request = { ...asked, cursor }
-        pageConsistency = { mode: 'at_exact_snapshot', zookie: first }
-      } catch (error) {
-        this.failed(client, 'lookup', sentAt, error, pageConsistency)
-        return
-      }
+        return { resourceIds, snapshot: decodeZookie(lookedUpAt).revision, cursor }
+      })
+      if (!page) return
+      const { resourceIds, snapshot, cursor } = page
+      first ??= snapshot
+      const more = cursor !== null
+      this.keep({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
+      const last = resourceIds.at(-1)
+      if (!more || last === undefined || (after !== undefined && last <= after)) return
+      after = last
+      request = { ...asked, cursor }
+      pageConsistency = { mode: 'at_exact_snapshot', zookie: first }
     }
   }
 
   async watch(client: number, after: Revision, waitMs: number): Promise<void> {
     const sentAt = this.clock.now()
-    try {
+    const answer = await this.answered(client, 'watch', sentAt, { mode: 'at_exact_snapshot', zookie: after }, async () => {
       const query = { after: encodeZookie({ epoch: this.system.snapshots.epoch, revision: after }), waitMs: String(waitMs) }
       const { page, woken } = await this.via(client).watch(query)
       const changes = page.changes.map(({ revision, op, tuple }) => ({ revision: decodeZookie(revision).revision, op, tuple: parseTuple(tuple) }))
-      this.keep({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: decodeZookie(page.next).revision, changes, woken })
-    } catch (error) {
-      this.failed(client, 'watch', sentAt, error, { mode: 'at_exact_snapshot', zookie: after })
-    }
+      return { next: decodeZookie(page.next).revision, changes, woken }
+    })
+    if (answer) this.keep({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, ...answer })
   }
 
   async writeContent(client: number, document: string, editor: string): Promise<Version | undefined> {
@@ -306,11 +293,13 @@ export class Recorder {
   }
 
   history(): History {
+    return { ...this.end(), entries: this.collector.entries, pauses: this.collector.pauses }
+  }
+
+  end(): RunEnd {
     return {
       startedAt: this.startedAt,
-      entries: this.collector.entries,
-      versions: this.versions,
-      pauses: this.collector.pauses,
+      versions: [...this.versions],
       quantumMs: this.quantumMs,
       clockReadings: [...this.clock.readings],
       cache: { ...this.system.checker.stats },
@@ -343,12 +332,26 @@ export class Recorder {
     await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()
-    const { clockReadings, cache, gc, lookup, overHttp } = this.history()
-    this.sink.end?.({ clockReadings, cache, gc, lookup, overHttp })
+    this.sink.end?.(this.end())
   }
 
   async caughtUp(): Promise<void> {
     await this.sink.caughtUp?.()
+  }
+
+  private async answered<T>(
+    client: number,
+    operation: Operation,
+    sentAt: number,
+    consistency: RecordedConsistency | undefined,
+    call: () => Promise<T>,
+  ): Promise<T | undefined> {
+    try {
+      return await call()
+    } catch (error) {
+      this.failed(client, operation, sentAt, error, consistency)
+      return undefined
+    }
   }
 
   private keep(entry: Entry): void {
@@ -364,7 +367,6 @@ export class Recorder {
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {
-    this.writesInFlight.delete(write.id)
     this.system.snapshots.noteCommitted(write.revision)
     this.keep({ kind: 'write', ...write })
     this.acknowledged.push(write.revision)

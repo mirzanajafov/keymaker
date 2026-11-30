@@ -183,6 +183,14 @@ describe('the settled verifier', () => {
     ])
   })
 
+  it('refuses writes fed out of acknowledgement order, since every floor it computes depends on that order', async () => {
+    const verifier = new SettledVerifier(schema, 200)
+    verifier.record(aWrite(1n, 10, 30), { inFlightSince: Infinity, slackMs: 3 })
+    verifier.record(aWrite(2n, 15, 20, 'touch', 'document:roadmap#viewer@user:ann'), { inFlightSince: Infinity, slackMs: 3 })
+
+    await expect(verifier.finish(aHistoryOf([]))).rejects.toThrow('revision 2 came at 20, before the last one at 30: points must arrive in time order')
+  })
+
   it('judges what waits on a stalled write before the writes piled up behind it push its snapshot out of the kept models', async () => {
     const piled = Array.from({ length: 1100 }, (_, index) =>
       aWrite(BigInt(index + 2), 20 + index, 21 + index, 'touch', `document:roadmap#viewer@user:u${String(index)}`),

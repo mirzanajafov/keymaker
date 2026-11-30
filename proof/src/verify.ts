@@ -114,6 +114,9 @@ export class HighestBefore {
   }
 
   add(at: number, revision: Revision): void {
+    const last = this.times.at(-1)
+    if (last !== undefined && at < last)
+      throw new Error(`revision ${String(revision)} came at ${String(at)}, before the last one at ${String(last)}: points must arrive in time order`)
     const highest = this.highest.at(-1) ?? 0n
     this.times.push(at)
     this.highest.push(revision > highest ? revision : highest)

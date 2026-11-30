@@ -1,11 +1,12 @@
 import { rm } from 'node:fs/promises'
+import { checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
-import { type HarnessRun, quantumMs, runHarness } from './harness.ts'
-import { type ClockReading, isSent, type RecordSink } from './history.ts'
+import { type HarnessRun, quantumMs, runHarnessInto } from './harness.ts'
+import { type ClockReading, isSent, type RecordSink, type RunEnd, tee } from './history.ts'
 import { linesOf, RecordWriter } from './record.ts'
 import { type Retained, type SettledVerdict, SettledVerifier } from './settled.ts'
 
-export interface LongRun extends Omit<HarnessRun, 'stopWhen' | 'sink'> {
+export interface LongRun extends Omit<HarnessRun, 'stopWhen'> {
   record: string
 }
 
@@ -22,11 +23,21 @@ export interface LongRunResult extends SettledVerdict {
   clockReadings: ClockReading[]
   finishMs: number
   record: string | undefined
+  recordFailure: string | undefined
 }
 
-export const backlogLimit = 10_000
+export const longestSliceAllowedMs = checkDeadlineMs / 5
 const sampleEveryMs = 60_000
 const mib = 2 ** 20
+
+async function failureOf(work: Promise<void>): Promise<Error | undefined> {
+  try {
+    await work
+    return undefined
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error))
+  }
+}
 
 export async function runLong({ record, ...run }: LongRun): Promise<LongRunResult> {
   const writer = new RecordWriter(record, quantumMs)
@@ -44,37 +55,33 @@ export async function runLong({ record, ...run }: LongRun): Promise<LongRunResul
       ...verifier.retained,
     })
   }
-  const sink: RecordSink = {
-    record(entry, moment) {
-      writer.record(entry, moment)
-      verifier.record(entry, moment)
+  const counter: RecordSink = {
+    record(entry) {
       if (isSent(entry)) operations[entry.kind] = (operations[entry.kind] ?? 0) + 1
     },
-    pause(pause) {
-      writer.pause(pause)
-      verifier.pause(pause)
-    },
-    end(end) {
-      writer.end(end)
-    },
-    async caughtUp() {
-      if (verifier.backlog > backlogLimit) await verifier.caughtUp()
-      await writer.caughtUp()
-    },
+    pause: () => undefined,
   }
   sample()
   const sampler = setInterval(sample, sampleEveryMs)
-  const history = await runHarness({ ...run, sink }).finally(async () => {
+  let end: RunEnd
+  try {
+    end = await runHarnessInto(run, tee(writer, verifier, counter))
+  } catch (error) {
+    const closeFailure = await failureOf(writer.close())
+    if (!closeFailure) throw error
+    const message = error instanceof Error ? error.message : String(error)
+    throw new AggregateError([error, closeFailure], `${message}, and closing the record failed too: ${closeFailure.message}`, { cause: error })
+  } finally {
     clearInterval(sampler)
-    await writer.close()
-  })
+  }
+  const recordFailure = (await failureOf(writer.close()))?.message
   const finishing = performance.now()
-  const verdict = await verifier.finish(history)
+  const verdict = await verifier.finish(end)
   const finishMs = Math.round(performance.now() - finishing)
   sample()
-  const clean = verdict.violations.length === 0
-  if (clean) await rm(record)
-  return { ...verdict, operations, samples, clockReadings: history.clockReadings, finishMs, record: clean ? undefined : record }
+  const keep = verdict.violations.length > 0 || recordFailure !== undefined
+  if (!keep) await rm(record)
+  return { ...verdict, operations, samples, clockReadings: end.clockReadings, finishMs, record: keep ? record : undefined, recordFailure }
 }
 
 export async function reverifyRecord(schema: Schema, file: string): Promise<SettledVerdict> {
@@ -85,7 +92,7 @@ export async function reverifyRecord(schema: Schema, file: string): Promise<Sett
     else if (line.kind === 'entry') verifier.record(line.entry, line.moment)
     else if (line.kind === 'pause') verifier.pause(line.pause)
     else return verifier.finish(line)
-    if (verifier.backlog > backlogLimit) await verifier.caughtUp()
+    await verifier.caughtUp()
   }
   throw new Error(`${file} is not a whole record: it has no end line`)
 }

@@ -9,10 +9,10 @@ import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import { catches, howCaught, type PlantedCatch, runCatch } from '../src/catches.ts'
-import { type HarnessRun, quantumMs, runHarness } from '../src/harness.ts'
-import { type History, HistoryCollector, type Operation, type RecordSink, serialize } from '../src/history.ts'
-import { backlogLimit } from '../src/long-run.ts'
-import { SettledVerifier } from '../src/settled.ts'
+import { type HarnessRun, quantumMs, runHarness, runHarnessInto } from '../src/harness.ts'
+import { type History, HistoryCollector, type Operation, serialize, tee } from '../src/history.ts'
+import { longestSliceAllowedMs } from '../src/long-run.ts'
+import { type SettledVerdict, SettledVerifier } from '../src/settled.ts'
 import { type CatchOutcome, type Verdict, verify } from '../src/verify.ts'
 import { expectCoverage, notApplyingToTheIndex } from './coverage.ts'
 import { replay } from './replay.ts'
@@ -36,26 +36,32 @@ async function expectTheSettledVerifierToAgree(history: History, verdict: Verdic
   expect({ violations, coverage }).toEqual(verdict)
 }
 
-async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun, 'groupMode' | 'clientsOverHttp'>): Promise<{ history: History } & Verdict> {
+async function aLiveRun(
+  options: Pick<HarnessRun, 'durationMs' | 'groupMode' | 'clientsOverHttp' | 'bugs'>,
+): Promise<{ seed: number; history: History; verdict: Verdict; settled: SettledVerdict }> {
   const seed = aSeed()
   const collected = new HistoryCollector()
   const live = new SettledVerifier(schema, quantumMs)
-  const sink: RecordSink = {
-    record(entry, moment) {
-      collected.record(entry)
-      live.record(entry, moment)
-    },
-    pause(pause) {
-      collected.pause(pause)
-      live.pause(pause)
-    },
-    async caughtUp() {
-      if (live.backlog > backlogLimit) await live.caughtUp()
-    },
-  }
-  const ran = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, sink, ...options })
-  const history = { ...ran, entries: collected.entries, pauses: collected.pauses }
-  const { violations, coverage } = verify(schema, history)
+  const ended = await runHarnessInto({ url: await aMigratedDatabase(), schema, seed, ...options }, tee(collected, live))
+  const history = { ...ended, entries: collected.entries, pauses: collected.pauses }
+  return { seed, history, verdict: verify(schema, history), settled: await live.finish(history) }
+}
+
+function expectTheLiveVerifierToAgree(name: string, history: History, verdict: Verdict, settled: SettledVerdict): void {
+  const { peakHeld, heldAtFinish, peakBacklog, longestSliceMs } = settled
+  console.info(
+    `the live settled verifier on ${name}, ${String(history.entries.length)} entries: ${JSON.stringify({ peakHeld, heldAtFinish, peakBacklog, longestSliceMs })}`,
+  )
+
+  expect({ violations: settled.violations, coverage: settled.coverage }).toEqual(verdict)
+  expect(peakHeld).toBeLessThan(history.entries.length / 5)
+  expect(heldAtFinish).toBeLessThan(history.entries.length / 100)
+  expect(longestSliceMs).toBeLessThan(longestSliceAllowedMs)
+}
+
+async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun, 'groupMode' | 'clientsOverHttp'>): Promise<{ history: History } & Verdict> {
+  const { seed, history, verdict, settled } = await aLiveRun({ durationMs: seconds * 1000, ...options })
+  const { violations, coverage } = verdict
   console.info(
     `clean run of ${String(seconds)} s with ${name} (seed ${String(seed)} picks the operations, the interleaving is the run's own): ${JSON.stringify(coverage)}`,
   )
@@ -64,15 +70,7 @@ async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun
     await writeFile(record, serialize(history))
     console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
   }
-  const settled = await live.finish(history)
-  const { peakHeld, heldAtFinish, peakBacklog, longestSliceMs } = settled
-  console.info(
-    `the live settled verifier on ${String(history.entries.length)} entries: ${JSON.stringify({ peakHeld, heldAtFinish, peakBacklog, longestSliceMs })}`,
-  )
-
-  expect({ violations: settled.violations, coverage: settled.coverage }).toEqual({ violations, coverage })
-  expect(peakHeld).toBeLessThan(history.entries.length / 5)
-  expect(heldAtFinish).toBeLessThan(history.entries.length / 100)
+  expectTheLiveVerifierToAgree(name, history, verdict, settled)
   return { history, violations, coverage }
 }
 
@@ -140,6 +138,13 @@ describe('the random harness', () => {
     const { outcome } = await aCatchRun(planted)
 
     expect(outcome, planted.bug).toMatchObject({ kind: 'caught' })
+  })
+
+  it("catches cache-no-revision with the live settled verifier fed the recorder's own moments, giving verify()'s violations", async () => {
+    const { history, verdict, settled } = await aLiveRun({ durationMs: 5000, bugs: ['cache-no-revision'] })
+
+    expect(verdict.violations.length).toBeGreaterThan(0)
+    expectTheLiveVerifierToAgree('cache-no-revision', history, verdict, settled)
   })
 
   it('catches cache-no-revision with clients over HTTP alone, so a wrong answer that comes back over HTTP is seen, and the settled verifier agrees', async () => {

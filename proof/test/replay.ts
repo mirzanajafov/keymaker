@@ -51,7 +51,7 @@ export async function heldAfterEach(schema: Schema, history: History): Promise<n
       continue
     }
     verifier.record(line.entry, line.moment)
-    await verifier.caughtUp()
+    await verifier.drained()
     held.push(verifier.held)
   }
   return held

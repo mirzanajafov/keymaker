@@ -3,7 +3,7 @@ import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type Change, formatSubject, formatTuple, type Revision, type Tuple, type Update } from '@keymaker/service/store/tuples'
 import { clockSlackMs } from './clock.ts'
-import type { CheckEntry, Entry, FailureEntry, Moment, Pause, RunEnd, WriteEntry } from './history.ts'
+import type { CheckEntry, Entry, FailureEntry, Moment, Pause, RecordSink, RunEnd, WriteEntry } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 import {
   answerViolation,
@@ -46,6 +46,8 @@ export interface Retained {
   effectiveChanges: number
   flips: number
   tuples: number
+  keptModels: number
+  keptMemberships: number
 }
 
 interface Ordered {
@@ -88,6 +90,7 @@ interface PairReplay {
 type Queued = { kind: 'entry'; entry: Entry; moment: Moment } | { kind: 'pause'; pause: Pause }
 
 const sliceMs = 5
+const backlogLimit = 10_000
 const modelsKept = 1024
 const neverAllowed: readonly Transition[] = [{ revision: 0n, allowed: false }]
 const phases = { clock: 0, failure: 1, freshness: 2, snapshot: 3, newEnemy: 4, watch: 5 }
@@ -124,7 +127,7 @@ function settledOrderViolation(write: WriteEntry, last: Revision): Violation {
   return { kind: 'failed', at: write.sentAt, message, operation: 'write', code: 'settled_order' }
 }
 
-export class SettledVerifier {
+export class SettledVerifier implements RecordSink {
   private readonly queue: Queued[] = []
   private queueHead = 0
   private readonly ordered: Ordered[] = []
@@ -181,10 +184,16 @@ export class SettledVerifier {
       effectiveChanges: this.effectiveChanges,
       flips: this.flips,
       tuples: this.interned.size,
+      keptModels: this.models.size,
+      keptMemberships: [...this.models.values()].reduce((sum, { model }) => sum + model.memberships, 0),
     }
   }
 
   async caughtUp(): Promise<void> {
+    if (this.backlog > backlogLimit) await this.drained()
+  }
+
+  async drained(): Promise<void> {
     while (this.draining) await this.draining
     if (this.failure) throw this.failure
   }
@@ -199,7 +208,7 @@ export class SettledVerifier {
   }
 
   async finish(end: RunEnd): Promise<SettledVerdict> {
-    await this.caughtUp()
+    await this.drained()
     const heldAtFinish = this.held
     this.settle(Infinity, true)
     const slackMs = clockSlackMs(end.clockReadings)

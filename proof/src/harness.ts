@@ -5,7 +5,7 @@ import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import { Random } from '@keymaker/service/test-support/random'
-import type { History, RecordedConsistency, RecordSink } from './history.ts'
+import type { History, RecordedConsistency, RecordSink, RunEnd } from './history.ts'
 import { Recorder } from './recorder.ts'
 import {
   aSubjectForTheLoops,
@@ -32,7 +32,6 @@ export interface HarnessRun {
   groupMode?: GroupMode
   clientsInProcess?: number
   clientsOverHttp?: number
-  sink?: RecordSink
 }
 
 export const quantumMs = 200
@@ -145,19 +144,21 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
   }
 }
 
-export async function runHarness({
-  url,
-  schema,
-  seed,
-  durationMs,
-  bugs = [],
-  stopWhen,
-  deadlineMs = checkDeadlineMs,
-  groupMode = 'index',
-  clientsInProcess = 8,
-  clientsOverHttp = 0,
-  sink,
-}: HarnessRun): Promise<History> {
+async function runRecorder(
+  {
+    url,
+    schema,
+    seed,
+    durationMs,
+    bugs = [],
+    stopWhen,
+    deadlineMs = checkDeadlineMs,
+    groupMode = 'index',
+    clientsInProcess = 8,
+    clientsOverHttp = 0,
+  }: HarnessRun,
+  sink: RecordSink | undefined,
+): Promise<Recorder> {
   const clients = clientsInProcess + clientsOverHttp
   const delays = new Random(seed ^ 0x5eed)
   let nextStall = Number.POSITIVE_INFINITY
@@ -223,5 +224,13 @@ export async function runHarness({
   } finally {
     await recorder.close()
   }
-  return recorder.history()
+  return recorder
+}
+
+export async function runHarness(run: HarnessRun): Promise<History> {
+  return (await runRecorder(run, undefined)).history()
+}
+
+export async function runHarnessInto(run: Omit<HarnessRun, 'stopWhen'>, sink: RecordSink): Promise<RunEnd> {
+  return (await runRecorder(run, sink)).end()
 }

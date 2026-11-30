@@ -5,7 +5,7 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
-import { runLong } from '../src/long-run.ts'
+import { longestSliceAllowedMs, runLong } from '../src/long-run.ts'
 import { expectCoverage, notApplyingToTheIndex } from './coverage.ts'
 import { positiveIntegerOf, required } from './e8.ts'
 
@@ -22,7 +22,7 @@ describe('E8, the long run', () => {
     async () => {
       const records = join(results, 'records')
       await mkdir(records, { recursive: true })
-      const { violations, coverage, operations, samples, clockReadings, longestSliceMs, peakBacklog, modelsRebuilt, finishMs, record } = await runLong({
+      const run = await runLong({
         url: await aMigratedDatabase(),
         schema,
         seed,
@@ -30,7 +30,9 @@ describe('E8, the long run', () => {
         record: join(records, `long-run-${String(seed)}.jsonl.gz`),
         ...clients,
       })
-      const verifier = { longestSliceMs: Math.round(longestSliceMs), peakBacklog, modelsRebuilt, finishMs }
+      const { violations, coverage, operations, samples, clockReadings, longestSliceMs, record, recordFailure } = run
+      const { peakBacklog, peakHeld, heldAtFinish, modelsRebuilt, revisionsReplayed, finishMs } = run
+      const verifier = { longestSliceMs: Math.round(longestSliceMs), peakBacklog, peakHeld, heldAtFinish, modelsRebuilt, revisionsReplayed, finishMs }
       const report = {
         commit: process.env.E8_COMMIT,
         seed,
@@ -43,12 +45,15 @@ describe('E8, the long run', () => {
         samples,
         verifier,
         record,
+        recordFailure,
       }
       await writeFile(join(results, 'long-run.json'), `${JSON.stringify(report, null, 2)}\n`)
       console.info(`long run of ${String(seconds)} s from seed ${String(seed)}: ${JSON.stringify({ operations, verifier, violations: violations.length })}`)
 
       expect(violations.slice(0, 5)).toEqual([])
       expectCoverage(coverage, notApplyingToTheIndex)
+      expect(longestSliceMs, 'a slice longer than a fifth of the check deadline could push the service past it').toBeLessThan(longestSliceAllowedMs)
+      expect(recordFailure).toBeUndefined()
     },
     (seconds + finishAllowanceSeconds) * 1000,
   )
