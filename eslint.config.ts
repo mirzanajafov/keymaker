@@ -32,6 +32,15 @@ export default defineConfig(
     rules: {
       'repo/no-comments': 'error',
       '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'AbortSignal',
+          property: 'timeout',
+          message:
+            "AbortSignal.any keeps every signal derived from a timeout signal alive in Node's gcPersistentSignals, so deadlines come from deadlineAfter.",
+        },
+      ],
     },
   },
   {
