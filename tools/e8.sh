@@ -31,12 +31,16 @@ driver_memory_stat() {
     awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }'
 }
 
-driver_node_rss() {
-  docker exec "$run-driver" sh -c 'for process in /proc/[0-9]*; do
-    grep -q "^Name:[[:space:]]*node\$" "$process/status" 2> /dev/null || continue
-    script=$(tr "\0" "\n" < "$process/cmdline" | sed -n 2p)
-    awk -v pid="$(basename "$process")" -v script="$(basename "$script")" "/^VmRSS:/ { printf \"node_%s_%s_rss_mib=%.0f \", pid, script, \$2 / 1024 }" "$process/status"
-  done' 2> /dev/null
+driver_process_rss() {
+  docker top "$run-driver" -o pid,rss,args 2> /dev/null |
+    awk 'NR > 1 {
+      label = $3
+      if (label ~ /(^|\/)node$/ && NF > 3) label = ($4 ~ /^\(/) ? substr($0, index($0, $4)) : $4
+      sub(/.*\//, "", label)
+      gsub(/[^A-Za-z0-9.-]+/, "_", label)
+      gsub(/^_+|_+$/, "", label)
+      printf "process_%s_%s_rss_mib=%.0f ", $1, label, $2 / 1024
+    }'
 }
 
 (
@@ -46,7 +50,7 @@ driver_node_rss() {
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
       "$(driver_memory_stat)" \
-      "$(driver_node_rss)"
+      "$(driver_process_rss)"
     sleep 60
   done
 ) >> "$out/samples.log" &
