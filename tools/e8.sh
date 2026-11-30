@@ -15,9 +15,16 @@ cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
 memory="${E8_MEMORY:-3g}"
 
+diagnosis=
+if [ -n "${E8_HEAP_SNAPSHOTS:-}" ]; then
+  diagnosis="heap snapshots at minutes $E8_HEAP_SNAPSHOTS stall the worker for seconds, so this run is a diagnosis and its verdict is not an E8 result"
+  echo "$diagnosis"
+fi
+
 lab=e8
 . tools/lab.sh
 lab_containers="$run-driver"
+if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
 driver_memory_stat() {
   docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
@@ -46,7 +53,7 @@ driver_node_rss() {
 
 git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-e8 --name "$run-driver" --memory "$memory" --network "$run" -v "$out:/results" \
   -e TEST_DATABASE_ADMIN_URL="$admin_url" -e E8_DRIVER="$driver" -e E8_COMMIT="$commit" -e E8_RESULTS=/results \
-  -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e NODE_OPTIONS \
+  -e E8_SEEDS -e E8_BUGS -e E8_LONG_SECONDS -e E8_LONG_SEED -e E8_HEAP_SNAPSHOTS -e NODE_OPTIONS \
   "$node_image" sh -c '
   set -e
   mkdir /work

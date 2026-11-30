@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { getHeapStatistics } from 'node:v8'
+import { getHeapStatistics, writeHeapSnapshot } from 'node:v8'
 import { checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type HarnessRun, quantumMs, runHarnessInto } from './harness.ts'
@@ -8,9 +8,15 @@ import { type ClockReading, isSent, type RecordSink, type RunEnd, tee } from './
 import { linesOf, RecordWriter } from './record.ts'
 import { type Retained, type SettledStats, type SettledVerdict, SettledVerifier } from './settled.ts'
 
+export interface HeapSnapshot {
+  atMinute: number
+  file: string
+}
+
 export interface LongRun extends Omit<HarnessRun, 'stopWhen'> {
   record: string
   samples: string
+  heapSnapshots: readonly HeapSnapshot[]
 }
 
 interface Sample extends Retained, SettledStats {
@@ -27,6 +33,11 @@ interface Sample extends Retained, SettledStats {
   operations: number
 }
 
+export interface HeapSnapshotFailure {
+  atMinute: number
+  message: string
+}
+
 export interface LongRunResult extends SettledVerdict {
   operations: Record<string, number>
   clockReadings: ClockReading[]
@@ -34,10 +45,11 @@ export interface LongRunResult extends SettledVerdict {
   record: string | undefined
   recordFailure: string | undefined
   samplesFailure: string | undefined
+  heapSnapshotFailures: HeapSnapshotFailure[]
 }
 
 export const longestSliceAllowedMs = checkDeadlineMs / 5
-const sampleEveryMs = 60_000
+const minuteMs = 60_000
 const mib = 2 ** 20
 
 function mibOf(bytes: number): number {
@@ -57,7 +69,7 @@ async function failureOf(work: Promise<void>): Promise<Error | undefined> {
   }
 }
 
-export async function runLong({ record, samples, ...run }: LongRun): Promise<LongRunResult> {
+export async function runLong({ record, samples, heapSnapshots, ...run }: LongRun): Promise<LongRunResult> {
   const writer = new RecordWriter(record, quantumMs)
   const verifier = new SettledVerifier(run.schema, quantumMs)
   const operations: Record<string, number> = {}
@@ -88,13 +100,26 @@ export async function runLong({ record, samples, ...run }: LongRun): Promise<Lon
       samplesFailure = messageOf(error)
     }
   }
+  const heapSnapshotFailures: HeapSnapshotFailure[] = []
+  const snapshot = ({ atMinute, file }: HeapSnapshot) => {
+    try {
+      writeHeapSnapshot(file)
+    } catch (error) {
+      heapSnapshotFailures.push({ atMinute, message: messageOf(error) })
+    }
+  }
   const counter: RecordSink = {
     record(entry) {
       if (isSent(entry)) operations[entry.kind] = (operations[entry.kind] ?? 0) + 1
     },
     pause: () => undefined,
   }
-  const sampler = setInterval(sample, sampleEveryMs)
+  const sampler = setInterval(sample, minuteMs)
+  const snapshots = heapSnapshots.map((due) =>
+    setTimeout(() => {
+      snapshot(due)
+    }, due.atMinute * minuteMs),
+  )
   let end: RunEnd
   try {
     sample()
@@ -105,6 +130,7 @@ export async function runLong({ record, samples, ...run }: LongRun): Promise<Lon
     throw new AggregateError([error, closeFailure], `${messageOf(error)}, and closing the record failed too: ${closeFailure.message}`, { cause: error })
   } finally {
     clearInterval(sampler)
+    for (const snapshot of snapshots) clearTimeout(snapshot)
   }
   const recordFailure = (await failureOf(writer.close()))?.message
   const finishing = performance.now()
@@ -121,6 +147,7 @@ export async function runLong({ record, samples, ...run }: LongRun): Promise<Lon
     record: keep ? record : undefined,
     recordFailure,
     samplesFailure,
+    heapSnapshotFailures,
   }
 }
 
