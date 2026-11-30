@@ -31,11 +31,19 @@ driver_memory_stat() {
     awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }'
 }
 
+driver_memory_events() {
+  docker exec "$run-driver" cat /sys/fs/cgroup/memory.events 2> /dev/null |
+    awk '{ printf "driver_events_%s=%s ", $1, $2 }'
+}
+
 driver_process_rss() {
   docker top "$run-driver" -o pid,rss,args 2> /dev/null |
     awk 'NR > 1 {
       label = $3
-      if (label ~ /(^|\/)node$/ && NF > 3) label = ($4 ~ /^\(/) ? substr($0, index($0, $4)) : $4
+      if (label ~ /(^|\/)node$/)
+        for (field = 4; field <= NF; field++)
+          if ($field == "--require" || $field == "-r") field++
+          else if ($field !~ /^-/) { label = $field; break }
       sub(/.*\//, "", label)
       gsub(/[^A-Za-z0-9.-]+/, "_", label)
       gsub(/^_+|_+$/, "", label)
@@ -45,11 +53,12 @@ driver_process_rss() {
 
 (
   while docker inspect "$run-postgres" > /dev/null 2>&1; do
-    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
       "$(driver_memory_stat)" \
+      "$(driver_memory_events)" \
       "$(driver_process_rss)"
     sleep 60
   done
