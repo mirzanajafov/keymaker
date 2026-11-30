@@ -18,14 +18,12 @@ import { Database } from '@keymaker/service/store/database'
 import { TupleStore } from '@keymaker/service/store/tuple-store'
 import { formatSubject, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
 import { Watch } from '@keymaker/service/watch/watch'
-import { DatabaseClock, preciseNow, type TimedReading } from './clock.ts'
-import type { Entry, ExpandQuestion, History, Operation, Pause, RecordedConsistency, Version } from './history.ts'
+import { clockSlackMs, DatabaseClock, preciseNow, type TimedReading } from './clock.ts'
+import type { Entry, ExpandQuestion, History, Moment, Operation, Pause, RecordedConsistency, Version, WriteEntry } from './history.ts'
 import { InProcess } from './in-process.ts'
 import { OverHttp, ServiceFailure } from './over-http.ts'
 import { Served } from './served.ts'
 import { apiConsistency, type Transport } from './transport.ts'
-
-type WriteEntry = Extract<Entry, { kind: 'write' }>
 
 export type Delay = (point: DelayPoint, detail: string) => Promise<boolean>
 
@@ -37,6 +35,7 @@ function codeOf(error: unknown): string {
 
 const clockReadEveryMs = 300_000
 const readLimit = 1000
+const recentKept = 20
 
 async function databaseTime(database: Database): Promise<TimedReading> {
   return database.transaction('read committed', async (connection) => {
@@ -57,6 +56,12 @@ export interface SystemOptions {
   sweepEveryMs?: number
   groupMode?: GroupMode
   overHttp?: readonly number[]
+  sink?: RecordSink
+}
+
+export interface RecordSink {
+  record(entry: Entry, moment: Moment): void
+  pause(pause: Pause): void
 }
 
 interface System {
@@ -91,12 +96,16 @@ class PauseLog {
   constructor(
     private readonly clock: DatabaseClock,
     private readonly delay: Delay,
+    private readonly sink: RecordSink | undefined,
   ) {}
 
   async pause(point: DelayPoint, detail: string): Promise<void> {
     const write = this.currentWrite.getStore()
     const startedAt = this.clock.now()
-    if ((await this.delay(point, detail)) && write !== undefined) this.pauses.push({ write, startedAt, endedAt: this.clock.now() })
+    if (!(await this.delay(point, detail)) || write === undefined) return
+    const pause = { write, startedAt, endedAt: this.clock.now() }
+    if (this.sink) this.sink.pause(pause)
+    else this.pauses.push(pause)
   }
 }
 
@@ -106,6 +115,7 @@ export class Recorder {
   readonly acknowledged: Revision[] = []
   private readonly startedAt: number
   private writes = 0
+  private readonly writesInFlight = new Map<number, number>()
 
   private readonly inProcess: Transport
 
@@ -115,6 +125,7 @@ export class Recorder {
     private readonly pauseLog: PauseLog,
     private readonly quantumMs: number,
     private readonly overHttp: HttpClients | undefined,
+    private readonly sink: RecordSink | undefined,
   ) {
     this.startedAt = clock.now()
     this.inProcess = new InProcess(system)
@@ -143,9 +154,9 @@ export class Recorder {
     database: Database,
     clock: DatabaseClock,
     schema: Schema,
-    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs, groupMode = 'index', overHttp = [] }: SystemOptions,
+    { bugs, quantumMs, delay, deadlineMs = checkDeadlineMs, world = [], sweepEveryMs, groupMode = 'index', overHttp = [], sink }: SystemOptions,
   ): Promise<Recorder> {
-    const pauseLog = new PauseLog(clock, delay)
+    const pauseLog = new PauseLog(clock, delay, sink)
     const planted = { bugs: new Set(bugs), pause: (point: DelayPoint, detail: string) => pauseLog.pause(point, detail) }
     const store = new TupleStore(database, planted)
     const snapshots = await Snapshots.load(store, quantumMs, planted)
@@ -173,7 +184,7 @@ export class Recorder {
       await consumer.stop()
       throw error
     }
-    const recorder = new Recorder(system, clock, pauseLog, quantumMs, httpClients)
+    const recorder = new Recorder(system, clock, pauseLog, quantumMs, httpClients, sink)
     if (worldAt !== undefined) {
       recorder.writes = worldWrite
       recorder.recordWrite({ id: worldWrite, client: -1, sentAt, ackAt, updates: world, revision: worldAt })
@@ -184,8 +195,9 @@ export class Recorder {
   async write(client: number, updates: Update[]): Promise<Revision | undefined> {
     const id = (this.writes += 1)
     const sentAt = this.clock.now()
+    this.writesInFlight.set(id, sentAt)
     try {
-      const revision = await this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates))
+      const revision = await this.pauseLog.currentWrite.run(id, () => this.via(client).write(updates)).finally(() => this.writesInFlight.delete(id))
       return this.recordWrite({ id, client, sentAt, ackAt: this.clock.now(), updates, revision })
     } catch (error) {
       this.failed(client, 'write', sentAt, error)
@@ -202,7 +214,7 @@ export class Recorder {
     const sentAt = this.clock.now()
     try {
       const { allowed, snapshot, chosenBy } = await this.via(client).check(question, consistency)
-      this.entries.push({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
+      this.keep({ kind: 'check', client, sentAt, ackAt: this.clock.now(), question, consistency, snapshot, chosenBy, allowed, version })
       return { allowed, snapshot }
     } catch (error) {
       this.failed(client, 'check', sentAt, error, consistency)
@@ -214,7 +226,7 @@ export class Recorder {
     const sentAt = this.clock.now()
     try {
       const { snapshot, tuples } = await this.via(client).read(filter, consistency, readLimit)
-      this.entries.push({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
+      this.keep({ kind: 'read', client, sentAt, ackAt: this.clock.now(), filter, snapshot, tuples })
     } catch (error) {
       this.failed(client, 'read', sentAt, error, consistency)
     }
@@ -224,7 +236,7 @@ export class Recorder {
     const sentAt = this.clock.now()
     try {
       const { snapshot, tree, truncated } = await this.via(client).expand(question, consistency)
-      this.entries.push({ kind: 'expand', client, sentAt, ackAt: this.clock.now(), question, snapshot, tree, truncated })
+      this.keep({ kind: 'expand', client, sentAt, ackAt: this.clock.now(), question, snapshot, tree, truncated })
     } catch (error) {
       this.failed(client, 'expand', sentAt, error, consistency)
     }
@@ -249,7 +261,7 @@ export class Recorder {
         const snapshot = decodeZookie(lookedUpAt).revision
         first ??= snapshot
         const more = cursor !== null
-        this.entries.push({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
+        this.keep({ kind: 'lookup', client, sentAt, ackAt: this.clock.now(), question, snapshot, first, after, limit, resourceIds, more })
         const last = resourceIds.at(-1)
         if (!more || last === undefined || (after !== undefined && last <= after)) return
         after = last
@@ -268,7 +280,7 @@ export class Recorder {
       const query = { after: encodeZookie({ epoch: this.system.snapshots.epoch, revision: after }), waitMs: String(waitMs) }
       const { page, woken } = await this.via(client).watch(query)
       const changes = page.changes.map(({ revision, op, tuple }) => ({ revision: decodeZookie(revision).revision, op, tuple: parseTuple(tuple) }))
-      this.entries.push({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: decodeZookie(page.next).revision, changes, woken })
+      this.keep({ kind: 'watch', client, sentAt, ackAt: this.clock.now(), after, next: decodeZookie(page.next).revision, changes, woken })
     } catch (error) {
       this.failed(client, 'watch', sentAt, error, { mode: 'at_exact_snapshot', zookie: after })
     }
@@ -284,6 +296,7 @@ export class Recorder {
     if (!answer?.allowed) return undefined
     const version = { document, zookie: answer.snapshot, checkStartedAt }
     this.versions.push(version)
+    if (this.sink) this.versions.splice(0, this.versions.length - recentKept)
     return version
   }
 
@@ -328,14 +341,24 @@ export class Recorder {
     await this.system.database.close()
   }
 
+  private keep(entry: Entry): void {
+    if (this.sink) this.sink.record(entry, this.momentOf(entry))
+    else this.entries.push(entry)
+  }
+
+  private momentOf({ ackAt }: Entry): Moment {
+    return { inFlightSince: Math.min(ackAt, ...this.writesInFlight.values()), slackMs: clockSlackMs(this.clock.readings) }
+  }
+
   private via(client: number): Transport {
     return this.overHttp?.ids.has(client) ? this.overHttp.transport : this.inProcess
   }
 
   private recordWrite(write: Omit<WriteEntry, 'kind'>): Revision {
     this.system.snapshots.noteCommitted(write.revision)
-    this.entries.push({ kind: 'write', ...write })
+    this.keep({ kind: 'write', ...write })
     this.acknowledged.push(write.revision)
+    this.acknowledged.splice(0, this.acknowledged.length - recentKept)
     return write.revision
   }
 
@@ -343,6 +366,6 @@ export class Recorder {
     const code = codeOf(error)
     const message = error instanceof Error ? error.message : String(error)
     const exactSnapshot = consistency?.mode === 'at_exact_snapshot' ? consistency.zookie : undefined
-    this.entries.push({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })
+    this.keep({ kind: 'failure', client, sentAt, ackAt: this.clock.now(), operation, code, message, exactSnapshot })
   }
 }

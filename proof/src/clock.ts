@@ -1,5 +1,7 @@
 import type { ClockReading } from './history.ts'
 
+const clockMarginMs = 2
+
 export interface TimedReading {
   before: number
   at: number
@@ -8,6 +10,19 @@ export interface TimedReading {
 
 export function preciseNow(): number {
   return performance.timeOrigin + performance.now()
+}
+
+export function clockSlackMs(readings: readonly ClockReading[]): number {
+  let longestRoundTripMs = 0
+  let largestMoveMs = 0
+  let lastOffsetMs: number | undefined
+  for (const reading of readings) {
+    if (!('offsetMs' in reading)) continue
+    longestRoundTripMs = Math.max(longestRoundTripMs, reading.roundTripMs)
+    if (lastOffsetMs !== undefined) largestMoveMs = Math.max(largestMoveMs, Math.abs(reading.offsetMs - lastOffsetMs))
+    lastOffsetMs = reading.offsetMs
+  }
+  return longestRoundTripMs + clockMarginMs + largestMoveMs
 }
 
 function offsetOf({ before, at, after }: TimedReading): number {

@@ -6,7 +6,7 @@ import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import { Random } from '@keymaker/service/test-support/random'
 import type { History, RecordedConsistency } from './history.ts'
-import { Recorder } from './recorder.ts'
+import { type RecordSink, Recorder } from './recorder.ts'
 import {
   aSubjectForTheLoops,
   allFolders,
@@ -32,9 +32,10 @@ export interface HarnessRun {
   groupMode?: GroupMode
   clientsInProcess?: number
   clientsOverHttp?: number
+  sink?: RecordSink
 }
 
-const quantumMs = 200
+export const quantumMs = 200
 type PauseRule = { chance: number; upToMs: number } | { everyMs: number; forMs: number }
 
 const pauses: Record<DelayPoint, PauseRule> = {
@@ -58,9 +59,8 @@ const sweeps = [
   { objectType: 'folder', objectIds: allFolders, permission: 'view' },
 ]
 
-function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
-  const recent = recorder.acknowledged.slice(-20)
-  return recent.length === 0 ? undefined : random.pick(recent)
+function recentRevision(random: Random, { acknowledged }: Recorder): bigint | undefined {
+  return acknowledged.length === 0 ? undefined : random.pick(acknowledged)
 }
 
 function randomConsistency(random: Random, recorder: Recorder): RecordedConsistency {
@@ -118,7 +118,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
   } else if (roll < 0.5) {
     await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
   } else if (roll < 0.78) {
-    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
+    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
@@ -156,6 +156,7 @@ export async function runHarness({
   groupMode = 'index',
   clientsInProcess = 8,
   clientsOverHttp = 0,
+  sink,
 }: HarnessRun): Promise<History> {
   const clients = clientsInProcess + clientsOverHttp
   const delays = new Random(seed ^ 0x5eed)
@@ -180,6 +181,7 @@ export async function runHarness({
       await sleep(delays.below(rule.upToMs))
       return true
     },
+    ...(sink ? { sink } : {}),
   })
   try {
     const deadline = Date.now() + durationMs

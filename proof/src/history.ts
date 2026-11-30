@@ -48,6 +48,14 @@ export type Entry =
   | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean | undefined })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
+export type WriteEntry = Extract<Entry, { kind: 'write' }>
+export type CheckEntry = Extract<Entry, { kind: 'check' }>
+export type ReadEntry = Extract<Entry, { kind: 'read' }>
+export type ExpandEntry = Extract<Entry, { kind: 'expand' }>
+export type LookupEntry = Extract<Entry, { kind: 'lookup' }>
+export type WatchEntry = Extract<Entry, { kind: 'watch' }>
+export type FailureEntry = Extract<Entry, { kind: 'failure' }>
+
 export interface Version {
   document: string
   zookie: Revision
@@ -60,6 +68,11 @@ export interface Pause {
   write: number
   startedAt: number
   endedAt: number
+}
+
+export interface Moment {
+  inFlightSince: number
+  slackMs: number
 }
 
 export interface History {
@@ -75,18 +88,26 @@ export interface History {
   overHttp: number[]
 }
 
-function revive(_key: string, value: unknown): unknown {
+export function revive(_key: string, value: unknown): unknown {
   if (typeof value === 'object' && value !== null && 'bigint' in value && typeof value.bigint === 'string' && Object.keys(value).length === 1)
     return BigInt(value.bigint)
   return value
 }
 
+export function isSent({ client }: Entry): boolean {
+  return client >= 0
+}
+
 export function operationsSent({ entries }: History): Entry[] {
-  return entries.filter(({ client }) => client >= 0)
+  return entries.filter(isSent)
+}
+
+export function replaceBigints(_key: string, value: unknown): unknown {
+  return typeof value === 'bigint' ? { bigint: value.toString() } : value
 }
 
 export function serialize(history: History): string {
-  return JSON.stringify(history, (_key, value: unknown) => (typeof value === 'bigint' ? { bigint: value.toString() } : value))
+  return JSON.stringify(history, replaceBigints)
 }
 
 function isHistory(value: unknown): value is History {

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { catches, howCaught, type PlantedCatch, runCatch } from '../src/catches.ts'
 import { type HarnessRun, runHarness } from '../src/harness.ts'
 import { type History, type Operation, serialize } from '../src/history.ts'
+import { replay } from './replay.ts'
 import { type CatchOutcome, type Verdict, verify } from '../src/verify.ts'
 import { expectCoverage, notApplyingToTheIndex } from './coverage.ts'
 
@@ -27,6 +28,12 @@ function aSeed(): number {
 
 const operationsOverHttp: Record<Operation, true> = { write: true, check: true, read: true, expand: true, lookup: true, watch: true }
 
+async function expectTheSettledVerifierToAgree(history: History, verdict: Verdict): Promise<void> {
+  const { violations, coverage } = await replay(schema, history)
+
+  expect({ violations, coverage }).toEqual(verdict)
+}
+
 async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun, 'groupMode' | 'clientsOverHttp'>): Promise<{ history: History } & Verdict> {
   const seed = aSeed()
   const history = await runHarness({ url: await aMigratedDatabase(), schema, seed, durationMs: seconds * 1000, ...options })
@@ -39,6 +46,7 @@ async function aCleanRun(name: string, seconds: number, options: Pick<HarnessRun
     await writeFile(record, serialize(history))
     console.info(`the run's record is in ${record}, and pnpm proof:reverify ${record} checks it again`)
   }
+  await expectTheSettledVerifierToAgree(history, { violations, coverage })
   return { history, violations, coverage }
 }
 
@@ -53,12 +61,13 @@ async function aCatchRun(
     const { by, atMs } = howCaught(outcome.by, history)
     console.info(`${bug}: ${what} after ${String(atMs)} ms by ${by}: ${outcome.by.message}`)
   }
+  await expectTheSettledVerifierToAgree(history, verify(schema, history))
   return { history, outcome }
 }
 
 describe('the random harness', () => {
   it.each(cleanRuns)(
-    'finds no violation in $seconds s with groups answered by $groupMode, with every coverage counter that applies above zero',
+    'finds no violation in $seconds s with groups answered by $groupMode, with every coverage counter that applies above zero and the settled verifier agreeing',
     async ({ groupMode, seconds, notApplying }) => {
       const { violations, coverage } = await aCleanRun(groupMode, seconds, { groupMode })
 
@@ -67,7 +76,7 @@ describe('the random harness', () => {
     },
   )
 
-  it('finds no violation in 15 s with 8 clients in process and 2 over HTTP, and verifies every kind of operation the HTTP clients sent', async () => {
+  it('finds no violation in 15 s with 8 clients in process and 2 over HTTP, verifies every kind of operation the HTTP clients sent, and the settled verifier agrees', async () => {
     const { history, violations, coverage } = await aCleanRun('index and HTTP', 15, { clientsOverHttp: 2 })
 
     expect(violations.slice(0, 5)).toEqual([])
@@ -101,13 +110,13 @@ describe('the random harness', () => {
     expect(performance.now() - started).toBeLessThan(15_000)
   })
 
-  it.each(catches)('catches $bug from a fresh seed', async (planted) => {
+  it.each(catches)('catches $bug from a fresh seed, and the settled verifier gives the same violations', async (planted) => {
     const { outcome } = await aCatchRun(planted)
 
     expect(outcome, planted.bug).toMatchObject({ kind: 'caught' })
   })
 
-  it('catches cache-no-revision with clients over HTTP alone, so a wrong answer that comes back over HTTP is seen', async () => {
+  it('catches cache-no-revision with clients over HTTP alone, so a wrong answer that comes back over HTTP is seen, and the settled verifier agrees', async () => {
     const { history, outcome } = await aCatchRun(
       { bug: 'cache-no-revision', capSeconds: 30, deadlineMs: checkDeadlineMs },
       { clientsInProcess: 0, clientsOverHttp: 4 },
