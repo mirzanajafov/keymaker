@@ -3,10 +3,27 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip, createGzip } from 'node:zlib'
-import { type Entry, isEntry, isRunEnd, type Moment, type Pause, type RecordSink, replaceBigints, revive, type RunEnd } from './history.ts'
+import {
+  type ClockReading,
+  type Entry,
+  isClockReading,
+  isEntry,
+  isRecordedEnd,
+  type Moment,
+  type Pause,
+  type RecordedEnd,
+  type RecordSink,
+  replaceBigints,
+  revive,
+  type RunEnd,
+} from './history.ts'
 
 export type RecordLine =
-  { kind: 'start'; quantumMs: number } | { kind: 'entry'; entry: Entry; moment: Moment } | { kind: 'pause'; pause: Pause } | ({ kind: 'end' } & RunEnd)
+  | { kind: 'start'; quantumMs: number }
+  | { kind: 'entry'; entry: Entry; moment: Moment }
+  | { kind: 'pause'; pause: Pause }
+  | { kind: 'clock'; reading: ClockReading }
+  | ({ kind: 'end' } & RecordedEnd)
 
 export class RecordWriter implements RecordSink {
   private readonly gzip = createGzip()
@@ -30,8 +47,12 @@ export class RecordWriter implements RecordSink {
     this.write({ kind: 'pause', pause })
   }
 
-  end({ startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp }: RunEnd): void {
-    this.write({ kind: 'end', startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp })
+  clock(reading: ClockReading): void {
+    this.write({ kind: 'clock', reading })
+  }
+
+  end({ startedAt, versions, quantumMs, cache, gc, lookup, overHttp }: RunEnd): void {
+    this.write({ kind: 'end', startedAt, versions, quantumMs, cache, gc, lookup, overHttp })
   }
 
   async caughtUp(): Promise<void> {
@@ -85,10 +106,12 @@ function recordLineOf(value: unknown): RecordLine | undefined {
       const pause = pauseOf(fields.pause)
       return pause ? { kind: 'pause', pause } : undefined
     }
+    case 'clock':
+      return isClockReading(fields.reading) ? { kind: 'clock', reading: fields.reading } : undefined
     case 'end': {
-      if (!isRunEnd(value)) return undefined
-      const { startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp } = value
-      return { kind: 'end', startedAt, versions, quantumMs, clockReadings, cache, gc, lookup, overHttp }
+      if (!isRecordedEnd(value)) return undefined
+      const { startedAt, versions, quantumMs, cache, gc, lookup, overHttp } = value
+      return { kind: 'end', startedAt, versions, quantumMs, cache, gc, lookup, overHttp }
     }
     default:
       return undefined

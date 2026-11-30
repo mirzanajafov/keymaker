@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { until } from '@keymaker/service/test-support/until'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { DatabaseClock, preciseNow, type TimedReading } from '../src/clock.ts'
+import type { ClockReading } from '../src/history.ts'
 
 const jumpMs = 3000
 const within = 5
@@ -51,6 +52,53 @@ describe("the recorder's database clock", () => {
 
     expect(clock.readings[1]).toMatchObject({ failure: 'connection terminated' })
     expect(clock.readings[2]).toHaveProperty('offsetMs')
+  })
+
+  it('hands each reading it keeps to its listener as it takes it, a failed one too', async () => {
+    let calls = 0
+    const handed: ClockReading[] = []
+    const clock = await DatabaseClock.start(
+      () => {
+        calls += 1
+        return calls === 2 ? Promise.reject(new Error('connection terminated')) : aDatabaseAhead(() => 0)()
+      },
+      10,
+      (reading) => {
+        handed.push(reading)
+      },
+    )
+    onTestFinished(() => clock.stop())
+
+    await until(() => Promise.resolve(clock.readings.length >= 3), 'a reading after the failed one')
+    await clock.stop()
+
+    expect(handed).toEqual(clock.readings)
+    expect(handed[1]).toMatchObject({ failure: 'connection terminated' })
+  })
+
+  it("keeps a listener's failure out of its timer, stops reading and reports the failure from stop()", async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    onTestFinished(() => {
+      process.off('unhandledRejection', onUnhandled)
+    })
+    let handed = 0
+    const clock = await DatabaseClock.start(
+      aDatabaseAhead(() => 0),
+      10,
+      () => {
+        handed += 1
+        if (handed === 2) throw new Error('the record is gone')
+      },
+    )
+
+    await until(() => Promise.resolve(handed >= 2), 'the second reading')
+    await sleep(50)
+
+    expect(clock.readings).toHaveLength(2)
+    await expect(clock.stop()).rejects.toThrow('the record is gone')
+    expect(unhandled).toEqual([])
   })
 
   it('takes one last reading when it finishes, so a jump since the reading before is measured', async () => {

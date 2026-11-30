@@ -135,7 +135,7 @@ export class Recorder {
   }
 
   static async start(url: string, schema: Schema, options: SystemOptions): Promise<Recorder> {
-    const { overHttp = [], deadlineMs = checkDeadlineMs } = options
+    const { overHttp = [], deadlineMs = checkDeadlineMs, sink } = options
     if (overHttp.length > 0 && deadlineMs !== checkDeadlineMs) {
       throw new Error(
         `clients over HTTP reach the served app's lookups and expands, which keep the service's ${String(checkDeadlineMs)} ms deadline, so a run with them can't take a deadline of ${String(deadlineMs)} ms`,
@@ -144,7 +144,13 @@ export class Recorder {
     const database = new Database(url, checkDeadlineMs)
     let clock: DatabaseClock | undefined
     try {
-      clock = await DatabaseClock.start(() => databaseTime(database), clockReadEveryMs)
+      clock = await DatabaseClock.start(
+        () => databaseTime(database),
+        clockReadEveryMs,
+        (reading) => {
+          sink?.clock?.(reading)
+        },
+      )
       return await Recorder.startOn(database, clock, schema, options)
     } catch (error) {
       await clock?.stop()
@@ -326,13 +332,17 @@ export class Recorder {
   }
 
   async close(): Promise<void> {
-    await this.clock.stop()
+    const clockFailure = await this.clock.stop().then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+    )
     await this.overHttp?.app.close()
     await this.system.watch.stop()
     await this.system.sweeper.stop()
     await this.system.consumer.stop()
     await this.system.database.close()
     this.sink.end?.(this.end())
+    if (clockFailure) throw clockFailure
   }
 
   async caughtUp(): Promise<void> {

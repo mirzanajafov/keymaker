@@ -34,17 +34,19 @@ export class DatabaseClock {
   private timer: NodeJS.Timeout | undefined
   private reading: Promise<void> | undefined
   private stopping: Promise<void> | undefined
+  private listenerFailure: Error | undefined
 
   private constructor(
     private readonly read: () => Promise<TimedReading>,
     private readonly everyMs: number,
     private readonly stampOffsetMs: number,
+    private readonly onReading: (reading: ClockReading) => void,
   ) {}
 
-  static async start(read: () => Promise<TimedReading>, everyMs: number): Promise<DatabaseClock> {
+  static async start(read: () => Promise<TimedReading>, everyMs: number, onReading: (reading: ClockReading) => void = () => undefined): Promise<DatabaseClock> {
     const first = await read()
-    const clock = new DatabaseClock(read, everyMs, offsetOf(first))
-    clock.record(first)
+    const clock = new DatabaseClock(read, everyMs, offsetOf(first), onReading)
+    clock.keep(clock.readingOf(first))
     clock.schedule()
     return clock
   }
@@ -70,26 +72,39 @@ export class DatabaseClock {
   private async halt(): Promise<void> {
     clearTimeout(this.timer)
     await this.reading
+    if (this.listenerFailure) throw this.listenerFailure
   }
 
   private schedule(): void {
     this.timer = setTimeout(() => {
-      this.reading = this.take().then(() => {
-        if (this.stopping === undefined) this.schedule()
-      })
+      this.reading = this.take().then(
+        () => {
+          if (this.stopping === undefined) this.schedule()
+        },
+        (error: unknown) => {
+          this.listenerFailure = error instanceof Error ? error : new Error(String(error))
+        },
+      )
     }, this.everyMs)
   }
 
   private async take(): Promise<void> {
+    let reading: ClockReading
     try {
-      this.record(await this.read())
+      reading = this.readingOf(await this.read())
     } catch (error) {
-      this.taken.push({ at: this.now(), failure: error instanceof Error ? error.message : String(error) })
+      reading = { at: this.now(), failure: error instanceof Error ? error.message : String(error) }
     }
+    this.keep(reading)
   }
 
-  private record(reading: TimedReading): void {
-    const at = (reading.before + reading.after) / 2 + this.stampOffsetMs
-    this.taken.push({ at, offsetMs: offsetOf(reading), roundTripMs: reading.after - reading.before })
+  private readingOf(timed: TimedReading): ClockReading {
+    const at = (timed.before + timed.after) / 2 + this.stampOffsetMs
+    return { at, offsetMs: offsetOf(timed), roundTripMs: timed.after - timed.before }
+  }
+
+  private keep(reading: ClockReading): void {
+    this.taken.push(reading)
+    this.onReading(reading)
   }
 }
