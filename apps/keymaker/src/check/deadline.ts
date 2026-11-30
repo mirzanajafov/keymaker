@@ -1,11 +1,7 @@
-export async function withDeadline<T>(ms: number, work: (deadline: AbortSignal) => Promise<T>): Promise<T> {
+export function deadlineAfter(ms: number): AbortSignal {
   const deadline = new AbortController()
-  const timer = setTimeout(() => {
+  setTimeout(() => {
     deadline.abort()
   }, ms).unref()
-  try {
-    return await work(deadline.signal)
-  } finally {
-    clearTimeout(timer)
-  }
+  return deadline.signal
 }

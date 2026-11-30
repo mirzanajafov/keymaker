@@ -1,5 +1,5 @@
 import { type Checker, checkDeadlineMs } from '../check/checker.ts'
-import { withDeadline } from '../check/deadline.ts'
+import { deadlineAfter } from '../check/deadline.ts'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import { refuseUnknownMember, typesLeadingTo } from '../schema/members.ts'
@@ -40,17 +40,16 @@ export class Lookup {
 
   async page({ resourceType, permission, subject }: LookupQuestion, snapshot: Revision, after: string | undefined, limit: number): Promise<string[]> {
     refuseUnknownMember(this.schema, resourceType, permission)
-    return withDeadline(this.deadlineMs, async (deadline) => {
-      const candidates = (await this.candidates(resourceType, subject, snapshot, deadline)).filter((id) => after === undefined || id > after).sort()
-      const found: string[] = []
-      for (let start = 0; start < candidates.length && found.length <= limit; start += confirmedPerBatch) {
-        const batch = candidates.slice(start, start + confirmedPerBatch)
-        const allowed = this.unchecked ? new Set(batch) : await this.checker.allowedAmong(resourceType, batch, permission, subject, snapshot, deadline)
-        this.stats.candidatesRefused += batch.length - allowed.size
-        found.push(...batch.filter((id) => allowed.has(id)))
-      }
-      return found.slice(0, limit + 1)
-    })
+    const deadline = deadlineAfter(this.deadlineMs)
+    const candidates = (await this.candidates(resourceType, subject, snapshot, deadline)).filter((id) => after === undefined || id > after).sort()
+    const found: string[] = []
+    for (let start = 0; start < candidates.length && found.length <= limit; start += confirmedPerBatch) {
+      const batch = candidates.slice(start, start + confirmedPerBatch)
+      const allowed = this.unchecked ? new Set(batch) : await this.checker.allowedAmong(resourceType, batch, permission, subject, snapshot, deadline)
+      this.stats.candidatesRefused += batch.length - allowed.size
+      found.push(...batch.filter((id) => allowed.has(id)))
+    }
+    return found.slice(0, limit + 1)
   }
 
   private async candidates(resourceType: string, subject: SubjectRef, snapshot: Revision, deadline: AbortSignal): Promise<string[]> {

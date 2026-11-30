@@ -7,7 +7,7 @@ import type { Rewrite, Schema } from '../schema/schema.ts'
 import { Histogram } from '../stats/histogram.ts'
 import type { CheckReads, HeldSubject } from '../store/check-reads.ts'
 import { formatSubject, type Revision, type SubjectRef } from '../store/tuples.ts'
-import { withDeadline } from './deadline.ts'
+import { deadlineAfter } from './deadline.ts'
 import { Gate } from './gate.ts'
 import { type Flight, InFlight } from './in-flight.ts'
 import { Lru } from './lru.ts'
@@ -266,14 +266,12 @@ export class Checker {
 
   async check(question: CheckQuestion, snapshot: Revision, { trace = false } = {}): Promise<CheckAnswer> {
     const { objectType, objectId, permission, subject } = question
-    return withDeadline(this.deadlineMs, async (deadline) => {
-      const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: !trace, deadline })
-      const traced: TraceNode[] | undefined = trace ? [] : undefined
-      const started = performance.now()
-      const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], rootOf(walk), 'any', traced)
-      this.evaluation.record(performance.now() - started)
-      return { allowed: allowed.has(objectId), trace: traced?.[0] }
-    })
+    const walk = this.startWalk(objectType, permission, subject, snapshot, { reusesAnswers: !trace, deadline: deadlineAfter(this.deadlineMs) })
+    const traced: TraceNode[] | undefined = trace ? [] : undefined
+    const started = performance.now()
+    const { allowed } = await this.evaluate(walk, objectType, permission, [objectId], rootOf(walk), 'any', traced)
+    this.evaluation.record(performance.now() - started)
+    return { allowed: allowed.has(objectId), trace: traced?.[0] }
   }
 
   async allowedAmong(
