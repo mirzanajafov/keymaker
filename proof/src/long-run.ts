@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises'
+import { getHeapStatistics } from 'node:v8'
 import { checkDeadlineMs } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type HarnessRun, quantumMs, runHarnessInto } from './harness.ts'
@@ -11,11 +12,15 @@ export interface LongRun extends Omit<HarnessRun, 'stopWhen'> {
 }
 
 export interface Sample extends Retained {
+  at: string
   atSeconds: number
   heapUsedMib: number
   heapTotalMib: number
   externalMib: number
   arrayBuffersMib: number
+  mallocedMib: number
+  peakMallocedMib: number
+  detachedContexts: number
   rssMib: number
   operations: number
 }
@@ -32,6 +37,10 @@ export interface LongRunResult extends SettledVerdict {
 export const longestSliceAllowedMs = checkDeadlineMs / 5
 const sampleEveryMs = 60_000
 const mib = 2 ** 20
+
+function mibOf(bytes: number): number {
+  return Math.round(bytes / mib)
+}
 
 async function failureOf(work: Promise<void>): Promise<Error | undefined> {
   try {
@@ -50,13 +59,18 @@ export async function runLong({ record, ...run }: LongRun): Promise<LongRunResul
   const samples: Sample[] = []
   const sample = () => {
     const { heapUsed, heapTotal, external, arrayBuffers, rss } = process.memoryUsage()
+    const heap = getHeapStatistics()
     samples.push({
+      at: new Date().toISOString(),
       atSeconds: Math.round((performance.now() - startedAt) / 1000),
-      heapUsedMib: Math.round(heapUsed / mib),
-      heapTotalMib: Math.round(heapTotal / mib),
-      externalMib: Math.round(external / mib),
-      arrayBuffersMib: Math.round(arrayBuffers / mib),
-      rssMib: Math.round(rss / mib),
+      heapUsedMib: mibOf(heapUsed),
+      heapTotalMib: mibOf(heapTotal),
+      externalMib: mibOf(external),
+      arrayBuffersMib: mibOf(arrayBuffers),
+      mallocedMib: mibOf(heap.malloced_memory),
+      peakMallocedMib: mibOf(heap.peak_malloced_memory),
+      detachedContexts: heap.number_of_detached_contexts,
+      rssMib: mibOf(rss),
       operations: Object.values(operations).reduce((sum, count) => sum + count, 0),
       ...verifier.retained,
     })

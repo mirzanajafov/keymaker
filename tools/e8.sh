@@ -18,14 +18,27 @@ lab=e8
 . tools/lab.sh
 lab_containers="$run-driver"
 
+driver_memory_stat() {
+  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
+    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }'
+}
+
+driver_node_rss() {
+  docker exec "$run-driver" sh -c 'for process in /proc/[0-9]*; do
+    grep -q "^Name:[[:space:]]*node\$" "$process/status" 2> /dev/null || continue
+    script=$(tr "\0" "\n" < "$process/cmdline" | sed -n 2p)
+    awk -v pid="$(basename "$process")" -v script="$(basename "$script")" "/^VmRSS:/ { printf \"node_%s_%s_rss_mib=%.0f \", pid, script, \$2 / 1024 }" "$process/status"
+  done' 2> /dev/null
+}
+
 (
   while docker inspect "$run-postgres" > /dev/null 2>&1; do
-    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" \
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
-      "$(docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
-        awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "%sdriver_%s_mib=%d", separator, $1, $2 / 1048576; separator = " " }')"
+      "$(driver_memory_stat)" \
+      "$(driver_node_rss)"
     sleep 60
   done
 ) >> "$out/samples.log" &
