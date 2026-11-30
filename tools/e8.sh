@@ -8,7 +8,8 @@ case "$driver" in
   catches | long-run) ;;
   *) echo "$usage"; exit 2 ;;
 esac
-mkdir -p "${3:?$usage}"
+[ ! -e "${3:?$usage}" ] || { echo "$3 already exists, and a run never writes into an earlier run's results"; exit 2; }
+mkdir -p "$3"
 out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")

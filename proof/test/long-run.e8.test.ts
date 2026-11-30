@@ -28,9 +28,10 @@ describe('E8, the long run', () => {
         seed,
         durationMs: seconds * 1000,
         record: join(records, `long-run-${String(seed)}.jsonl.gz`),
+        samples: join(results, 'samples.jsonl'),
         ...clients,
       })
-      const { violations, coverage, operations, samples, clockReadings, longestSliceMs, record, recordFailure } = run
+      const { violations, coverage, operations, clockReadings, longestSliceMs, record, recordFailure, samplesFailure } = run
       const { peakBacklog, peakHeld, heldAtFinish, modelsRebuilt, revisionsReplayed, finishMs } = run
       const verifier = { longestSliceMs: Math.round(longestSliceMs), peakBacklog, peakHeld, heldAtFinish, modelsRebuilt, revisionsReplayed, finishMs }
       const report = {
@@ -42,10 +43,10 @@ describe('E8, the long run', () => {
         coverage,
         clockReadings,
         violations: { count: violations.length, first: violations.slice(0, 5) },
-        samples,
         verifier,
         record,
         recordFailure,
+        samplesFailure,
       }
       await writeFile(join(results, 'long-run.json'), `${JSON.stringify(report, null, 2)}\n`)
       console.info(`long run of ${String(seconds)} s from seed ${String(seed)}: ${JSON.stringify({ operations, verifier, violations: violations.length })}`)
@@ -54,6 +55,7 @@ describe('E8, the long run', () => {
       expectCoverage(coverage, notApplyingToTheIndex)
       expect(longestSliceMs, 'a slice longer than a fifth of the check deadline could push the service past it').toBeLessThan(longestSliceAllowedMs)
       expect(recordFailure).toBeUndefined()
+      expect(samplesFailure).toBeUndefined()
     },
     (seconds + finishAllowanceSeconds) * 1000,
   )

@@ -30,13 +30,16 @@ import {
   watchViolation,
 } from './verify.ts'
 
-export interface SettledVerdict extends Verdict {
+export interface SettledStats {
   longestSliceMs: number
   peakBacklog: number
   peakHeld: number
-  heldAtFinish: number
   modelsRebuilt: number
   revisionsReplayed: number
+}
+
+export interface SettledVerdict extends Verdict, SettledStats {
+  heldAtFinish: number
 }
 
 export interface Retained {
@@ -189,6 +192,16 @@ export class SettledVerifier implements RecordSink {
     }
   }
 
+  get stats(): SettledStats {
+    return {
+      longestSliceMs: this.longestSliceMs,
+      peakBacklog: this.peakBacklog,
+      peakHeld: this.peakHeld,
+      modelsRebuilt: this.modelsRebuilt,
+      revisionsReplayed: this.revisionsReplayed,
+    }
+  }
+
   async caughtUp(): Promise<void> {
     if (this.backlog > backlogLimit) await this.drained()
   }
@@ -217,12 +230,8 @@ export class SettledVerifier implements RecordSink {
     return {
       violations: this.ordered.toSorted(inOrder).map(({ violation }) => violation),
       coverage: coverageOf(this.counted, end),
-      longestSliceMs: this.longestSliceMs,
-      peakBacklog: this.peakBacklog,
-      peakHeld: this.peakHeld,
+      ...this.stats,
       heldAtFinish,
-      modelsRebuilt: this.modelsRebuilt,
-      revisionsReplayed: this.revisionsReplayed,
     }
   }
 
