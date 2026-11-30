@@ -13,6 +13,9 @@ export interface LongRun extends Omit<HarnessRun, 'stopWhen'> {
 export interface Sample extends Retained {
   atSeconds: number
   heapUsedMib: number
+  heapTotalMib: number
+  externalMib: number
+  arrayBuffersMib: number
   rssMib: number
   operations: number
 }
@@ -46,10 +49,13 @@ export async function runLong({ record, ...run }: LongRun): Promise<LongRunResul
   const startedAt = performance.now()
   const samples: Sample[] = []
   const sample = () => {
-    const { heapUsed, rss } = process.memoryUsage()
+    const { heapUsed, heapTotal, external, arrayBuffers, rss } = process.memoryUsage()
     samples.push({
       atSeconds: Math.round((performance.now() - startedAt) / 1000),
       heapUsedMib: Math.round(heapUsed / mib),
+      heapTotalMib: Math.round(heapTotal / mib),
+      externalMib: Math.round(external / mib),
+      arrayBuffersMib: Math.round(arrayBuffers / mib),
       rssMib: Math.round(rss / mib),
       operations: Object.values(operations).reduce((sum, count) => sum + count, 0),
       ...verifier.retained,

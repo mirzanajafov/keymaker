@@ -20,10 +20,12 @@ lab_containers="$run-driver"
 
 (
   while docker inspect "$run-postgres" > /dev/null 2>&1; do
-    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" \
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" \
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
-      "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)"
+      "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
+      "$(docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat 2> /dev/null |
+        awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "%sdriver_%s_mib=%d", separator, $1, $2 / 1048576; separator = " " }')"
     sleep 60
   done
 ) >> "$out/samples.log" &
