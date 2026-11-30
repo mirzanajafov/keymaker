@@ -12,6 +12,7 @@ export class RecordWriter implements RecordSink {
   private readonly gzip = createGzip()
   private readonly written: Promise<void>
   private failure: Error | undefined
+  private drain: Promise<void> | undefined
 
   constructor(file: string, quantumMs: number) {
     this.written = pipeline(this.gzip, createWriteStream(file))
@@ -34,13 +35,20 @@ export class RecordWriter implements RecordSink {
   }
 
   async caughtUp(): Promise<void> {
-    if (this.gzip.writableNeedDrain) await once(this.gzip, 'drain')
+    if (this.gzip.writableNeedDrain) await this.drained()
     if (this.failure) throw this.failure
   }
 
   async close(): Promise<void> {
     this.gzip.end()
     await this.written
+  }
+
+  private drained(): Promise<void> {
+    this.drain ??= once(this.gzip, 'drain').then(() => {
+      this.drain = undefined
+    })
+    return this.drain
   }
 
   private write(line: RecordLine): void {

@@ -7,7 +7,7 @@ import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Revision } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { type CheckEntry, type ClockReading, type Entry, type RecordedConsistency, replaceBigints, type Version } from '../src/history.ts'
 import { reverifyRecord } from '../src/long-run.ts'
 import { RecordWriter } from '../src/record.ts'
@@ -265,6 +265,22 @@ describe('a streamed record', () => {
     expect(violations).toMatchObject([{ property: 'answer' }])
     expect(coverage.writesThatWaited).toBe(1)
     expect({ violations, coverage }).toEqual(verify(schema, history))
+  })
+
+  it('lets every client waiting for the drain share one wait, so twenty of them warn of no listener leak', async () => {
+    const writer = new RecordWriter(join(directory, 'run.jsonl.gz'), 200)
+    const warnings: string[] = []
+    const warned = ({ name }: Error) => warnings.push(name)
+    process.on('warning', warned)
+    onTestFinished(() => {
+      process.off('warning', warned)
+    })
+    for (let id = 1; id <= 5000; id += 1) writer.record(aWrite(BigInt(id), id, id + 1), { inFlightSince: Infinity, slackMs: 3 })
+
+    await Promise.all(Array.from({ length: 20 }, () => writer.caughtUp()))
+    await writer.close()
+
+    expect(warnings).not.toContain('MaxListenersExceededWarning')
   })
 
   it('refuses a line that is not well formed, such as an entry without its moment', async () => {
