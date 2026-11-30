@@ -1,4 +1,5 @@
 import { checkDeadlineMs, maxDepth } from '../check/checker.ts'
+import { deadlineAfter } from '../check/deadline.ts'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import { memberOf, refuseUnknownMember } from '../schema/members.ts'
@@ -49,7 +50,7 @@ export class Expander {
 
   async expand(objectType: string, objectId: string, permission: string, snapshot: Revision): Promise<Expansion> {
     refuseUnknownMember(this.schema, objectType, permission)
-    const deadline = AbortSignal.timeout(this.deadlineMs)
+    const deadline = deadlineAfter(this.deadlineMs)
     const run: Run = { snapshot, deadline, left: maxExpandNodes, truncated: false, shared: new Map(), reads: new Map() }
     const tree = await this.member(run, objectType, objectId, permission, new Set())
     return { tree, truncated: run.truncated }

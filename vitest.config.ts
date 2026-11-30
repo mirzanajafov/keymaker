@@ -7,6 +7,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
+          execArgv: ['--expose-gc'],
           include: ['apps/*/test/**/*.test.ts', 'proof/test/**/*.test.ts', 'bench/test/**/*.test.ts', 'tools/test/*.test.ts'],
           exclude: [...configDefaults.exclude, '**/*.db.test.ts', '**/*.harness.test.ts', '**/*.spicedb.test.ts', '**/*.e8.test.ts'],
         },
