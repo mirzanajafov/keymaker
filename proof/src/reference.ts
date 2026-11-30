@@ -87,6 +87,12 @@ export class ReferenceModel {
   objectsOf(type: string): string[] {
     return [...(this.objects.get(type) ?? [])]
   }
+
+  get memberships(): number {
+    let count = 0
+    for (const members of this.memberSets.values()) count += members.size
+    return count
+  }
 }
 
 export function evaluate(schema: Schema, tuples: readonly StoredTuple[]): ReferenceModel {

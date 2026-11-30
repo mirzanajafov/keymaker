@@ -3,7 +3,7 @@ import type { PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type HarnessRun, runHarness } from './harness.ts'
 import type { History } from './history.ts'
-import { type CatchOutcome, judgeCatch, settledPart, type Symptom, type Violation, verify } from './verify.ts'
+import { agedPart, type CatchOutcome, judgeCatch, type Symptom, type Violation, verify } from './verify.ts'
 
 export interface PlantedCatch {
   bug: PlantedBug
@@ -51,7 +51,7 @@ export async function runCatch(
     durationMs: capMs,
     bugs: [bug],
     deadlineMs,
-    stopWhen: (sofar) => judgeCatch(verify(schema, settledPart(sofar)).violations, symptom).kind !== 'missed',
+    stopWhen: (sofar) => judgeCatch(verify(schema, agedPart(sofar)).violations, symptom).kind !== 'missed',
     ...clients,
   })
   return { history, outcome: judgeCatch(verify(schema, history).violations, symptom) }

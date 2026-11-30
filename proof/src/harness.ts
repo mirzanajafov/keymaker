@@ -5,7 +5,7 @@ import type { DelayPoint, PlantedBug } from '@keymaker/service/planted/planted'
 import type { Schema } from '@keymaker/service/schema/schema'
 import type { Tuple, Update } from '@keymaker/service/store/tuples'
 import { Random } from '@keymaker/service/test-support/random'
-import type { History, RecordedConsistency } from './history.ts'
+import type { History, RecordedConsistency, RecordSink, RunEnd } from './history.ts'
 import { Recorder } from './recorder.ts'
 import {
   aSubjectForTheLoops,
@@ -34,7 +34,7 @@ export interface HarnessRun {
   clientsOverHttp?: number
 }
 
-const quantumMs = 200
+export const quantumMs = 200
 type PauseRule = { chance: number; upToMs: number } | { everyMs: number; forMs: number }
 
 const pauses: Record<DelayPoint, PauseRule> = {
@@ -58,9 +58,8 @@ const sweeps = [
   { objectType: 'folder', objectIds: allFolders, permission: 'view' },
 ]
 
-function recentRevision(random: Random, recorder: Recorder): bigint | undefined {
-  const recent = recorder.acknowledged.slice(-20)
-  return recent.length === 0 ? undefined : random.pick(recent)
+function recentRevision(random: Random, { acknowledged }: Recorder): bigint | undefined {
+  return acknowledged.length === 0 ? undefined : random.pick(acknowledged)
 }
 
 function randomConsistency(random: Random, recorder: Recorder): RecordedConsistency {
@@ -118,7 +117,7 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
   } else if (roll < 0.5) {
     await Promise.all(sweeps.map((kind) => sweep(recorder, random, client, kind)))
   } else if (roll < 0.78) {
-    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions.slice(-20)) : undefined
+    const version = random.chance(0.4) && recorder.versions.length > 0 ? random.pick(recorder.versions) : undefined
     if (version) {
       const question = { objectType: 'document', objectId: version.document, permission: 'view', subject: randomSubject(random) }
       await recorder.check(client, question, { mode: 'at_least_as_fresh', zookie: version.zookie }, version)
@@ -145,18 +144,21 @@ async function step(recorder: Recorder, random: Random, client: number, sent: Se
   }
 }
 
-export async function runHarness({
-  url,
-  schema,
-  seed,
-  durationMs,
-  bugs = [],
-  stopWhen,
-  deadlineMs = checkDeadlineMs,
-  groupMode = 'index',
-  clientsInProcess = 8,
-  clientsOverHttp = 0,
-}: HarnessRun): Promise<History> {
+async function runRecorder(
+  {
+    url,
+    schema,
+    seed,
+    durationMs,
+    bugs = [],
+    stopWhen,
+    deadlineMs = checkDeadlineMs,
+    groupMode = 'index',
+    clientsInProcess = 8,
+    clientsOverHttp = 0,
+  }: HarnessRun,
+  sink: RecordSink | undefined,
+): Promise<Recorder> {
   const clients = clientsInProcess + clientsOverHttp
   const delays = new Random(seed ^ 0x5eed)
   let nextStall = Number.POSITIVE_INFINITY
@@ -180,6 +182,7 @@ export async function runHarness({
       await sleep(delays.below(rule.upToMs))
       return true
     },
+    ...(sink ? { sink } : {}),
   })
   try {
     const deadline = Date.now() + durationMs
@@ -206,7 +209,10 @@ export async function runHarness({
       await Promise.all(
         Array.from({ length: clients }, async (_, client) => {
           const random = new Random(seed * 31 + client + 1)
-          while (Date.now() < deadline && !stopped) await step(recorder, random, client, sent)
+          while (Date.now() < deadline && !stopped) {
+            await step(recorder, random, client, sent)
+            await recorder.caughtUp()
+          }
         }),
       )
     } finally {
@@ -214,8 +220,17 @@ export async function runHarness({
       clearTimeout(rebuilds)
     }
     if (stopCheckFailure) throw stopCheckFailure
-    return await recorder.finish()
+    await recorder.finish()
   } finally {
     await recorder.close()
   }
+  return recorder
+}
+
+export async function runHarness(run: HarnessRun): Promise<History> {
+  return (await runRecorder(run, undefined)).history()
+}
+
+export async function runHarnessInto(run: Omit<HarnessRun, 'stopWhen'>, sink: RecordSink): Promise<RunEnd> {
+  return (await runRecorder(run, sink)).end()
 }

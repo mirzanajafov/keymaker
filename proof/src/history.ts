@@ -48,6 +48,14 @@ export type Entry =
   | (Timed & { kind: 'watch'; after: Revision; next: Revision; changes: Change[]; woken: boolean | undefined })
   | (Timed & { kind: 'failure'; operation: Operation; code: string; message: string; exactSnapshot: Revision | undefined })
 
+export type WriteEntry = Extract<Entry, { kind: 'write' }>
+export type CheckEntry = Extract<Entry, { kind: 'check' }>
+export type ReadEntry = Extract<Entry, { kind: 'read' }>
+export type ExpandEntry = Extract<Entry, { kind: 'expand' }>
+export type LookupEntry = Extract<Entry, { kind: 'lookup' }>
+export type WatchEntry = Extract<Entry, { kind: 'watch' }>
+export type FailureEntry = Extract<Entry, { kind: 'failure' }>
+
 export interface Version {
   document: string
   zookie: Revision
@@ -75,18 +83,113 @@ export interface History {
   overHttp: number[]
 }
 
-function revive(_key: string, value: unknown): unknown {
+export type RunEnd = Omit<History, 'entries' | 'pauses'>
+
+export interface Moment {
+  inFlightSince: number
+  slackMs: number
+}
+
+export interface RecordSink {
+  record(entry: Entry, moment: Moment): void
+  pause(pause: Pause): void
+  end?(end: RunEnd): void
+  caughtUp?(): Promise<void>
+}
+
+export class HistoryCollector implements RecordSink {
+  readonly entries: Entry[] = []
+  readonly pauses: Pause[] = []
+
+  record(entry: Entry): void {
+    this.entries.push(entry)
+  }
+
+  pause(pause: Pause): void {
+    this.pauses.push(pause)
+  }
+}
+
+export function tee(...sinks: RecordSink[]): RecordSink {
+  return {
+    record(entry, moment) {
+      for (const sink of sinks) sink.record(entry, moment)
+    },
+    pause(pause) {
+      for (const sink of sinks) sink.pause(pause)
+    },
+    end(end) {
+      for (const sink of sinks) sink.end?.(end)
+    },
+    async caughtUp() {
+      for (const sink of sinks) await sink.caughtUp?.()
+    },
+  }
+}
+
+type FieldKind = 'number' | 'bigint' | 'boolean' | 'string' | 'object' | 'array'
+
+const entryFields: Record<Entry['kind'], Record<string, FieldKind>> = {
+  write: { id: 'number', updates: 'array', revision: 'bigint' },
+  check: { question: 'object', consistency: 'object', snapshot: 'bigint', allowed: 'boolean' },
+  read: { filter: 'object', snapshot: 'bigint', tuples: 'array' },
+  expand: { question: 'object', snapshot: 'bigint', tree: 'object', truncated: 'boolean' },
+  lookup: { question: 'object', snapshot: 'bigint', first: 'bigint', limit: 'number', resourceIds: 'array', more: 'boolean' },
+  watch: { after: 'bigint', next: 'bigint', changes: 'array' },
+  failure: { operation: 'string', code: 'string', message: 'string' },
+}
+
+function isKind(value: unknown, kind: FieldKind): boolean {
+  if (kind === 'array') return Array.isArray(value)
+  if (kind === 'object') return typeof value === 'object' && value !== null
+  return typeof value === kind
+}
+
+function hasShape(value: unknown, shape: Record<string, FieldKind>): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const fields: Record<string, unknown> = { ...value }
+  return Object.entries(shape).every(([field, kind]) => isKind(fields[field], kind))
+}
+
+export function isEntry(value: unknown): value is Entry {
+  if (typeof value !== 'object' || value === null || !('kind' in value)) return false
+  const shape = Object.entries(entryFields).find(([kind]) => kind === value.kind)?.[1]
+  return shape !== undefined && hasShape(value, { client: 'number', sentAt: 'number', ackAt: 'number', ...shape })
+}
+
+export function isRunEnd(value: unknown): value is RunEnd {
+  return hasShape(value, {
+    startedAt: 'number',
+    versions: 'array',
+    quantumMs: 'number',
+    clockReadings: 'array',
+    cache: 'object',
+    gc: 'object',
+    lookup: 'object',
+    overHttp: 'array',
+  })
+}
+
+export function revive(_key: string, value: unknown): unknown {
   if (typeof value === 'object' && value !== null && 'bigint' in value && typeof value.bigint === 'string' && Object.keys(value).length === 1)
     return BigInt(value.bigint)
   return value
 }
 
+export function isSent({ client }: Entry): boolean {
+  return client >= 0
+}
+
 export function operationsSent({ entries }: History): Entry[] {
-  return entries.filter(({ client }) => client >= 0)
+  return entries.filter(isSent)
+}
+
+export function replaceBigints(_key: string, value: unknown): unknown {
+  return typeof value === 'bigint' ? { bigint: value.toString() } : value
 }
 
 export function serialize(history: History): string {
-  return JSON.stringify(history, (_key, value: unknown) => (typeof value === 'bigint' ? { bigint: value.toString() } : value))
+  return JSON.stringify(history, replaceBigints)
 }
 
 function isHistory(value: unknown): value is History {
@@ -95,7 +198,9 @@ function isHistory(value: unknown): value is History {
   return (
     ['entries', 'versions', 'pauses', 'clockReadings', 'overHttp'].every((field) => Array.isArray(fields[field])) &&
     ['startedAt', 'quantumMs'].every((field) => typeof fields[field] === 'number') &&
-    ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null)
+    ['cache', 'gc', 'lookup'].every((field) => typeof fields[field] === 'object' && fields[field] !== null) &&
+    Array.isArray(fields.entries) &&
+    fields.entries.every(isEntry)
   )
 }
 

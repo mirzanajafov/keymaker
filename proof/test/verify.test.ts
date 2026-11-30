@@ -6,7 +6,7 @@ import type { Change } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
 import { describe, expect, it } from 'vitest'
 import type { ClockReading, Entry, Operation } from '../src/history.ts'
-import { judgeCatch, settledPart, verify } from '../src/verify.ts'
+import { agedPart, judgeCatch, verify } from '../src/verify.ts'
 import { aHistoryOf } from './histories.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
@@ -117,8 +117,8 @@ describe('a planted run', () => {
   it('leaves a refusal out of the stop check until the write above it has had time to be acknowledged', () => {
     const sofar = aHistoryOf([aWrite(1n, 10), aRefusalOf(1n, 30)])
 
-    expect(settledPart(sofar).entries.map(({ kind }) => kind)).toEqual(['write'])
-    expect(judgeCatch(verify(schema, settledPart(sofar)).violations, 'violation')).toEqual({ kind: 'missed' })
+    expect(agedPart(sofar).entries.map(({ kind }) => kind)).toEqual(['write'])
+    expect(judgeCatch(verify(schema, agedPart(sofar)).violations, 'violation')).toEqual({ kind: 'missed' })
   })
 
   it('is missed when nothing went wrong', () => {
