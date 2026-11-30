@@ -38,7 +38,7 @@ export default defineConfig(
           object: 'AbortSignal',
           property: 'timeout',
           message:
-            "AbortSignal.any keeps every signal derived from a timeout signal alive in Node's gcPersistentSignals, so deadlines come from deadlineAfter.",
+            "AbortSignal.any keeps each source that carries a timeout in Node's gcPersistentSignals and passes the flag to what it returns, so deadlines come from deadlineAfter.",
         },
       ],
     },
