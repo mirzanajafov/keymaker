@@ -9,3 +9,9 @@ export async function noteWrite(pool: pg.Pool, sandbox: string, writtenAt: strin
     [sandbox, writtenAt, epoch, String(revision)],
   )
 }
+
+export function fresher(one: string, other: string): string {
+  const [first, second] = [decodeZookie(one), decodeZookie(other)]
+  const ahead = first.epoch === second.epoch ? first.revision >= second.revision : first.epoch > second.epoch
+  return ahead ? one : other
+}

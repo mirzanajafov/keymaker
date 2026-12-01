@@ -6,6 +6,7 @@ import { Documents } from '../src/server/documents.ts'
 import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
 import type { Sandbox } from '../src/server/sandboxes.ts'
 import { type Person, seedDocuments } from '../src/server/seed.ts'
+import { noteWrite } from '../src/server/written.ts'
 import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
@@ -102,6 +103,18 @@ describe("the demo's documents", () => {
 
     expect(opened?.readable).toBeUndefined()
     expect(opened?.view).toMatchObject({ allowed: false, trace: { type: 'document', relation: 'view', allowed: [] } })
+  })
+
+  it("checks a document at least as fresh as the sandbox's newest write too, so access shared after its newest version shows at once", async () => {
+    const demo = await aDemo()
+    const { token, sandbox: beforeTheShare } = await aSandbox(demo)
+    const writtenAt = await demo.keymaker.write([{ op: 'touch', tuple: `document:${beforeTheShare.id}/notes#viewer@user:${beforeTheShare.id}/charlie` }])
+    await noteWrite(demo.pool, beforeTheShare.id, writtenAt)
+    const afterTheShare = await demo.sandboxes.ofSession(token)
+    if (afterTheShare === undefined) throw new Error('the session should still reach its sandbox')
+
+    expect((await demo.documents.open(acting(afterTheShare, 'charlie'), 'notes'))?.readable?.title).toBe('Notes')
+    expect((await demo.documents.open(acting(beforeTheShare, 'charlie'), 'notes'))?.view.allowed).toBe(false)
   })
 
   it("finds a document by its name only among the session's own sandbox's documents", async () => {

@@ -4,6 +4,7 @@ import { subjectIn } from './names.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { isPerson, type Person } from './seed.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
+import { fresher } from './written.ts'
 
 export interface SharedDocument {
   name: string
@@ -141,10 +142,10 @@ export class Documents {
     const [newest] = newestFirst
     if (newest === undefined) return undefined
     if (newest.body === null) throw new Error(`the newest version of ${name} came without its body`)
-    const asFreshAsNewest: Consistency = { mode: 'at_least_as_fresh', zookie: newest.zookie }
-    const view = await this.keymaker.check(documentQuestion(reader, name, 'view'), asFreshAsNewest, { trace: true })
+    const asFreshAsBoth: Consistency = { mode: 'at_least_as_fresh', zookie: fresher(newest.zookie, reader.writtenAt) }
+    const view = await this.keymaker.check(documentQuestion(reader, name, 'view'), asFreshAsBoth, { trace: true })
     if (!view.allowed) return { view, readable: undefined }
-    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsNewest)
+    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsBoth)
     const readable = { title: newest.title, folder: newest.folder, body: newest.body, canEdit: edit.allowed, versions: newestFirst.map(versionOf) }
     return { view, readable }
   }
