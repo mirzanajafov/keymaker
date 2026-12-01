@@ -207,6 +207,19 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([])
   })
 
+  it('answers busy when a row it has to end stays locked, not only when the lock does', async () => {
+    const { sandboxes, url } = await aDemo(1)
+    await sandboxes.open()
+    await aMinutePasses(url)
+    const holder = new pg.Client(url)
+    await holder.connect()
+    onTestFinished(() => holder.end())
+    await holder.query('BEGIN')
+    await holder.query('SELECT id FROM demo.sandboxes FOR UPDATE')
+
+    await expect(sandboxes.open()).rejects.toBeInstanceOf(SandboxesBusy)
+  })
+
   it("deletes the tuples on every object the sandbox recorded, not only on the seed's", async () => {
     const { sandboxes, keymaker, url } = await aDemo()
     const token = await sandboxes.open()

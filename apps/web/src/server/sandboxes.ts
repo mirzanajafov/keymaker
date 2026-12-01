@@ -31,17 +31,6 @@ export class SandboxesBusy extends Error {}
 
 export const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
 
-async function takeLock(client: pg.PoolClient): Promise<void> {
-  try {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
-  } catch (error) {
-    if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
-      throw new SandboxesBusy(`the sandboxes lock stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
-    }
-    throw error
-  }
-}
-
 export class Sandboxes {
   constructor(
     private readonly pool: pg.Pool,
@@ -144,7 +133,7 @@ export class Sandboxes {
     try {
       await client.query('BEGIN')
       await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
-      await takeLock(client)
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
       const result = await work(client)
       await client.query('COMMIT')
       return result
@@ -153,6 +142,9 @@ export class Sandboxes {
         () => false,
         () => true,
       )
+      if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
+        throw new SandboxesBusy(`a lock the sandboxes need stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
+      }
       throw error
     } finally {
       client.release(broken)
