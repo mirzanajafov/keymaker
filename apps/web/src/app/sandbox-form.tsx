@@ -2,11 +2,12 @@
 
 import { useActionState } from 'react'
 import type { Notice } from '../server/desk.ts'
+import { keymakerUnavailable } from './notices.ts'
 
 const notices: Record<Notice, string> = {
   busy: 'The demo is busy right now. Try again in a moment.',
   'too-many-opens': 'This address has opened as many sandboxes as an hour allows. Try again later.',
-  'keymaker-unavailable': 'Keymaker is not answering right now. Try again in a moment.',
+  'keymaker-unavailable': keymakerUnavailable,
 }
 
 export function SandboxForm({ action, label, className }: { action: () => Promise<Notice>; label: string; className?: string }) {

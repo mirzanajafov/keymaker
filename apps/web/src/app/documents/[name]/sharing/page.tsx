@@ -9,17 +9,15 @@ import { type DocumentSharing, sharedRelations, type SharingNotice } from '../..
 import { ActionForm } from '../../../action-form.tsx'
 import { changeSharing, moveDocument } from '../../../actions.ts'
 import { Bar } from '../../../bar.tsx'
+import { documentNotices } from '../../../notices.ts'
 import { SubjectOptions } from '../../../subject-options.tsx'
 
 export const dynamic = 'force-dynamic'
 
 const notices: Record<SharingNotice, string> = {
+  ...documentNotices,
   invalid: 'Pick a relation and a person or group of this sandbox, or one of its folders.',
-  unknown: 'This document is no longer in your sandbox, perhaps after a reset in another tab.',
-  refused: 'The person you act as can no longer edit this document.',
   'folder-refused': "The person you act as can't edit that folder, so can't move the document into it.",
-  busy: 'Another change to this document is still running. Try again in a moment.',
-  'keymaker-unavailable': 'Keymaker is not answering right now. Try again in a moment.',
 }
 
 function AccessLine({ access: { person, granted, banned } }: { access: PersonsAccess }) {
@@ -47,7 +45,7 @@ function Panel({ document, sharing }: { document: string; sharing: DocumentShari
       <h1>Sharing {sharing.title}</h1>
       <section>
         <h2>Who can view, and why</h2>
-        <p className="notice">From one Expand of the document's view permission, at least as fresh as this sandbox's newest write.</p>
+        <p className="notice">From one Expand of the document's view permission, at the same snapshot as its tuples below.</p>
         <ul className="people">
           {sharing.access.people.map((access) => (
             <AccessLine key={access.person} access={access} />
@@ -134,7 +132,8 @@ export default async function SharingPage({ params }: { params: Promise<{ name: 
         {sharing === 'refused' ? (
           <>
             <h1>Sharing {name}</h1>
-            <p className="no-access">Only an editor sees and changes who has access, and {personNames[sandbox.actingAs]} can't edit this document.</p>
+            <p className="no-access">{personNames[sandbox.actingAs]} can't edit this document, so can't see or change its sharing.</p>
+            <p className="notice">Group membership changes who has access too, and anyone in this sandbox can edit a group.</p>
           </>
         ) : (
           <Panel document={name} sharing={sharing} />

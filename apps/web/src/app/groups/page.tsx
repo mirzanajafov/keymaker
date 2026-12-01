@@ -7,6 +7,7 @@ import { currentSandbox } from '../../server/session.ts'
 import { ActionForm } from '../action-form.tsx'
 import { changeMembers, createGroup } from '../actions.ts'
 import { Bar } from '../bar.tsx'
+import { keymakerUnavailable } from '../notices.ts'
 import { SubjectOptions } from '../subject-options.tsx'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ const notices: Record<GroupNotice, string> = {
   invalid: "A group's name is 1 to 40 lowercase letters, digits and dashes, and a member is a person or a group of this sandbox.",
   unknown: 'This group is no longer in your sandbox, perhaps after a reset in another tab.',
   exists: 'This sandbox already has a group by that name.',
-  'keymaker-unavailable': 'Keymaker is not answering right now. Try again in a moment.',
+  'keymaker-unavailable': keymakerUnavailable,
 }
 
 const labelOf = (member: Subject): string => (member.type === 'user' ? personNames[member.person] : `group ${member.group}`)
@@ -31,7 +32,8 @@ export default async function GroupsPage() {
       <Bar sandbox={sandbox} now={new Date()} />
       <main>
         <h1>Groups</h1>
-        <p className="notice">Each group's members, from Read at least as fresh as this sandbox's newest write. Groups can hold groups, and may loop.</p>
+        <p className="notice">Each group's members, from one snapshot. Groups may hold groups, and may loop.</p>
+        <p className="notice">Anyone in this sandbox can edit any group, and that changes who can view what is shared with it.</p>
         {groups.map((group) => (
           <section key={group.name}>
             <h2>{group.name}</h2>
