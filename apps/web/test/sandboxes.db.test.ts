@@ -4,10 +4,10 @@ import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
-import { describe, expect, it, onTestFinished } from 'vitest'
-import { Keymaker, type TupleUpdate } from '../src/server/keymaker.ts'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
 import { migrateDemo } from '../src/server/migrations.ts'
-import { hashOf, Sandboxes } from '../src/server/sandboxes.ts'
+import { hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedObjects, seedTuples } from '../src/server/seed.ts'
 
 const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
@@ -29,6 +29,15 @@ class LosingTheAnswer extends Keymaker {
   override async write(updates: readonly TupleUpdate[]): Promise<string> {
     await super.write(updates)
     throw new Error('the seed was written, but its answer was lost')
+  }
+}
+
+class HeldReads extends Keymaker {
+  readonly held = Promise.withResolvers<undefined>()
+
+  override async tuplesOn(filter: ObjectFilter): Promise<string[]> {
+    await this.held.promise
+    return super.tuplesOn(filter)
   }
 }
 
@@ -129,6 +138,35 @@ describe("the demo's sandboxes", () => {
 
     expect(await tuplesOf(keymaker, failed.id)).toEqual([])
     expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${failed.id}'`)).toEqual([])
+  })
+
+  it('holds the lock only for its own short transaction, never while it waits on keymaker', async () => {
+    const { pool, keymakerUrl, url } = await aDemo()
+    const keymaker = new HeldReads(keymakerUrl, serviceToken)
+    const sandboxes = new Sandboxes(pool, keymaker, 1)
+    await sandboxes.open()
+
+    const evicting = sandboxes.open()
+    await vi.waitFor(async () => {
+      expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NOT NULL')).toHaveLength(1)
+    })
+
+    expect(await queryRows(url, "SELECT pg_try_advisory_xact_lock(hashtext('demo.sandboxes')) AS free")).toEqual([{ free: true }])
+    keymaker.held.resolve(undefined)
+    await evicting
+    expect(await queryRows(url, 'SELECT count(*)::int AS remaining FROM demo.sandboxes')).toEqual([{ remaining: 1 }])
+  })
+
+  it('answers busy instead of waiting on a lock that stays taken', async () => {
+    const { sandboxes, url } = await aDemo()
+    const holder = new pg.Client(url)
+    await holder.connect()
+    onTestFinished(() => holder.end())
+    await holder.query('BEGIN')
+    await holder.query("SELECT pg_advisory_xact_lock(hashtext('demo.sandboxes'))")
+
+    await expect(sandboxes.open()).rejects.toBeInstanceOf(SandboxesBusy)
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([])
   })
 
   it("deletes the tuples on every object the sandbox recorded, not only on the seed's", async () => {

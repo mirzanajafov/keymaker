@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type pg from 'pg'
+import pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
 import { isPerson, type Person, seedObjects, seedTuples } from './seed.ts'
 
@@ -15,6 +15,8 @@ export const lifeLimitSeconds = 24 * 3600
 export const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
 const sandboxesLock = 'demo.sandboxes'
+const lockWaitMs = 2000
+const lockNotAvailable = '55P03'
 
 interface SandboxRow {
   id: string
@@ -24,7 +26,22 @@ interface SandboxRow {
   stale: boolean
 }
 
+export class SandboxesBusy extends Error {
+  constructor(cause: unknown) {
+    super(`the sandboxes lock stayed taken for ${String(lockWaitMs)} ms`, { cause })
+  }
+}
+
 export const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
+
+async function takeLock(client: pg.PoolClient): Promise<void> {
+  try {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
+  } catch (error) {
+    if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) throw new SandboxesBusy(error)
+    throw error
+  }
+}
 
 export class Sandboxes {
   constructor(
@@ -36,21 +53,24 @@ export class Sandboxes {
   async open(): Promise<string> {
     const token = randomBytes(32).toString('base64url')
     const id = randomBytes(6).toString('base64url')
-    await this.inTransaction(async (client) => {
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
-      const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes')
-      const overLimit = (counted[0]?.live ?? 0) - this.liveLimit + 1
-      if (overLimit > 0) {
-        const { rows: idlest } = await client.query<{ id: string }>('SELECT id FROM demo.sandboxes ORDER BY last_request_at, id LIMIT $1', [overLimit])
-        for (const victim of idlest) await this.remove(client, victim.id)
-      }
+    const victims = await this.underLock(async (client) => {
+      const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
+      const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
+      const { rows: ended } = await client.query<{ id: string }>(
+        `UPDATE demo.sandboxes SET ended_at = now()
+          WHERE id IN (SELECT id FROM demo.sandboxes WHERE ended_at IS NULL ORDER BY last_request_at, id LIMIT $1)
+          RETURNING id`,
+        [overLimit],
+      )
       await client.query('INSERT INTO demo.sandboxes (id, session_hash) VALUES ($1, $2)', [id, hashOf(token)])
       const objects = seedObjects(id)
       await client.query(
         'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
         [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
       )
+      return ended.map((victim) => victim.id)
     })
+    for (const victim of victims) await this.remove(victim)
     await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
     return token
   }
@@ -59,7 +79,8 @@ export class Sandboxes {
     const { rows } = await this.pool.query<SandboxRow>(
       `SELECT id, acting_as, created_at, last_request_at, last_request_at < now() - make_interval(secs => $4) AS stale
          FROM demo.sandboxes
-        WHERE session_hash = $1 AND last_request_at > now() - make_interval(secs => $2) AND created_at > now() - make_interval(secs => $3)`,
+        WHERE session_hash = $1 AND ended_at IS NULL
+          AND last_request_at > now() - make_interval(secs => $2) AND created_at > now() - make_interval(secs => $3)`,
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
@@ -77,16 +98,19 @@ export class Sandboxes {
   }
 
   async reset(token: string): Promise<string> {
-    await this.inTransaction(async (client) => {
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
-      const { rows } = await client.query<{ id: string }>('SELECT id FROM demo.sandboxes WHERE session_hash = $1', [hashOf(token)])
-      for (const { id } of rows) await this.remove(client, id)
+    const ended = await this.underLock(async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        'UPDATE demo.sandboxes SET ended_at = now() WHERE session_hash = $1 AND ended_at IS NULL RETURNING id',
+        [hashOf(token)],
+      )
+      return rows.map((row) => row.id)
     })
+    for (const id of ended) await this.remove(id)
     return this.open()
   }
 
-  private async remove(client: pg.PoolClient, id: string): Promise<void> {
-    const { rows: objects } = await client.query<ObjectFilter>(
+  private async remove(id: string): Promise<void> {
+    const { rows: objects } = await this.pool.query<ObjectFilter>(
       'SELECT object_type AS "objectType", object_id AS "objectId" FROM demo.sandbox_objects WHERE sandbox_id = $1',
       [id],
     )
@@ -94,16 +118,19 @@ export class Sandboxes {
     for (let start = 0; start < tuples.length; start += largestWrite) {
       await this.keymaker.write(tuples.slice(start, start + largestWrite).map((tuple) => ({ op: 'delete', tuple })))
     }
-    await client.query('DELETE FROM demo.sandboxes WHERE id = $1', [id])
+    await this.pool.query('DELETE FROM demo.sandboxes WHERE id = $1', [id])
   }
 
-  private async inTransaction(work: (client: pg.PoolClient) => Promise<void>): Promise<void> {
+  private async underLock<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect()
     let broken = false
     try {
       await client.query('BEGIN')
-      await work(client)
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
+      await takeLock(client)
+      const result = await work(client)
       await client.query('COMMIT')
+      return result
     } catch (error) {
       broken = await client.query('ROLLBACK').then(
         () => false,

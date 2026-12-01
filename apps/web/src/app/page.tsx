@@ -5,7 +5,10 @@ import { Bar } from './bar.tsx'
 
 export const dynamic = 'force-dynamic'
 
-export default async function FrontPage() {
+const busyNotice = <p className="notice">The demo is busy right now. Try again in a moment.</p>
+
+export default async function FrontPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const busy = (await searchParams).busy !== undefined
   const token = await sessionToken()
   const sandbox = token === undefined ? undefined : await demoSandboxes().ofSession(token)
 
@@ -21,6 +24,7 @@ export default async function FrontPage() {
           In a sandbox of your own you share and revoke documents in a small company, see the walk behind every answer, and replay the race that an app loses
           when it skips the consistency token.
         </p>
+        {busy && busyNotice}
         {token !== undefined && (
           <p className="notice">Your last sandbox has ended. It went quiet for 2 hours, reached 24 hours, or made room for another visitor.</p>
         )}
@@ -35,6 +39,7 @@ export default async function FrontPage() {
     <>
       <Bar sandbox={sandbox} now={new Date()} />
       <main>
+        {busy && busyNotice}
         <h1>Your company</h1>
         <p>
           Four people work here. Alice owns the plans folder, and plans-2027 sits inside it. Bob is in eng-backend, a group inside eng, and Charlie is in eng.
