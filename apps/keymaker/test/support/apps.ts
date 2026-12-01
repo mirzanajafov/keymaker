@@ -1,6 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { onTestFinished } from 'vitest'
 import { createApp } from '../../src/bootstrap.ts'
+import { defaultCacheCapacities } from '../../src/check/checker.ts'
 import type { Config } from '../../src/config.ts'
 import { documentsSchemaFile } from '../../src/schema/documents.ts'
 
@@ -19,6 +20,7 @@ export function aConfig(url: string, overrides: Partial<Config> = {}): Config {
     gcSweepMs: 60_000,
     checkCaches: true,
     checkDedup: true,
+    cacheCapacities: defaultCacheCapacities,
     groupMode: 'index',
     ...overrides,
   }

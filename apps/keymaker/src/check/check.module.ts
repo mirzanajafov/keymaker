@@ -40,8 +40,9 @@ export class CheckModule {
     indexFullReadTimeoutMs,
     checkCaches,
     checkDedup,
+    cacheCapacities,
     groupMode,
-  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'checkDedup' | 'groupMode'>): DynamicModule {
+  }: Pick<Config, 'schemaFile' | 'quantumMs' | 'indexFullReadTimeoutMs' | 'checkCaches' | 'checkDedup' | 'cacheCapacities' | 'groupMode'>): DynamicModule {
     return {
       module: CheckModule,
       global: true,
@@ -57,7 +58,7 @@ export class CheckModule {
         {
           provide: Checker,
           useFactory: (schema: Schema, reads: CheckReads, planted: Planted, consumer: IndexConsumer) =>
-            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches, dedup: checkDedup, groupMode }),
+            new Checker(schema, reads, planted, consumer.index, { caches: checkCaches, dedup: checkDedup, groupMode, capacities: cacheCapacities }),
           inject: [SCHEMA, CheckReads, PLANTED, IndexConsumer],
         },
       ],

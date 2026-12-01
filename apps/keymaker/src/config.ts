@@ -1,3 +1,4 @@
+import { type CacheCapacities, defaultCacheCapacities } from './check/checker.ts'
 import { documentsSchemaFile } from './schema/documents.ts'
 
 export const groupModes = ['index', 'walk', 'cte'] as const
@@ -18,20 +19,22 @@ export interface Config {
   gcSweepMs: number
   checkCaches: boolean
   checkDedup: boolean
+  cacheCapacities: CacheCapacities
   groupMode: GroupMode
 }
 
 const shortestServiceToken = 32
 const shortestGcWindowInQuanta = 2
+const largestCacheCapacity = 10_000_000
+const cacheSettings = ['CHECK_DEDUP', 'ANSWER_CACHE_ENTRIES', 'SHARED_READ_CACHE_SUBJECTS']
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const serviceToken = readRequired(env, 'SERVICE_TOKEN')
   if (serviceToken.length < shortestServiceToken) throw new Error(`SERVICE_TOKEN must be at least ${String(shortestServiceToken)} characters`)
   const quantumMs = readInteger(env, 'QUANTUM_MS', defaultQuantumMs, 1, 3_600_000)
   const checkCaches = readSwitch(env, 'CHECK_CACHES')
-  if (!checkCaches && env.CHECK_DEDUP !== undefined && env.CHECK_DEDUP !== '') {
-    throw new Error('CHECK_DEDUP only applies with the check caches on, and CHECK_CACHES is off')
-  }
+  const cacheSettingWithoutCaches = checkCaches ? undefined : cacheSettings.find((name) => env[name] !== undefined && env[name] !== '')
+  if (cacheSettingWithoutCaches !== undefined) throw new Error(`${cacheSettingWithoutCaches} only applies with the check caches on, and CHECK_CACHES is off`)
   return {
     port: readInteger(env, 'PORT', 3160, 1, 65_535),
     databaseUrl: readRequired(env, 'DATABASE_URL'),
@@ -44,6 +47,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     gcSweepMs: readInteger(env, 'GC_SWEEP_MS', 60_000, 50, 3_600_000),
     checkCaches,
     checkDedup: checkCaches && readSwitch(env, 'CHECK_DEDUP'),
+    cacheCapacities: {
+      answers: readInteger(env, 'ANSWER_CACHE_ENTRIES', defaultCacheCapacities.answers, 1, largestCacheCapacity),
+      sharedReads: readInteger(env, 'SHARED_READ_CACHE_SUBJECTS', defaultCacheCapacities.sharedReads, 1, largestCacheCapacity),
+    },
     groupMode: readGroupMode(env),
   }
 }

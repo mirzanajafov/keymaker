@@ -354,6 +354,19 @@ describe('the HTTP API', () => {
     expect(Object.keys(off.body)).toEqual(['checks', 'database', 'groupIndex', 'checkSnapshots', 'eventLoopDelay', 'cpuMicros', 'heapUsedBytes'])
   })
 
+  it('holds no more answers than the configured answer cache allows', async () => {
+    const url = await aMigratedDatabase()
+    await aStore(url).write([create('document:roadmap#viewer@user:bob'), create('document:plans#viewer@user:bob')])
+    const app = await anApp(url, { cacheCapacities: { answers: 1, sharedReads: 200_000 } })
+
+    for (const resource of ['document:roadmap', 'document:plans']) {
+      const check = { resource, permission: 'view', subject: 'user:bob', consistency: { mode: 'fully_consistent' } }
+      expect(await call(app, '/v1/check', check)).toMatchObject({ status: 200, body: { allowed: true } })
+    }
+
+    expect(await getFrom(app, '/internal/stats')).toMatchObject({ status: 200, body: { checks: { occupancy: { answerEntries: 1 } } } })
+  })
+
   it('answers 400 for a body that is not JSON', async () => {
     const app = await anAppOnAnEmptyDatabase()
 

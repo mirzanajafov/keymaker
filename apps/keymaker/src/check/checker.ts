@@ -129,7 +129,7 @@ interface CheckerOptions {
 export const checkDeadlineMs = 5000
 export const maxDepth = 64
 const queriesPerCheck = 8
-export const cacheCapacities: CacheCapacities = { answers: 100_000, sharedReads: 200_000 }
+export const defaultCacheCapacities: CacheCapacities = { answers: 100_000, sharedReads: 200_000 }
 const longestCachedList = 1000
 
 export function nodeKey(type: string, id: string, relation: string): string {
@@ -231,7 +231,7 @@ export class Checker {
     private readonly reads: CheckReads,
     private readonly planted: Planted,
     groups: GroupIndex,
-    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index', capacities = cacheCapacities }: CheckerOptions = {},
+    { deadlineMs = checkDeadlineMs, caches = true, dedup = true, groupMode = 'index', capacities = defaultCacheCapacities }: CheckerOptions = {},
   ) {
     this.answers = new Lru<boolean>(capacities.answers)
     this.sharedReads = new Lru<HeldSubject[]>(
