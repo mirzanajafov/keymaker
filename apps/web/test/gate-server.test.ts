@@ -67,10 +67,11 @@ describe("the gate's forwarding", () => {
     expect((await fetch(await aGateToAClosedPort())).status).toBe(502)
   })
 
-  it('still answers 502 when the upstream refuses the connection while a request body streams in', async () => {
+  it('answers 502 for a request that sent half its body and never ended it while Next is unreachable', async () => {
     const gate = new URL(await aGateToAClosedPort())
     const status = await new Promise<number | undefined>((resolve, reject) => {
-      const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(1024 * 1024) } }, (answer) => {
+      const half = Buffer.alloc(512 * 1024)
+      const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(2 * half.length) } }, (answer) => {
         resolve(answer.statusCode)
         answer.resume()
       })
@@ -78,7 +79,7 @@ describe("the gate's forwarding", () => {
       onTestFinished(() => {
         post.destroy()
       })
-      post.write(Buffer.alloc(64 * 1024))
+      post.write(half)
     })
 
     expect(status).toBe(502)
