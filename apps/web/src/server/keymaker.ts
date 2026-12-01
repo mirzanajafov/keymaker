@@ -15,6 +15,7 @@ export class Keymaker {
   constructor(
     private readonly url: string,
     private readonly serviceToken: string,
+    private readonly timeoutMs = callTimeoutMs,
   ) {}
 
   async write(updates: readonly TupleUpdate[]): Promise<string> {
@@ -38,20 +39,35 @@ export class Keymaker {
     const timeout = new AbortController()
     const timer = setTimeout(() => {
       timeout.abort()
-    }, callTimeoutMs)
+    }, this.timeoutMs)
+    let response: Response
+    let text: string
     try {
-      const response = await fetch(`${this.url}${path}`, {
+      response = await fetch(`${this.url}${path}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.serviceToken}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal: timeout.signal,
       })
-      const answer: unknown = await response.json()
-      if (!response.ok) throw new Error(`keymaker answered ${path} with ${String(response.status)}: ${failureOf(answer)}`)
-      return answer
+      text = await response.text()
+    } catch (error) {
+      const failure = timeout.signal.aborted ? `did not answer ${path} within ${String(this.timeoutMs)} ms` : `could not be reached for ${path}`
+      throw new Error(`keymaker ${failure}`, { cause: error })
     } finally {
       clearTimeout(timer)
     }
+    const answer = parsed(text)
+    if (!response.ok) throw new Error(`keymaker answered ${path} with ${String(response.status)}: ${failureOf(answer)}`)
+    if (answer === undefined) throw new Error(`keymaker answered ${path} with ${String(response.status)} and a body that is not JSON`)
+    return answer
+  }
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
   }
 }
 
@@ -68,5 +84,5 @@ function isStrings(value: unknown): value is string[] {
 
 function failureOf(answer: unknown): string {
   if (typeof answer === 'object' && answer !== null && 'code' in answer && 'message' in answer) return `${String(answer.code)}, ${String(answer.message)}`
-  return 'no error body'
+  return 'a body that is not a keymaker error'
 }
