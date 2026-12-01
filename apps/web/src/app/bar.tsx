@@ -17,6 +17,7 @@ export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
         <Link href="/">Your company</Link>
         <Link href="/shared">Shared with me</Link>
         <Link href="/groups">Groups</Link>
+        <Link href="/race">Race</Link>
       </nav>
       <form action={actAs} className="acting">
         <span>Acting as</span>

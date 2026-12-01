@@ -3,22 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { type CheckAnswer, type ExpandNode, Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { type DocumentSharing, Sharing } from '../src/server/sharing.ts'
-import { acting, aDemo, afterItsWrites, aSandbox, type Demo, RefusingWrites, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
-
-class HoldingItsFirstWrite extends Keymaker {
-  readonly writing = Promise.withResolvers<undefined>()
-  readonly released = Promise.withResolvers<undefined>()
-  private holding = true
-
-  override async write(updates: readonly TupleUpdate[]): Promise<string> {
-    if (this.holding) {
-      this.holding = false
-      this.writing.resolve(undefined)
-      await this.released.promise
-    }
-    return super.write(updates)
-  }
-}
+import { acting, aDemo, afterItsWrites, aSandbox, type Demo, HoldingItsFirstWrite, RefusingWrites, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
 
 class WritingAroundExpand extends Keymaker {
   private readonly expanded = Promise.withResolvers<undefined>()

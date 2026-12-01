@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
-import { demoDocuments, demoGroups, demoSandboxes, demoSharing } from '../server/demo.ts'
+import { demoDocuments, demoGroups, demoRace, demoSandboxes, demoSharing } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
 import { type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
 import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
@@ -13,6 +13,7 @@ import { KeymakerUnavailable } from '../server/keymaker.ts'
 import { nameOf } from '../server/names.ts'
 import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/people.ts'
+import type { RaceState } from '../server/race.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
 import type { SharingNotice } from '../server/sharing.ts'
 
@@ -108,4 +109,11 @@ export async function changeMembers(_notice: GroupNotice | undefined, form: Form
   if (change === undefined) return 'invalid'
   const { group, op, member } = change
   return refusalOrRevalidate(await reachingKeymaker(() => demoGroups().change(sandbox, group, op, member)), '/groups')
+}
+
+export async function playRace(): Promise<RaceState> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const outcome = await reachingKeymaker(() => demoRace().play(sandbox))
+  return typeof outcome === 'string' ? { notice: outcome } : { played: outcome }
 }

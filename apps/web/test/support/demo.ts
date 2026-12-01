@@ -8,9 +8,10 @@ import pg from 'pg'
 import { onTestFinished } from 'vitest'
 import { Documents } from '../../src/server/documents.ts'
 import { Groups } from '../../src/server/groups.ts'
-import { Keymaker } from '../../src/server/keymaker.ts'
+import { Keymaker, type TupleUpdate } from '../../src/server/keymaker.ts'
 import { migrateDemo } from '../../src/server/migrations.ts'
 import type { Person } from '../../src/server/people.ts'
+import { Race } from '../../src/server/race.ts'
 import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
 import { seedObjects } from '../../src/server/seed.ts'
 import { Sharing } from '../../src/server/sharing.ts'
@@ -22,6 +23,7 @@ export interface Demo {
   documents: Documents
   groups: Groups
   sharing: Sharing
+  race: Race
   keymaker: Keymaker
   url: string
   pool: pg.Pool
@@ -43,10 +45,26 @@ export async function aDemo({ liveLimit, service = {} }: { liveLimit?: number; s
     documents: new Documents(pool, keymaker),
     groups: new Groups(pool, keymaker),
     sharing: new Sharing(pool, keymaker),
+    race: new Race(pool, keymaker),
     keymaker,
     url,
     pool,
     keymakerUrl,
+  }
+}
+
+export class HoldingItsFirstWrite extends Keymaker {
+  readonly writing = Promise.withResolvers<undefined>()
+  readonly released = Promise.withResolvers<undefined>()
+  private holding = true
+
+  override async write(updates: readonly TupleUpdate[]): Promise<string> {
+    if (this.holding) {
+      this.holding = false
+      this.writing.resolve(undefined)
+      await this.released.promise
+    }
+    return super.write(updates)
   }
 }
 
