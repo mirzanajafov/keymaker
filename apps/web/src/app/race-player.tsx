@@ -11,6 +11,7 @@ const notices: Record<RaceNotice, string> = {
   refused: 'Alice can no longer edit the race document, so the secret was not saved.',
   busy: 'Another play, or a change to the race document from another tab, is still running. Try again in a moment.',
   'versions-full': versionsFull,
+  'too-many-plays': 'This session has played the race 10 times in the last minute. Wait a moment and play again.',
   'keymaker-unavailable': keymakerUnavailable,
 }
 

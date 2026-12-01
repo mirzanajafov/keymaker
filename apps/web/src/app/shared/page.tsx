@@ -1,15 +1,19 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { demoDocuments } from '../../server/demo.ts'
+import { pageLoads } from '../../server/limits.ts'
 import { personNames } from '../../server/people.ts'
-import { currentSandbox } from '../../server/session.ts'
+import { currentSession } from '../../server/session.ts'
 import { Bar } from '../bar.tsx'
+import { TooManyPageLoads } from '../too-many-page-loads.tsx'
 
 export const dynamic = 'force-dynamic'
 
 export default async function SharedPage() {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  if (pageLoads.take(session.key) === undefined) return <TooManyPageLoads sandbox={session.sandbox} />
+  const { sandbox } = session
   const shared = await demoDocuments().sharedWith(sandbox)
   const folders = Map.groupBy(shared, (document) => document.folder)
 

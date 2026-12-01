@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { demoSandboxes } from './demo.ts'
-import { lifeLimitSeconds, type Sandbox } from './sandboxes.ts'
+import { hashOf, lifeLimitSeconds, type Sandbox } from './sandboxes.ts'
 
 export const sessionCookie = '__Host-keymaker_session'
 
@@ -11,9 +11,19 @@ export async function sessionToken(): Promise<string | undefined> {
   return jar.get(sessionCookie)?.value
 }
 
-export async function currentSandbox(): Promise<Sandbox | undefined> {
+export interface Session {
+  sandbox: Sandbox
+  key: string
+}
+
+export async function currentSession(): Promise<Session | undefined> {
   const token = await sessionToken()
-  return token === undefined ? undefined : demoSandboxes().ofSession(token)
+  const sandbox = token === undefined ? undefined : await demoSandboxes().ofSession(token)
+  return token === undefined || sandbox === undefined ? undefined : { sandbox, key: hashOf(token).toString('hex') }
+}
+
+export async function currentSandbox(): Promise<Sandbox | undefined> {
+  return (await currentSession())?.sandbox
 }
 
 export async function startSession(token: string): Promise<void> {

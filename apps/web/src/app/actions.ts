@@ -9,16 +9,23 @@ import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
 import { versionBodyOf } from '../server/documents.ts'
 import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
-import { opens } from '../server/limits.ts'
+import { opens, plays, type WriteRefusal, writes } from '../server/limits.ts'
 import { nameOf } from '../server/names.ts'
 import { isPerson } from '../server/people.ts'
-import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
+import type { Sandbox } from '../server/sandboxes.ts'
+import { currentSandbox, currentSession, sessionToken, startSession } from '../server/session.ts'
 import type { GroupNotice, RaceState, SaveNotice, SaveRefusal, SharingNotice } from './notices.ts'
 
 const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), opens)
 
 async function visitorAddress(): Promise<string> {
   return (await headers()).get(visitorHeader) ?? 'local'
+}
+
+async function sandboxForWrite(): Promise<Sandbox | WriteRefusal> {
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  return writes.take(session.key, await visitorAddress()) ?? session.sandbox
 }
 
 async function reachingKeymaker<T>(change: () => Promise<T>): Promise<T | 'keymaker-unavailable'> {
@@ -59,10 +66,10 @@ export async function resetSandbox(): Promise<Notice> {
 }
 
 export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormData): Promise<SaveRefusal | undefined> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const sandbox = await sandboxForWrite()
   const submitted = form.get('body')
   const refuse = (notice: SaveNotice): SaveRefusal => ({ notice, body: typeof submitted === 'string' ? submitted : '' })
+  if (typeof sandbox === 'string') return refuse(sandbox)
   const name = nameOf(form.get('document'))
   const body = versionBodyOf(submitted)
   if (name === undefined || body === undefined) return refuse('invalid')
@@ -73,8 +80,8 @@ export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormD
 }
 
 export async function changeSharing(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const sandbox = await sandboxForWrite()
+  if (typeof sandbox === 'string') return sandbox
   const change = grantChangeOf(form)
   if (change === undefined) return 'invalid'
   const { document: name, op, grant } = change
@@ -82,8 +89,8 @@ export async function changeSharing(_notice: SharingNotice | undefined, form: Fo
 }
 
 export async function moveDocument(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const sandbox = await sandboxForWrite()
+  if (typeof sandbox === 'string') return sandbox
   const move = moveOf(form)
   if (move === undefined) return 'invalid'
   const { document: name, folder } = move
@@ -91,16 +98,16 @@ export async function moveDocument(_notice: SharingNotice | undefined, form: For
 }
 
 export async function createGroup(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const sandbox = await sandboxForWrite()
+  if (typeof sandbox === 'string') return sandbox
   const name = nameOf(form.get('name'))
   if (name === undefined) return 'invalid'
   return refusalOrRevalidate(await demoGroups().create(sandbox, name), '/groups')
 }
 
 export async function changeMembers(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const sandbox = await sandboxForWrite()
+  if (typeof sandbox === 'string') return sandbox
   const change = memberChangeOf(form)
   if (change === undefined) return 'invalid'
   const { group, op, member } = change
@@ -108,8 +115,9 @@ export async function changeMembers(_notice: GroupNotice | undefined, form: Form
 }
 
 export async function playRace(): Promise<RaceState> {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
-  const outcome = await reachingKeymaker(() => demoRace().play(sandbox))
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  if (plays.take(session.key) === undefined) return { notice: 'too-many-plays' }
+  const outcome = await reachingKeymaker(() => demoRace().play(session.sandbox))
   return typeof outcome === 'string' ? { notice: outcome } : { played: outcome }
 }

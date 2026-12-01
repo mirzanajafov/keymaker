@@ -3,11 +3,13 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { demoDocuments } from '../../../server/demo.ts'
 import type { Version } from '../../../server/documents.ts'
+import { pageLoads } from '../../../server/limits.ts'
 import { nameOf } from '../../../server/names.ts'
 import { personNames } from '../../../server/people.ts'
-import { currentSandbox } from '../../../server/session.ts'
+import { currentSession } from '../../../server/session.ts'
 import { shownWalkOf } from '../../../server/trace.ts'
 import { Bar } from '../../bar.tsx'
+import { TooManyPageLoads } from '../../too-many-page-loads.tsx'
 import { VersionForm } from '../../version-form.tsx'
 import { Walk } from '../../walk.tsx'
 
@@ -32,8 +34,10 @@ function Versions({ versions }: { versions: Version[] }) {
 }
 
 export default async function DocumentPage({ params }: { params: Promise<{ name: string }> }) {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  if (pageLoads.take(session.key) === undefined) return <TooManyPageLoads sandbox={session.sandbox} />
+  const { sandbox } = session
   const name = nameOf((await params).name)
   const opened = name === undefined ? undefined : await demoDocuments().open(sandbox, name)
   if (name === undefined || opened === undefined) notFound()
