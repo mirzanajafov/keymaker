@@ -10,7 +10,8 @@ import { Groups } from '../../src/server/groups.ts'
 import { Keymaker } from '../../src/server/keymaker.ts'
 import { migrateDemo } from '../../src/server/migrations.ts'
 import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
-import { type Person, seedObjects } from '../../src/server/seed.ts'
+import type { Person } from '../../src/server/people.ts'
+import { seedObjects } from '../../src/server/seed.ts'
 import { Sharing } from '../../src/server/sharing.ts'
 
 const demoMigrations = fileURLToPath(new URL('../../migrations/', import.meta.url))

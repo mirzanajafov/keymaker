@@ -1,4 +1,4 @@
-import { isPerson, type Person } from './seed.ts'
+import { isPerson, type Person } from './people.ts'
 
 export type Subject = { type: 'user'; person: Person } | { type: 'group'; group: string }
 

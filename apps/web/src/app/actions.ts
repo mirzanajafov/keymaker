@@ -11,7 +11,7 @@ import type { GroupNotice } from '../server/groups.ts'
 import { KeymakerUnavailable, type TupleUpdate } from '../server/keymaker.ts'
 import { nameOf, subjectOf } from '../server/names.ts'
 import { OpenLimit } from '../server/open-limit.ts'
-import { isPerson } from '../server/seed.ts'
+import { isPerson } from '../server/people.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
 import { isSharedRelation, type SharingNotice } from '../server/sharing.ts'
 

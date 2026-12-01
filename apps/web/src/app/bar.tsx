@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { idleLimitSeconds, lifeLimitSeconds, type Sandbox } from '../server/sandboxes.ts'
-import { people, personNames } from '../server/seed.ts'
+import { people, personNames } from '../server/people.ts'
 import { actAs, resetSandbox } from './actions.ts'
 import { SandboxForm } from './sandbox-form.tsx'
 

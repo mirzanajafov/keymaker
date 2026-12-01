@@ -1,8 +1,8 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
 import { subjectIn } from './names.ts'
+import { isPerson, type Person } from './people.ts'
 import type { Sandbox } from './sandboxes.ts'
-import { isPerson, type Person } from './seed.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
 import { fresher } from './written.ts'
 

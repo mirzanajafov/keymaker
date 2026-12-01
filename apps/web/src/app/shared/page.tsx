@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { demoDocuments } from '../../server/demo.ts'
-import { personNames } from '../../server/seed.ts'
+import { personNames } from '../../server/people.ts'
 import { currentSandbox } from '../../server/session.ts'
 import { Bar } from '../bar.tsx'
 

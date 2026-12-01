@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
-import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
+import { isPerson, type Person } from './people.ts'
+import { seedDocuments, seedObjects, seedTuples } from './seed.ts'
 import { inTransaction, isLockTimeout, lockWaitMs } from './transaction.ts'
 import { noteWrite } from './written.ts'
 

@@ -1,5 +1,5 @@
 import { shown } from '../server/names.ts'
-import { people, personNames } from '../server/seed.ts'
+import { people, personNames } from '../server/people.ts'
 
 export function SubjectOptions({ groups }: { groups: readonly string[] }) {
   return (
