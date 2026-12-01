@@ -5,23 +5,31 @@ import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { Keymaker } from '../src/server/keymaker.ts'
+import { Keymaker, type TupleUpdate } from '../src/server/keymaker.ts'
 import { migrateDemo } from '../src/server/migrations.ts'
 import { hashOf, Sandboxes } from '../src/server/sandboxes.ts'
 import { sandboxObjects, seedTuples } from '../src/server/seed.ts'
 
 const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
 
-async function aDemo(liveLimit?: number): Promise<{ sandboxes: Sandboxes; keymaker: Keymaker; url: string }> {
+async function aDemo(liveLimit?: number): Promise<{ sandboxes: Sandboxes; keymaker: Keymaker; url: string; pool: pg.Pool; keymakerUrl: string }> {
   const url = await aMigratedDatabase()
   await migrateDemo(url, demoMigrations)
   const app = await createApp(aConfig(url))
   onTestFinished(() => app.close())
   await app.listen({ port: 0, host: '127.0.0.1' })
-  const keymaker = new Keymaker(await app.getUrl(), serviceToken)
+  const keymakerUrl = await app.getUrl()
+  const keymaker = new Keymaker(keymakerUrl, serviceToken)
   const pool = new pg.Pool({ connectionString: url })
   onTestFinished(() => pool.end())
-  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), keymaker, url }
+  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), keymaker, url, pool, keymakerUrl }
+}
+
+class LosingTheAnswer extends Keymaker {
+  override async write(updates: readonly TupleUpdate[]): Promise<string> {
+    await super.write(updates)
+    throw new Error('the seed was written, but its answer was lost')
+  }
 }
 
 async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
@@ -106,6 +114,21 @@ describe("the demo's sandboxes", () => {
     expect(await sandboxes.ofSession(newest)).toBeDefined()
     expect(await tuplesOf(keymaker, idlestSandbox.id)).toEqual([])
     expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes')).toEqual([{ live: 2 }])
+  })
+
+  it('commits the row before the seed, so a seed whose answer was lost leaves tuples that eviction still finds and deletes', async () => {
+    const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo(1)
+    const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken), 1)
+
+    await expect(losing.open()).rejects.toThrow('the seed was written, but its answer was lost')
+    const [failed] = await queryRows<{ id: string }>(url, 'SELECT id FROM demo.sandboxes')
+    if (failed === undefined) throw new Error('the sandbox whose seed failed should keep its row')
+    expect(await tuplesOf(keymaker, failed.id)).toEqual(seedTuples(failed.id).sort())
+
+    await sandboxes.open()
+
+    expect(await tuplesOf(keymaker, failed.id)).toEqual([])
+    expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${failed.id}'`)).toEqual([])
   })
 
   it('resets a sandbox by deleting it with its tuples and opening a fresh one for a new session', async () => {

@@ -45,8 +45,8 @@ export class Sandboxes {
         for (const victim of idlest) await this.remove(client, victim.id)
       }
       await client.query('INSERT INTO demo.sandboxes (id, session_hash) VALUES ($1, $2)', [id, hashOf(token)])
-      await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
     })
+    await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
     return token
   }
 
