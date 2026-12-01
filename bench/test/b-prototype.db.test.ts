@@ -1,7 +1,8 @@
 import { applyUpdates, BStore, type UpdateB } from '@keymaker/b-prototype/store'
 import { parseTupleB } from '@keymaker/b-prototype/tuples'
-import { anEmptyDatabase, disconnectEveryone } from '@keymaker/service/test-support/databases'
+import { disconnectEveryone } from '@keymaker/service/test-support/databases'
 import { until } from '@keymaker/service/test-support/until'
+import { anEmptyDatabase } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 

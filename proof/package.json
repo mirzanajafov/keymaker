@@ -16,6 +16,7 @@
     "@nestjs/platform-fastify": "^12.2.0"
   },
   "devDependencies": {
+    "@keymaker/test-support": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

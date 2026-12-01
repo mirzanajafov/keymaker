@@ -1,3 +1,4 @@
+import { anEmptyDatabase } from '@keymaker/test-support/databases'
 import { onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../../src/check/checker.ts'
 import { nothingPlanted, type Planted } from '../../src/planted/planted.ts'
@@ -5,7 +6,6 @@ import { Database } from '../../src/store/database.ts'
 import { migrate } from '../../src/store/migrations.ts'
 import { TupleStore } from '../../src/store/tuple-store.ts'
 import { formatTuple, type Tuple, type Update } from '../../src/store/tuples.ts'
-import { anEmptyDatabase } from './databases.ts'
 
 const tupleText = /^([^:#@]+):([^:#@]+)#([^:#@]+)@([^:#@]+):([^:#@]+)(?:#([^:#@]+))?$/
 

@@ -1,10 +1,10 @@
+import { queryRows } from '@keymaker/test-support/databases'
 import { describe, expect, it } from 'vitest'
 import { GroupIndex } from '../src/groups/group-index.ts'
 import { Lookup, maxCandidates } from '../src/lookup/lookup.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
 import { compileSchema } from '../src/schema/compile.ts'
 import { aCheckerWith, documentsSchema, subject } from './support/checks.ts'
-import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, tuple } from './support/stores.ts'
 
 const schema = compileSchema(documentsSchema)

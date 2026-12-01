@@ -7,6 +7,7 @@
     "typecheck": "tsc && tsc -p k6"
   },
   "dependencies": {
+    "@keymaker/migrate": "workspace:*",
     "@keymaker/proof": "workspace:*",
     "@keymaker/service": "workspace:*",
     "pg": "^8.23.1",
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@authzed/authzed-node": "^1.6.1",
     "@keymaker/b-prototype": "workspace:*",
+    "@keymaker/test-support": "workspace:*",
     "@types/k6": "~1.7.0",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
