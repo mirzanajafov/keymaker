@@ -27,6 +27,10 @@ function forward(incoming: IncomingMessage, outgoing: ServerResponse, port: numb
     if (outgoing.headersSent) outgoing.destroy(error)
     else outgoing.writeHead(502).end()
   })
-  outgoing.on('close', () => upstream.destroy())
+  outgoing.on('close', () => {
+    incoming.unpipe(upstream)
+    incoming.resume()
+    upstream.destroy()
+  })
   incoming.pipe(upstream)
 }

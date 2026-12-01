@@ -1,5 +1,5 @@
 import { createServer, type OutgoingHttpHeaders, request, type RequestListener, type Server } from 'node:http'
-import { connect } from 'node:net'
+import { connect, type Socket } from 'node:net'
 import { text } from 'node:stream/consumers'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Admission } from '../gate/admission.ts'
@@ -54,6 +54,37 @@ async function requestsTheUpstreamReceives(headers: OutgoingHttpHeaders): Promis
     deletion.end(lookingLikeARequest)
   })
   return received
+}
+
+function nextStatusLine(socket: Socket): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let received = ''
+    const read = (data: string) => {
+      received += data
+      const line = /HTTP\/1\.1 [^\r]*(?=\r\n)/.exec(received)
+      if (line === null) return
+      socket.off('data', read)
+      resolve(line[0])
+    }
+    socket.on('data', read)
+    socket.once('error', reject)
+  })
+}
+
+async function answersToAHalfSentBodyAndTheNextRequest(gate: string): Promise<string[]> {
+  const { hostname, port } = new URL(gate)
+  const half = Buffer.alloc(512 * 1024)
+  const visitor = connect(Number(port), hostname)
+  onTestFinished(() => {
+    visitor.destroy()
+  })
+  visitor.setEncoding('utf8')
+  visitor.write(`POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${String(2 * half.length)}\r\n\r\n`)
+  visitor.write(half)
+  const first = await nextStatusLine(visitor)
+  visitor.write(half)
+  visitor.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n')
+  return [first, await nextStatusLine(visitor)]
 }
 
 describe("the gate's forwarding", () => {
@@ -112,22 +143,18 @@ describe("the gate's forwarding", () => {
     expect((await fetch(await aGateToADroppingUpstream())).status).toBe(502)
   })
 
-  it('answers 502 for a request that sent half its body and never ended it while the upstream drops the connection', async () => {
-    const gate = new URL(await aGateToADroppingUpstream())
-    const status = await new Promise<number | undefined>((resolve, reject) => {
-      const half = Buffer.alloc(512 * 1024)
-      const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(2 * half.length) } }, (answer) => {
-        resolve(answer.statusCode)
-        answer.resume()
-      })
-      post.on('error', reject)
-      onTestFinished(() => {
-        post.destroy()
-      })
-      post.write(half)
+  it('answers 502 when the upstream drops a request half through its body, and answers the next request on that connection once the body ends', async () => {
+    const gate = await aGateToADroppingUpstream()
+
+    expect(await answersToAHalfSentBodyAndTheNextRequest(gate)).toEqual(['HTTP/1.1 502 Bad Gateway', 'HTTP/1.1 502 Bad Gateway'])
+  })
+
+  it('reads the rest of a body the upstream answered before it ended, and answers the next request on that connection', async () => {
+    const gate = await aGate('local', (_request, answer) => {
+      answer.end()
     })
 
-    expect(status).toBe(502)
+    expect(await answersToAHalfSentBodyAndTheNextRequest(gate)).toEqual(['HTTP/1.1 200 OK', 'HTTP/1.1 200 OK'])
   })
 
   it('answers 400 to a path with a TAB, which the upstream request would refuse, and keeps serving', async () => {
