@@ -1,0 +1,3470 @@
+{
+  "commit": "39eb3f238a9d6e55d42fb0f55aef61ecf9e67947",
+  "startedAt": "2026-11-29T23:21:34.520Z",
+  "seeds": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020
+  ],
+  "runs": [
+    {
+      "bug": "sequence-revision",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 374,
+      "operations": 290,
+      "message": "client 3: document:d5#view@user:u4 at 21 answered false, and the reference says true"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "read",
+      "atMs": 18,
+      "operations": 24,
+      "message": "client 1: a read of {\"objectType\":\"group\",\"relation\":\"member\"} at 4 returned 19 tuples, and the reference has 18"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 271,
+      "operations": 234,
+      "message": "client 5: a watch after 14 through 18 misses [15 delete document:d5#folder@folder:f3, 16 create document:d2#folder@folder:f1, 17 delete document:d2#folder@folder:f1]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 38,
+      "operations": 35,
+      "message": "client 5: an expand of document:d2#view at 7 lists [folder:f0, folder:f3] through folder:f2#parent, and the reference has [folder:f0, folder:f2, folder:f3]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 27,
+      "operations": 15,
+      "message": "client 3: a watch after 2 through 4 misses [3 create document:d2#folder@folder:f3]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 263,
+      "operations": 208,
+      "message": "client 4: group:g3#member@user:u1 at 17 answered true, and the reference says false"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 685,
+      "operations": 550,
+      "message": "client 7: a watch after 20 through 25 misses [23 delete document:d6#folder@folder:f1]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 351,
+      "operations": 333,
+      "message": "client 6: a watch after 8 through 18 misses [17 delete document:d0#folder@folder:f1]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 63,
+      "operations": 73,
+      "message": "client 4: a watch after 4 through 7 misses [5 create document:d2#owner@user:u2, 6 delete document:d5#folder@folder:f0, 7 delete document:d2#owner@user:u2]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 0,
+      "operations": 5,
+      "message": "client 4: a watch after 1 through 4 misses [2 create document:d7#folder@folder:f0, 3 create document:d5#folder@folder:f2]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 108,
+      "operations": 76,
+      "message": "client 3: a watch after 4 through 8 misses [5 create document:d1#folder@folder:f1, 7 create group:g1#member@group:g1#member]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 296,
+      "operations": 298,
+      "message": "client 3: a watch after 5 through 11 misses [6 delete group:g2#member@user:u5]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 488,
+      "operations": 453,
+      "message": "client 5: a watch after 22 through 24 misses [23 delete folder:f3#editor@user:u2]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 241,
+      "operations": 200,
+      "message": "client 3: document:d4#edit@user:u4 at 14 answered true, and the reference says false"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 298,
+      "operations": 259,
+      "message": "client 1: document:d0#edit@user:u2 at 17 answered true, and the reference says false"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 831,
+      "operations": 713,
+      "message": "client 5: document:d4#view@user:u5 at 47 answered true, and the reference says false"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 268,
+      "operations": 216,
+      "message": "client 2: document:d2#edit@user:u4 at 17 answered true, and the reference says false"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 151,
+      "operations": 109,
+      "message": "client 4: an expand of document:d4#view at 7 lists [group:g0#member, group:g3#member, user:u2] for group:g2#member, and the reference has [group:g3#member, user:u2]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 102,
+      "operations": 46,
+      "message": "client 2: a watch after 5 through 8 misses [6 create folder:f0#viewer@user:u4, 7 create document:d2#folder@folder:f3]"
+    },
+    {
+      "bug": "sequence-revision",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 0,
+      "operations": 5,
+      "message": "client 4: a watch after 1 through 4 misses [4 delete document:d1#banned@user:u5]"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1001,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 8,
+      "message": "client 7: document:d4#edit@user:u3 at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1002,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 85,
+      "operations": 96,
+      "message": "client 3: document:d2#view@user:u5 at 1 is older than its zookie 5"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1003,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 119,
+      "operations": 108,
+      "message": "client 0: document:d6#edit@user:u2 at 3 is older than its zookie 4"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1004,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: group:g0#member@user:u0 at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1005,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 47,
+      "operations": 61,
+      "message": "client 0: folder:f0#edit@user:u3 at 1 is older than its zookie 2"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1006,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 25,
+      "operations": 47,
+      "message": "client 7: document:d0#edit@group:g3#member at 1 is older than its zookie 2"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1007,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 355,
+      "operations": 187,
+      "message": "client 3: document:d1#view@group:g0#member at 4 is older than its zookie 7"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1008,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 33,
+      "operations": 58,
+      "message": "client 1: document:d2#view@user:u5 at 1 is older than its zookie 3"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1009,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 1,
+      "message": "client 0: document:d5#edit@user:u3 at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1010,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 286,
+      "operations": 154,
+      "message": "client 1: document:d0#view@user:u1 at 9 is older than its zookie 12"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1011,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 8,
+      "message": "client 6: group:g2#member@group:l4#member at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1012,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 572,
+      "operations": 493,
+      "message": "client 1: document:d5#view@user:u4 at 10 is older than its zookie 15"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1013,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 1636,
+      "operations": 824,
+      "message": "client 5: document:d4#view@user:u5 at 49 is older than its zookie 53"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1014,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 72,
+      "operations": 81,
+      "message": "client 6: folder:r4#edit@user:u0 at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1015,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 1893,
+      "operations": 1161,
+      "message": "client 0: document:d4#view@user:u1 at 57 is older than its zookie 59"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1016,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 194,
+      "operations": 195,
+      "message": "client 3: group:g0#member@user:u1 at 8 is older than its zookie 13"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1017,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 5,
+      "message": "client 4: document:d7#view@group:l2#member at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1018,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 10,
+      "message": "client 7: document:d7#edit@user:u3 at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1019,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 0,
+      "operations": 6,
+      "message": "client 5: document:d5#edit@group:g3#member at 0 is older than its zookie 1"
+    },
+    {
+      "bug": "quantize-ignores-zookie",
+      "seed": 1020,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "freshness",
+      "atMs": 1071,
+      "operations": 778,
+      "message": "client 1: document:d5#view@group:l4#member at 38 is older than its zookie 46"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 87,
+      "operations": 51,
+      "message": "client 3: folder:f2#view@user:u0 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 74,
+      "operations": 110,
+      "message": "client 4: document:d6#view@user:u1 at 8 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1022,
+      "operations": 706,
+      "message": "client 6: group:g0#member@user:u4 at 35 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 22,
+      "operations": 24,
+      "message": "client 1: folder:f2#edit@user:u3 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 997,
+      "operations": 667,
+      "message": "client 6: document:d7#view@user:u4 at 22 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 0,
+      "operations": 8,
+      "message": "client 6: group:l2#member@user:u0 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 27,
+      "operations": 32,
+      "message": "client 1: folder:r4#view@user:u0 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 554,
+      "operations": 328,
+      "message": "client 5: document:d5#edit@user:u4 at 14 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 13,
+      "operations": 14,
+      "message": "client 4: folder:f1#view@user:u1 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1520,
+      "operations": 879,
+      "message": "client 5: document:d0#view@user:u3 at 55 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 118,
+      "operations": 50,
+      "message": "client 6: folder:r2#view@user:u1 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 199,
+      "operations": 153,
+      "message": "client 4: group:g2#member@user:u2 at 6 answered false, and the reference says true"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 0,
+      "operations": 7,
+      "message": "client 5: group:l2#member@user:u1 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 251,
+      "operations": 151,
+      "message": "client 0: document:d2#edit@user:u5 at 7 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 30,
+      "operations": 54,
+      "message": "client 0: folder:f2#view@user:u3 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: folder:f2#edit@user:u3 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 371,
+      "operations": 165,
+      "message": "client 6: document:d2#edit@user:u1 at 14 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 27,
+      "operations": 36,
+      "message": "client 6: folder:f2#view@user:u2 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 7,
+      "operations": 10,
+      "message": "client 4: folder:f2#edit@user:u2 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "cache-no-revision",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 93,
+      "operations": 75,
+      "message": "client 4: folder:r2#view@user:u1 at 6 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 40,
+      "operations": 17,
+      "message": "client 1: group:g0#member@user:u4 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 19,
+      "operations": 23,
+      "message": "client 0: document:d6#edit@user:u0 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 0,
+      "operations": 11,
+      "message": "client 7: group:g1#member@user:u1 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 14,
+      "operations": 14,
+      "message": "client 1: folder:f2#view@user:u2 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1858,
+      "operations": 1100,
+      "message": "client 7: document:d3#view@user:u2 at 52 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 82,
+      "operations": 71,
+      "message": "client 5: folder:r0#view@user:u0 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 274,
+      "operations": 124,
+      "message": "client 5: document:d0#view@user:u1 at 6 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 732,
+      "operations": 545,
+      "message": "client 5: document:d5#edit@user:u4 at 32 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 86,
+      "operations": 90,
+      "message": "client 3: document:d5#view@user:u0 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 464,
+      "operations": 309,
+      "message": "client 7: a lookup of document#edit for user:u4 at 10 returned [d0, d3, d5], and the reference has [d3, d5, d6]"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 28,
+      "operations": 35,
+      "message": "client 0: folder:r0#view@user:u1 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 745,
+      "operations": 767,
+      "message": "client 4: document:d6#edit@group:g3#member at 19 answered true, and the reference says false"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 30,
+      "operations": 33,
+      "message": "client 0: folder:r0#view@user:u1 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 9,
+      "operations": 13,
+      "message": "client 1: a lookup of folder#edit for user:u3 at 1 said no more pages follow, and the reference has 4 ids from there"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 206,
+      "operations": 120,
+      "message": "client 6: folder:r1#view@user:u0 at 7 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 47,
+      "operations": 35,
+      "message": "client 5: document:d0#view@user:u1 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 252,
+      "operations": 75,
+      "message": "client 1: document:d2#edit@user:u1 at 7 answered true, and the reference says false"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 27,
+      "operations": 36,
+      "message": "client 5: folder:r2#view@user:u0 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 369,
+      "operations": 222,
+      "message": "client 6: document:d3#edit@user:u1 at 12 answered false, and the reference says true"
+    },
+    {
+      "bug": "read-cache-no-revision",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 33,
+      "operations": 50,
+      "message": "client 4: folder:r2#view@user:u1 at 6 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1001,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 465,
+      "operations": 278,
+      "message": "client 4: folder:r4#view@user:u1 at 15 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1002,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 227,
+      "operations": 176,
+      "message": "client 0: folder:r1#view@user:u1 at 7 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1003,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 419,
+      "operations": 242,
+      "message": "client 1: group:l4#member@user:u0 at 17 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1004,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1898,
+      "operations": 946,
+      "message": "client 3: folder:r1#view@user:u1 at 67 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1005,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 219,
+      "operations": 170,
+      "message": "client 0: folder:r4#view@user:u1 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1006,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1227,
+      "operations": 568,
+      "message": "client 4: folder:r1#view@user:u1 at 39 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1007,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1094,
+      "operations": 625,
+      "message": "client 2: folder:r1#view@user:u1 at 31 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1008,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 275,
+      "operations": 249,
+      "message": "client 0: group:l1#member@user:u0 at 9 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1009,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1617,
+      "operations": 726,
+      "message": "client 7: folder:r4#view@user:u1 at 55 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1010,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1138,
+      "operations": 770,
+      "message": "client 7: group:g0#member@user:u1 at 37 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1011,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 464,
+      "operations": 319,
+      "message": "client 7: group:l4#member@user:u0 at 23 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1012,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 128,
+      "operations": 131,
+      "message": "client 1: folder:r1#view@user:u0 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1013,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 523,
+      "operations": 436,
+      "message": "client 0: folder:r1#view@user:u0 at 16 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1014,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1831,
+      "operations": 901,
+      "message": "client 6: folder:r4#view@user:u1 at 59 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1015,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 254,
+      "operations": 149,
+      "message": "client 2: folder:r4#view@user:u1 at 5 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1016,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 143,
+      "operations": 95,
+      "message": "client 5: folder:r4#view@user:u0 at 7 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1017,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 323,
+      "operations": 198,
+      "message": "client 5: folder:r4#view@user:u1 at 14 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1018,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 601,
+      "operations": 343,
+      "message": "client 7: folder:r1#view@user:u0 at 20 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1019,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 285,
+      "operations": 179,
+      "message": "client 3: document:d5#view@user:u5 at 5 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-cached",
+      "seed": 1020,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1235,
+      "operations": 697,
+      "message": "client 4: folder:r4#view@user:u0 at 33 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1001,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 711,
+      "operations": 534,
+      "message": "client 5: document:d3#edit@user:u4 at 19 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1002,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 8,
+      "operations": 20,
+      "message": "client 4: document:d6#edit@user:u5 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1003,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 0,
+      "operations": 4,
+      "message": "client 2: group:l4#member@user:u0 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1004,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 11,
+      "operations": 12,
+      "message": "client 2: folder:f2#view@user:u0 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1005,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2126,
+      "operations": 1376,
+      "message": "client 4: document:d5#edit@user:u0 at 54 answered true, and the reference says false"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1006,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 667,
+      "operations": 435,
+      "message": "client 5: document:d5#edit@user:u3 at 25 answered true, and the reference says false"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1007,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 22,
+      "operations": 26,
+      "message": "client 6: document:d3#view@user:u5 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1008,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1775,
+      "operations": 1045,
+      "message": "client 7: document:d5#view@user:u2 at 59 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1009,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 16,
+      "operations": 23,
+      "message": "client 4: folder:f1#view@user:u1 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1010,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 67,
+      "operations": 47,
+      "message": "client 6: document:d0#edit@user:u5 at 4 answered true, and the reference says false"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1011,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 576,
+      "operations": 213,
+      "message": "client 0: document:d2#edit@user:u4 at 26 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1012,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1357,
+      "operations": 897,
+      "message": "client 2: document:d0#edit@user:u3 at 32 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1013,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 26,
+      "operations": 34,
+      "message": "client 0: folder:r3#view@user:u1 at 1 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1014,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 9,
+      "operations": 13,
+      "message": "client 1: a lookup of folder#edit for user:u3 at 1 said no more pages follow, and the reference has 4 ids from there"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1015,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 25,
+      "operations": 48,
+      "message": "client 0: group:g1#member@user:u2 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1016,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 4,
+      "operations": 12,
+      "message": "client 0: folder:f2#edit@user:u3 at 2 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1017,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 471,
+      "operations": 231,
+      "message": "client 1: document:d6#view@user:u3 at 19 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1018,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a lookup of folder#edit for user:u2 at 1 returned [f1, f2], and the reference has [f0, f1, f2]"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1019,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 7,
+      "operations": 10,
+      "message": "client 4: folder:f2#edit@user:u2 at 0 answered true, and the reference says false"
+    },
+    {
+      "bug": "dedup-across-revisions",
+      "seed": 1020,
+      "capMs": 20000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 938,
+      "operations": 385,
+      "message": "client 6: group:g2#member@user:u2 at 25 answered false, and the reference says true"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 120,
+      "operations": 53,
+      "message": "client 7: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 106,
+      "operations": 86,
+      "message": "client 5: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 12,
+      "message": "client 7: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 204,
+      "operations": 129,
+      "message": "client 2: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 18,
+      "operations": 32,
+      "message": "client 3: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 28,
+      "operations": 26,
+      "message": "client 1: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 21,
+      "operations": 34,
+      "message": "client 5: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 10,
+      "operations": 15,
+      "message": "client 5: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 18,
+      "operations": 21,
+      "message": "client 5: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 36,
+      "operations": 40,
+      "message": "client 4: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 24,
+      "operations": 54,
+      "message": "client 0: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 9,
+      "operations": 11,
+      "message": "client 1: a lookup failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 18,
+      "operations": 32,
+      "message": "client 3: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 23,
+      "operations": 35,
+      "message": "client 0: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 5,
+      "message": "client 4: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a lookup failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "dedup-any-check",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "deadline_exceeded",
+      "atMs": 0,
+      "operations": 6,
+      "message": "client 5: a check failed with deadline_exceeded: the check ran past its 500 ms deadline"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1001,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2371,
+      "operations": 1104,
+      "message": "client 5: folder:r4#view@user:u1 at 79 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1002,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 732,
+      "operations": 583,
+      "message": "client 5: folder:r4#view@user:u1 at 24 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1003,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1606,
+      "operations": 1012,
+      "message": "client 0: group:l4#member@user:u1 at 52 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1004,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3464,
+      "operations": 1852,
+      "message": "client 1: folder:r4#view@user:u1 at 128 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1005,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1147,
+      "operations": 897,
+      "message": "client 0: folder:r4#view@user:u1 at 38 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1006,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1276,
+      "operations": 653,
+      "message": "client 3: group:l4#member@user:u0 at 37 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1007,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 5694,
+      "operations": 2881,
+      "message": "client 7: group:l4#member@user:u0 at 184 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1008,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 13,
+      "operations": 31,
+      "message": "client 5: group:l4#member@user:u0 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1009,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2522,
+      "operations": 1298,
+      "message": "client 6: folder:r1#view@user:u1 at 76 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1010,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 257,
+      "operations": 163,
+      "message": "client 7: group:l4#member@user:u0 at 7 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1011,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 6013,
+      "operations": 2607,
+      "message": "client 1: group:l4#member@user:u1 at 179 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1012,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 111,
+      "operations": 100,
+      "message": "client 2: folder:r1#view@user:u0 at 3 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1013,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 9935,
+      "operations": 5495,
+      "message": "client 6: group:l4#member@user:u1 at 311 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1014,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1649,
+      "operations": 1061,
+      "message": "client 6: folder:r4#view@user:u1 at 59 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1015,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 229,
+      "operations": 200,
+      "message": "client 3: folder:r4#view@user:u0 at 11 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1016,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3745,
+      "operations": 1991,
+      "message": "client 3: folder:r4#view@user:u1 at 120 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1017,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1174,
+      "operations": 610,
+      "message": "client 7: folder:r1#view@user:u0 at 41 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1018,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2061,
+      "operations": 1103,
+      "message": "client 6: folder:r4#view@user:u0 at 72 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1019,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1371,
+      "operations": 536,
+      "message": "client 7: group:l1#member@user:u0 at 33 answered false, and the reference says true"
+    },
+    {
+      "bug": "cut-shared",
+      "seed": 1020,
+      "capMs": 84000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 439,
+      "operations": 210,
+      "message": "client 5: folder:r4#view@user:u1 at 5 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1001,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 638,
+      "operations": 322,
+      "message": "client 7: group:g3#member@user:u3 at 23 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1002,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 847,
+      "operations": 623,
+      "message": "client 2: group:g3#member@user:u4 at 29 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1003,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1270,
+      "operations": 860,
+      "message": "client 0: folder:f0#view@user:u2 at 42 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1004,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 806,
+      "operations": 390,
+      "message": "client 0: group:g0#member@user:u5 at 30 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1005,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1714,
+      "operations": 1024,
+      "message": "client 4: group:g0#member@user:u1 at 51 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1006,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1553,
+      "operations": 640,
+      "message": "client 0: document:d0#edit@user:u1 at 51 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1007,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1626,
+      "operations": 713,
+      "message": "client 6: group:g1#member@user:u5 at 48 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1008,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1555,
+      "operations": 960,
+      "message": "client 1: group:g2#member@user:u4 at 49 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1009,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1178,
+      "operations": 880,
+      "message": "client 0: group:g0#member@user:u3 at 42 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1010,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1308,
+      "operations": 771,
+      "message": "client 1: document:d5#view@user:u1 at 35 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1011,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 520,
+      "operations": 340,
+      "message": "client 6: group:g2#member@user:u2 at 23 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1012,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1355,
+      "operations": 1183,
+      "message": "client 6: group:g1#member@user:u0 at 45 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1013,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1313,
+      "operations": 898,
+      "message": "client 2: group:g0#member@user:u0 at 56 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1014,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1515,
+      "operations": 954,
+      "message": "client 5: group:g4#member@user:u5 at 52 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1015,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 396,
+      "operations": 215,
+      "message": "client 4: group:g2#member@user:u5 at 14 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1016,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 424,
+      "operations": 243,
+      "message": "client 1: group:g4#member@user:u0 at 17 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1017,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2296,
+      "operations": 1397,
+      "message": "client 4: group:g4#member@user:u1 at 88 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1018,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1375,
+      "operations": 514,
+      "message": "client 0: document:d7#view@user:u2 at 37 answered true, and the reference says false"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1019,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 299,
+      "operations": 169,
+      "message": "client 4: group:g2#member@user:u2 at 12 answered false, and the reference says true"
+    },
+    {
+      "bug": "stale-index",
+      "seed": 1020,
+      "capMs": 28000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 1323,
+      "operations": 758,
+      "message": "client 4: group:g0#member@user:u2 at 52 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1001,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 322,
+      "operations": 174,
+      "message": "client 4: group:g3#member@user:u1 at 10 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1002,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 688,
+      "operations": 511,
+      "message": "client 4: document:d1#view@user:u3 at 28 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1003,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 595,
+      "operations": 297,
+      "message": "client 3: a lookup of group#member for user:u1 at 20 returned [g3, g4, l0], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1004,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 807,
+      "operations": 415,
+      "message": "client 2: group:g0#member@user:u3 at 28 answered true, and the reference says false"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1005,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 872,
+      "operations": 592,
+      "message": "client 4: group:g0#member@user:u5 at 31 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1006,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 987,
+      "operations": 291,
+      "message": "client 7: folder:f2#view@user:u1 at 25 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1007,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2923,
+      "operations": 1567,
+      "message": "client 4: group:g4#member@group:g4#member at 85 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1008,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 2798,
+      "operations": 1414,
+      "message": "client 7: a lookup of group#member for group:g2#member at 96 returned [], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1009,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 663,
+      "operations": 371,
+      "message": "client 0: group:g3#member@user:u0 at 26 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1010,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3035,
+      "operations": 1323,
+      "message": "client 7: group:g2#member@user:u1 at 95 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1011,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 991,
+      "operations": 425,
+      "message": "client 2: document:d1#edit@user:u5 at 32 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1012,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 120,
+      "operations": 106,
+      "message": "client 6: group:g0#member@user:u0 at 6 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1013,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 391,
+      "operations": 316,
+      "message": "client 5: group:g2#member@group:g4#member at 10 answered true, and the reference says false"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1014,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 271,
+      "operations": 187,
+      "message": "client 1: a lookup of document#view for group:g2#member at 10 returned [], and the reference has [d0, d1, d2]"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1015,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 258,
+      "operations": 219,
+      "message": "client 2: group:g3#member@user:u1 at 12 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1016,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 838,
+      "operations": 570,
+      "message": "client 0: group:g3#member@user:u5 at 27 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1017,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 261,
+      "operations": 98,
+      "message": "client 5: folder:f1#view@group:g1#member at 5 answered false, and the reference says true"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1018,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3595,
+      "operations": 1598,
+      "message": "client 7: group:g4#member@user:u2 at 124 answered true, and the reference says false"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1019,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3829,
+      "operations": 1852,
+      "message": "client 3: group:g4#member@user:u1 at 104 answered true, and the reference says false"
+    },
+    {
+      "bug": "index-delete-shortcut",
+      "seed": 1020,
+      "capMs": 31000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2542,
+      "operations": 1573,
+      "message": "client 1: group:g2#member@group:g3#member at 88 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1001,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 2214,
+      "operations": 1047,
+      "message": "client 2: a lookup of document#view for user:u5 at 79 returned [d1, d6, d7], and the reference has [d1, d3, d6]"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1002,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 34,
+      "operations": 46,
+      "message": "client 1: document:d6#edit@user:u2 at 5 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1003,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 7219,
+      "operations": 3847,
+      "message": "client 6: an expand of document:d4#view at 218 lists [] for folder:f2#editor, and the reference has [group:g4#member]"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1004,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 415,
+      "operations": 217,
+      "message": "client 1: document:d7#view@user:u3 at 15 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1005,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2076,
+      "operations": 1145,
+      "message": "client 3: document:d3#view@user:u3 at 63 answered true, and the reference says false"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1006,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "read",
+      "atMs": 2605,
+      "operations": 1291,
+      "message": "client 7: a read of {\"objectType\":\"group\",\"relation\":\"member\"} at 85 returned 19 tuples, and the reference has 20"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1007,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3425,
+      "operations": 2210,
+      "message": "client 0: group:g0#member@group:g4#member at 134 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1008,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2414,
+      "operations": 1510,
+      "message": "client 7: document:d4#view@user:u4 at 81 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1009,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "read",
+      "atMs": 2321,
+      "operations": 1278,
+      "message": "client 0: a read of {\"objectType\":\"group\",\"relation\":\"member\"} at 72 returned 26 tuples, and the reference has 27"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1010,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2227,
+      "operations": 1060,
+      "message": "client 5: group:g3#member@user:u0 at 78 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1011,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 809,
+      "operations": 260,
+      "message": "client 6: group:g2#member@user:u2 at 31 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1012,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 4141,
+      "operations": 2772,
+      "message": "client 3: group:g2#member@user:u0 at 128 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1013,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 2501,
+      "operations": 1190,
+      "message": "client 1: an expand of document:d3#view at 75 lists [folder:f1] through folder:f0#parent, and the reference has [folder:f1, folder:f2]"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1014,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 586,
+      "operations": 280,
+      "message": "client 3: document:d3#edit@user:u3 at 17 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1015,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 2419,
+      "operations": 1171,
+      "message": "client 6: group:g0#member@group:g0#member at 72 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1016,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 707,
+      "operations": 592,
+      "message": "client 6: group:g0#member@user:u4 at 27 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1017,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "answer",
+      "atMs": 3564,
+      "operations": 1258,
+      "message": "client 6: document:d5#view@user:u5 at 108 answered false, and the reference says true"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1018,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 881,
+      "operations": 546,
+      "message": "client 6: an expand of document:d3#view at 32 lists [] for folder:f2#viewer, and the reference has [group:g3#member]"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1019,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 2857,
+      "operations": 1606,
+      "message": "client 7: an expand of document:d0#view at 97 lists [] for document:d0#viewer, and the reference has [group:g4#member]"
+    },
+    {
+      "bug": "gc-early",
+      "seed": 1020,
+      "capMs": 73000,
+      "outcome": "caught",
+      "by": "read",
+      "atMs": 2976,
+      "operations": 1899,
+      "message": "client 6: a read of {\"objectType\":\"document\",\"objectId\":\"d5\"} at 110 returned 2 tuples, and the reference has 3"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1001,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1304,
+      "operations": 659,
+      "message": "client 0: a watch after 34 through 46 misses [35 delete folder:f2#parent@folder:f2, 39 create folder:f0#parent@folder:f0, 40 delete folder:f0#parent@folder:f0, 44 delete group:g3#member@user:u3]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1002,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 5395,
+      "operations": 3054,
+      "message": "client 4: a watch after 170 through 181 misses [173 delete group:g0#member@group:g0#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1003,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1481,
+      "operations": 808,
+      "message": "client 0: a watch after 48 through 53 misses [49 delete folder:f1#parent@folder:f3]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1004,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1348,
+      "operations": 586,
+      "message": "client 4: a watch after 30 through 40 misses [35 delete group:g2#member@group:g2#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1005,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1146,
+      "operations": 981,
+      "message": "client 2: a watch after 33 through 35 misses [34 delete document:d5#owner@user:u5]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1006,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 5560,
+      "operations": 2266,
+      "message": "client 5: a watch after 165 through 169 misses [166 create document:d1#owner@user:u3, 168 delete document:d1#owner@user:u3]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1007,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1372,
+      "operations": 774,
+      "message": "client 1: a watch after 31 through 41 misses [32 delete folder:f2#parent@folder:f2]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1008,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1610,
+      "operations": 930,
+      "message": "client 0: a watch after 42 through 57 misses [43 create group:g2#member@user:u4, 46 delete document:d1#folder@folder:f0, 48 delete group:g2#member@user:u4, 50 create folder:f1#viewer@group:g1#member, 53 delete folder:f1#viewer@group:g1#member, 55 create document:d1#folder@folder:f3, 56 delete document:d1#folder@folder:f3]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1009,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1404,
+      "operations": 925,
+      "message": "client 7: a watch after 35 through 47 misses [37 delete document:d0#banned@group:g1#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1010,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1943,
+      "operations": 878,
+      "message": "client 6: a watch after 52 through 59 misses [54 create folder:f1#editor@user:u4, 55 delete folder:f1#editor@user:u4]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1011,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1487,
+      "operations": 683,
+      "message": "client 7: a watch after 27 through 41 misses [34 delete document:d1#folder@folder:f0]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1012,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 5648,
+      "operations": 3499,
+      "message": "client 1: a watch after 161 through 180 misses [165 delete folder:f0#editor@group:g0#member, 166 create folder:f1#editor@group:g1#member, 167 delete document:d2#folder@folder:f2, 168 delete folder:f0#parent@folder:f2, 169 delete folder:f1#editor@group:g1#member, 174 create folder:f1#owner@user:u4, 176 delete folder:f1#owner@user:u4]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1013,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1510,
+      "operations": 846,
+      "message": "client 1: a watch after 32 through 48 misses [39 create document:d5#banned@user:u5, 41 delete document:d5#banned@user:u5, 43 create document:d1#folder@folder:f2, 44 delete document:d1#folder@folder:f2, 45 delete folder:f0#owner@user:u2]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1014,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1606,
+      "operations": 986,
+      "message": "client 1: a watch after 33 through 47 misses [39 delete group:g4#member@group:g0#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1015,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1242,
+      "operations": 758,
+      "message": "client 4: a watch after 30 through 42 misses [33 create document:d3#owner@user:u4, 34 delete group:g4#member@group:g2#member, 36 delete group:g1#member@user:u2, 37 delete document:d3#owner@user:u4, 39 delete group:g2#member@group:g2#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1016,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1227,
+      "operations": 531,
+      "message": "client 2: a watch after 30 through 42 misses [32 delete folder:f3#parent@folder:f3]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1017,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1375,
+      "operations": 523,
+      "message": "client 7: a watch after 23 through 39 misses [24 delete group:g3#member@user:u1, 25 delete document:d7#folder@folder:f3, 27 delete document:d6#editor@user:u3, 29 create document:d0#folder@folder:f1, 30 delete document:d0#folder@folder:f1, 31 delete group:g4#member@user:u0, 32 create group:g3#member@group:g2#member, 35 delete group:g3#member@group:g2#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1018,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1540,
+      "operations": 617,
+      "message": "client 5: a watch after 37 through 53 misses [38 delete document:d1#viewer@group:g3#member, 40 delete folder:f2#viewer@group:g3#member]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1019,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1741,
+      "operations": 1002,
+      "message": "client 6: a watch after 34 through 46 misses [35 create document:d2#banned@group:g0#member, 36 delete document:d2#banned@group:g0#member, 38 delete document:d6#folder@folder:f0, 39 create document:d2#folder@folder:f0, 40 delete document:d2#folder@folder:f0]"
+    },
+    {
+      "bug": "gc-past-index",
+      "seed": 1020,
+      "capMs": 42000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1516,
+      "operations": 646,
+      "message": "client 4: a watch after 45 through 55 misses [46 delete document:d4#folder@folder:f2, 50 delete document:d4#banned@user:u5, 51 delete group:g2#member@group:g2#member]"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1001,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 13418,
+      "operations": 7084,
+      "message": "client 3: an expand of document:d1#edit at 428 gives true for user:u2, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1002,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 14844,
+      "operations": 7382,
+      "message": "client 4: an expand of document:d0#edit at 451 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1003,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 719,
+      "operations": 476,
+      "message": "client 5: an expand of document:d4#view at 30 gives true for group:g2#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1004,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 50284,
+      "operations": 23206,
+      "message": "client 2: an expand of document:d3#edit at 1434 gives true for group:g4#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1005,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 34534,
+      "operations": 16655,
+      "message": "client 3: an expand of document:d7#edit at 973 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1006,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 28629,
+      "operations": 13366,
+      "message": "client 2: an expand of document:d3#view at 808 gives true for user:u2, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1007,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 187,
+      "operations": 164,
+      "message": "client 7: an expand of document:d1#edit at 5 gives true for user:u0, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1008,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 11016,
+      "operations": 5332,
+      "message": "client 0: an expand of document:d1#view at 342 gives true for group:g2#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1009,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 13333,
+      "operations": 6224,
+      "message": "client 7: an expand of document:d7#view at 421 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1010,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 201,
+      "operations": 173,
+      "message": "client 1: an expand of document:d0#edit at 5 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1011,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 883,
+      "operations": 634,
+      "message": "client 7: an expand of document:d7#edit at 34 gives true for group:g2#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1012,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 20740,
+      "operations": 10672,
+      "message": "client 1: an expand of document:d5#edit at 617 gives true for user:u2, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1013,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 24622,
+      "operations": 12097,
+      "message": "client 1: an expand of document:d7#edit at 742 gives true for group:g2#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1014,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 1469,
+      "operations": 745,
+      "message": "client 4: an expand of document:d7#edit at 51 gives true for user:u5, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1015,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 220,
+      "operations": 133,
+      "message": "client 5: an expand of document:d4#edit at 3 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1016,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 22670,
+      "operations": 10910,
+      "message": "client 5: an expand of document:d4#edit at 661 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1017,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 38608,
+      "operations": 17988,
+      "message": "client 0: an expand of document:d2#edit at 1055 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1018,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 13082,
+      "operations": 6230,
+      "message": "client 2: an expand of document:d0#view at 401 gives true for user:u1, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1019,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 521,
+      "operations": 235,
+      "message": "client 6: an expand of document:d0#view at 9 gives true for group:g4#member, and the reference says false"
+    },
+    {
+      "bug": "expand-reuses-cut",
+      "seed": 1020,
+      "capMs": 383000,
+      "outcome": "caught",
+      "by": "expand",
+      "atMs": 3162,
+      "operations": 1899,
+      "message": "client 5: an expand of document:d7#view at 118 gives true for user:u2, and the reference says false"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 0,
+      "operations": 3,
+      "message": "client 2: a lookup of document#edit for user:u1 at 1 returned [d0, d1, d5], and the reference has [d1, d5, d6]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 221,
+      "operations": 145,
+      "message": "client 3: a lookup of document#edit for user:u1 at 4 returned [d0, d1, d2], and the reference has [d0, d1, d4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 39,
+      "operations": 72,
+      "message": "client 1: a lookup of document#edit for user:u5 at 4 returned [d2, d3, d4], and the reference has []"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 812,
+      "operations": 330,
+      "message": "client 4: a lookup of document#edit for user:u5 at 20 returned [d0, d2, d3], and the reference has [d0, d3, d4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 221,
+      "operations": 171,
+      "message": "client 0: a lookup of document#edit for group:g0#member at 7 returned [d1], and the reference has []"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 264,
+      "operations": 161,
+      "message": "client 4: a lookup of document#view for user:u3 at 6 returned [d0, d1, d3], and the reference has [d1, d4, d5]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 118,
+      "operations": 84,
+      "message": "client 7: a lookup of document#view for user:u4 at 4 returned [d0, d1, d2], and the reference has [d2, d5]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 549,
+      "operations": 468,
+      "message": "client 3: a lookup of folder#edit for user:u0 at 14 after 'f2' returned [f3, r0, r1], and the reference has [f3]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 179,
+      "operations": 99,
+      "message": "client 6: a lookup of document#view for user:u3 at 5 returned [d0, d2, d6], and the reference has []"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 427,
+      "operations": 267,
+      "message": "client 0: a lookup of group#member for group:l2#member at 12 returned [l0, l1, l2], and the reference has [l0, l1, l4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 27,
+      "operations": 30,
+      "message": "client 7: a lookup of document#edit for user:u0 at 1 returned [d2, d3, d4], and the reference has [d4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 1348,
+      "operations": 1051,
+      "message": "client 3: a lookup of document#edit for user:u0 at 40 returned [d0, d1, d2], and the reference has [d1, d6, d7]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 149,
+      "operations": 167,
+      "message": "client 2: a lookup of folder#edit for user:u0 at 5 after 'f2' returned [f3, r0, r1], and the reference has [f3]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 133,
+      "operations": 105,
+      "message": "client 5: a lookup of folder#edit for user:u1 at 3 returned [r0, r1, r2], and the reference has []"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 294,
+      "operations": 134,
+      "message": "client 1: a lookup of document#view for user:u4 at 6 returned [d3], and the reference has []"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 245,
+      "operations": 146,
+      "message": "client 0: a lookup of document#view for group:g3#member at 8 returned [d0, d2, d5], and the reference has [d0, d6]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 447,
+      "operations": 155,
+      "message": "client 6: a lookup of document#view for user:u2 at 8 returned [d0, d1, d2], and the reference has [d0, d2, d4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 808,
+      "operations": 501,
+      "message": "client 1: a lookup of document#edit for user:u2 at 19 returned [d0, d1, d3], and the reference has [d0, d3, d4]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 89,
+      "operations": 32,
+      "message": "client 0: a lookup of document#edit for user:u4 at 2 returned [d4, d6, d7], and the reference has [d4, d6]"
+    },
+    {
+      "bug": "lookup-unchecked",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 536,
+      "operations": 290,
+      "message": "client 1: a lookup of document#view for user:u1 at 12 returned [d1, d7], and the reference has [d7]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1001,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 0,
+      "operations": 3,
+      "message": "client 2: a lookup of document#edit for user:u1 at 1 returned [d5], and the reference has [d1, d5, d6]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1002,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 209,
+      "operations": 192,
+      "message": "client 7: a lookup of folder#view for user:u2 at 7 returned [], and the reference has [f0, f1, f2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1003,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 56,
+      "operations": 91,
+      "message": "client 1: a lookup of document#view for group:g1#member at 3 returned [], and the reference has [d6, d7]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1004,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 522,
+      "operations": 400,
+      "message": "client 0: a lookup of document#view for user:u2 at 22 returned [d0], and the reference has [d0, d2, d7]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1005,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 1159,
+      "operations": 733,
+      "message": "client 3: a lookup of group#member for user:u5 at 34 returned [g1], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1006,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 338,
+      "operations": 188,
+      "message": "client 6: a lookup of document#edit for user:u0 at 5 returned [], and the reference has [d5]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1007,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 226,
+      "operations": 119,
+      "message": "client 7: a lookup of document#view for user:u4 at 6 returned [d5], and the reference has [d2, d5]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1008,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 822,
+      "operations": 560,
+      "message": "client 6: a lookup of group#member for user:u0 at 25 returned [l3], and the reference has [l0, l1, l2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1009,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 253,
+      "operations": 119,
+      "message": "client 6: a lookup of document#view for user:u3 at 9 returned [], and the reference has [d1, d5]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1010,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 96,
+      "operations": 66,
+      "message": "client 0: a lookup of group#member for group:l2#member at 5 returned [], and the reference has [l0, l1, l4]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1011,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 1155,
+      "operations": 748,
+      "message": "client 0: a lookup of document#view for user:u0 at 47 returned [d4], and the reference has [d1, d3, d4]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1012,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 486,
+      "operations": 492,
+      "message": "client 2: a lookup of document#edit for group:g3#member at 14 returned [], and the reference has [d5, d6, d7]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1013,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 107,
+      "operations": 124,
+      "message": "client 4: a lookup of group#member for user:u4 at 1 returned [g3], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1014,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 9,
+      "operations": 13,
+      "message": "client 1: a lookup of folder#edit for user:u3 at 1 returned [], and the reference has [f0, f1, f2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1015,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 636,
+      "operations": 508,
+      "message": "client 5: a lookup of group#member for user:u2 at 21 returned [g1, g4], and the reference has [g0, g1, g3]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1016,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 177,
+      "operations": 117,
+      "message": "client 4: a lookup of group#member for user:u2 at 5 returned [g3], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1017,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 1048,
+      "operations": 565,
+      "message": "client 4: a lookup of group#member for user:u4 at 26 returned [g4], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1018,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 0,
+      "operations": 2,
+      "message": "client 1: a lookup of folder#edit for user:u2 at 1 returned [], and the reference has [f0, f1, f2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1019,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 316,
+      "operations": 257,
+      "message": "client 2: a lookup of group#member for user:u1 at 10 returned [g0, l3], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "lookup-skips-usersets",
+      "seed": 1020,
+      "capMs": 14000,
+      "outcome": "caught",
+      "by": "lookup",
+      "atMs": 1495,
+      "operations": 708,
+      "message": "client 5: a lookup of group#member for user:u4 at 48 returned [g0, g1], and the reference has [g0, g1, g2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1001,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 461,
+      "operations": 240,
+      "message": "client 1: a watch after 23 through 25 misses [25 create folder:f2#parent@folder:f2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1002,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1501,
+      "operations": 1055,
+      "message": "client 3: a watch after 47 through 53 misses [51 create document:d7#folder@folder:f1, 52 create folder:f1#parent@folder:f1, 53 delete folder:f1#parent@folder:f1]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1003,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1363,
+      "operations": 804,
+      "message": "client 4: a watch after 35 through 43 misses [43 delete document:d1#folder@folder:f3]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1004,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 129,
+      "operations": 94,
+      "message": "client 1: a watch after 6 through 7 misses [7 delete document:d3#folder@folder:f2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1005,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 29,
+      "operations": 42,
+      "message": "client 3: a watch after 2 through 7 misses [5 delete document:d2#folder@folder:f3, 6 create document:d6#folder@folder:f2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1006,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 613,
+      "operations": 279,
+      "message": "client 0: a watch after 15 through 17 misses [17 create document:d1#folder@folder:f3]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1007,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 226,
+      "operations": 133,
+      "message": "client 4: a watch after 7 through 8 misses [8 create document:d0#folder@folder:f2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1008,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 224,
+      "operations": 222,
+      "message": "client 4: a watch after 8 through 10 misses [10 create document:d3#folder@folder:f3]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1009,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 35,
+      "operations": 49,
+      "message": "client 2: a watch after 2 through 4 misses [4 create group:g1#member@user:u4]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1010,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1096,
+      "operations": 702,
+      "message": "client 3: a watch after 34 through 40 misses [39 create document:d1#folder@folder:f1, 40 create document:d0#folder@folder:f1]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1011,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 108,
+      "operations": 58,
+      "message": "client 3: a watch after 2 through 3 misses [3 delete group:g2#member@group:g0#member]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1012,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 567,
+      "operations": 468,
+      "message": "client 6: a watch after 15 through 19 misses [17 create folder:f3#owner@user:u5, 18 create document:d2#folder@folder:f2, 19 delete folder:f3#owner@user:u5]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1013,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 15,
+      "operations": 20,
+      "message": "client 3: a watch after 1 through 3 misses [3 create document:d0#folder@folder:f2]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1014,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 2455,
+      "operations": 1278,
+      "message": "client 6: a watch after 82 through 85 misses [84 create group:g0#member@group:g2#member, 85 create group:g4#member@user:u5]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1015,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 450,
+      "operations": 266,
+      "message": "client 6: a watch after 16 through 18 misses [17 delete document:d5#folder@folder:f0, 18 create document:d4#banned@user:u1]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1016,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1610,
+      "operations": 947,
+      "message": "client 1: a watch after 59 through 64 misses [63 delete document:d7#banned@user:u0, 64 create document:d2#folder@folder:f3]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1017,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 402,
+      "operations": 200,
+      "message": "client 2: a watch after 10 through 12 misses [12 delete document:d2#folder@folder:f1]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1018,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 228,
+      "operations": 160,
+      "message": "client 0: a watch after 5 through 8 misses [6 create document:d5#folder@folder:f1, 8 delete document:d4#folder@folder:f0]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1019,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 509,
+      "operations": 247,
+      "message": "client 3: a watch after 22 through 24 misses [24 delete group:g1#member@group:g3#member]"
+    },
+    {
+      "bug": "watch-head-read-late",
+      "seed": 1020,
+      "capMs": 10000,
+      "outcome": "caught",
+      "by": "watch",
+      "atMs": 1522,
+      "operations": 855,
+      "message": "client 1: a watch after 32 through 52 misses [51 delete document:d2#banned@user:u1]"
+    }
+  ],
+  "perBug": {
+    "sequence-revision": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 204,
+        "max": 713
+      },
+      "seconds": {
+        "median": 0.252,
+        "max": 0.831
+      }
+    },
+    "quantize-ignores-zookie": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 71,
+        "max": 1161
+      },
+      "seconds": {
+        "median": 0.0595,
+        "max": 1.893
+      }
+    },
+    "cache-no-revision": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 52.5,
+        "max": 879
+      },
+      "seconds": {
+        "median": 0.08049999999999999,
+        "max": 1.52
+      }
+    },
+    "read-cache-no-revision": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 60.5,
+        "max": 1100
+      },
+      "seconds": {
+        "median": 0.0645,
+        "max": 1.858
+      }
+    },
+    "cut-cached": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 298.5,
+        "max": 946
+      },
+      "seconds": {
+        "median": 0.4645,
+        "max": 1.898
+      }
+    },
+    "dedup-across-revisions": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 40.5,
+        "max": 1376
+      },
+      "seconds": {
+        "median": 0.025500000000000002,
+        "max": 2.126
+      }
+    },
+    "dedup-any-check": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 23.5,
+        "max": 129
+      },
+      "seconds": {
+        "median": 0.018,
+        "max": 0.204
+      }
+    },
+    "cut-shared": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 954.5,
+        "max": 5495
+      },
+      "seconds": {
+        "median": 1.4885000000000002,
+        "max": 9.935
+      }
+    },
+    "stale-index": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 735.5,
+        "max": 1397
+      },
+      "seconds": {
+        "median": 1.3105,
+        "max": 2.296
+      }
+    },
+    "index-delete-shortcut": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 420,
+        "max": 1852
+      },
+      "seconds": {
+        "median": 0.8225,
+        "max": 3.829
+      }
+    },
+    "gc-early": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 1180.5,
+        "max": 3847
+      },
+      "seconds": {
+        "median": 2.3675,
+        "max": 7.219
+      }
+    },
+    "gc-past-index": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 827,
+        "max": 3499
+      },
+      "seconds": {
+        "median": 1.4985,
+        "max": 5.648
+      }
+    },
+    "expand-reuses-cut": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 6227,
+        "max": 23206
+      },
+      "seconds": {
+        "median": 13.2075,
+        "max": 50.284
+      }
+    },
+    "lookup-unchecked": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 150.5,
+        "max": 1051
+      },
+      "seconds": {
+        "median": 0.23299999999999998,
+        "max": 1.348
+      }
+    },
+    "lookup-skips-usersets": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 190,
+        "max": 748
+      },
+      "seconds": {
+        "median": 0.2845,
+        "max": 1.495
+      }
+    },
+    "watch-head-read-late": {
+      "runs": 20,
+      "caught": 20,
+      "missed": 0,
+      "failed": 0,
+      "errors": 0,
+      "operations": {
+        "median": 243.5,
+        "max": 1278
+      },
+      "seconds": {
+        "median": 0.4555,
+        "max": 2.455
+      }
+    }
+  }
+}
