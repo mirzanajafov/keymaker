@@ -3,13 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { type ExpandNode, Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { type DocumentSharing, Sharing } from '../src/server/sharing.ts'
-import { acting, aDemo, afterItsWrites, aSandbox, type Demo, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
-
-class RefusingWrites extends Keymaker {
-  override write(): Promise<string> {
-    return Promise.reject(new Error('keymaker refused the write'))
-  }
-}
+import { acting, aDemo, afterItsWrites, aSandbox, type Demo, RefusingWrites, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
 
 class HoldingItsFirstWrite extends Keymaker {
   readonly writing = Promise.withResolvers<undefined>()
@@ -49,7 +43,7 @@ class WritingBetweenExpandAndRead extends Keymaker {
   }
 }
 
-function shown(sharing: DocumentSharing | 'unknown' | 'refused'): DocumentSharing {
+function seenByAnEditor(sharing: DocumentSharing | 'unknown' | 'refused'): DocumentSharing {
   if (typeof sharing === 'string') throw new Error(`an editor should see the sharing, not ${sharing}`)
   return sharing
 }
@@ -71,7 +65,7 @@ describe("the demo's sharing", () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
 
-    const sharing = shown(await demo.sharing.of(acting(sandbox, 'alice'), 'roadmap'))
+    const sharing = seenByAnEditor(await demo.sharing.of(acting(sandbox, 'alice'), 'roadmap'))
 
     expect(sharing.access).toEqual({
       people: [
@@ -97,7 +91,7 @@ describe("the demo's sharing", () => {
     const ban: TupleUpdate = { op: 'touch', tuple: `document:${sandbox.id}/roadmap#banned@user:${sandbox.id}/bob` }
     const racing = new Sharing(demo.pool, new WritingBetweenExpandAndRead(demo.keymakerUrl, ban))
 
-    const sharing = shown(await racing.of(acting(sandbox, 'alice'), 'roadmap'))
+    const sharing = seenByAnEditor(await racing.of(acting(sandbox, 'alice'), 'roadmap'))
 
     const bobsAccess = sharing.access.people.find(({ person }) => person === 'bob')
     expect([bobsAccess?.banned, sharing.tuples.map(({ text }) => text)]).toEqual([[], ['document:roadmap#folder@folder:plans-2027']])
@@ -125,7 +119,7 @@ describe("the demo's sharing", () => {
     expect(await demo.sharing.change(alice, 'roadmap', 'touch', { relation: 'editor', subject: contractors })).toBe('changed')
     expect(await demo.sharing.change(alice, 'roadmap', 'touch', { relation: 'banned', subject: bob })).toBe('changed')
     const shared = await afterItsWrites(demo, token)
-    const sharing = shown(await demo.sharing.of(acting(shared, 'alice'), 'roadmap'))
+    const sharing = seenByAnEditor(await demo.sharing.of(acting(shared, 'alice'), 'roadmap'))
 
     expect(sharing.access.people.filter(({ person }) => person === 'bob' || person === 'dana')).toEqual([
       { person: 'bob', granted: ['through eng-backend, a member of eng, a viewer of plans'], banned: ['banned from roadmap'] },
@@ -204,7 +198,7 @@ describe("the demo's sharing", () => {
     const { token, sandbox } = await aSandbox(demo)
     await demo.groups.change(sandbox, 'eng-backend', 'touch', { type: 'group', group: 'eng' })
 
-    const sharing = shown(await demo.sharing.of(acting(await afterItsWrites(demo, token), 'alice'), 'roadmap'))
+    const sharing = seenByAnEditor(await demo.sharing.of(acting(await afterItsWrites(demo, token), 'alice'), 'roadmap'))
 
     expect(sharing.access.notes).toEqual(["eng's member leads back to itself, so the walk cut it there"])
     expect(sharing.access.people.map(({ person }) => person)).toEqual(['alice', 'bob', 'charlie', 'dana'])

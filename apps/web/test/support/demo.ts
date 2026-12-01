@@ -50,6 +50,12 @@ export async function aDemo({ liveLimit, service = {} }: { liveLimit?: number; s
   }
 }
 
+export class RefusingWrites extends Keymaker {
+  override write(): Promise<string> {
+    return Promise.reject(new Error('keymaker refused the write'))
+  }
+}
+
 export async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
   const token = await demo.sandboxes.open()
   const sandbox = await demo.sandboxes.ofSession(token)

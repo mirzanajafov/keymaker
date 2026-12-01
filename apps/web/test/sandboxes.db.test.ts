@@ -1,12 +1,13 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
 import { queryRows } from '@keymaker/test-support/databases'
+import { decodeZookie, encodeZookie } from '@keymaker/zookie'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { noteWrite } from '../src/server/written.ts'
-import { aDemo, aMinutePasses, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+import { aDemo, aMinutePasses, idleFor, RefusingWrites, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 class LosingTheAnswer extends Keymaker {
   override async write(updates: readonly TupleUpdate[]): Promise<string> {
@@ -23,12 +24,6 @@ class HeldReads extends Keymaker {
     this.reading.resolve(undefined)
     await this.held.promise
     return super.tuplesOn(filter)
-  }
-}
-
-class RefusingWrites extends Keymaker {
-  override write(): Promise<string> {
-    return Promise.reject(new Error('keymaker refused the write'))
   }
 }
 
@@ -95,6 +90,19 @@ describe("the demo's sandboxes", () => {
     await noteWrite(pool, sandbox.id, sandbox.writtenAt)
 
     expect((await sandboxes.ofSession(token))?.writtenAt).toBe(shared)
+  })
+
+  it("counts a zookie from a newer epoch as the sandbox's newest write, though its revision is lower", async () => {
+    const { sandboxes, pool } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const nextEpoch = encodeZookie({ epoch: decodeZookie(sandbox.writtenAt).epoch + 1, revision: 1n })
+
+    await noteWrite(pool, sandbox.id, nextEpoch)
+    await noteWrite(pool, sandbox.id, sandbox.writtenAt)
+
+    expect((await sandboxes.ofSession(token))?.writtenAt).toBe(nextEpoch)
   })
 
   it("keeps only the session token's SHA-256", async () => {
