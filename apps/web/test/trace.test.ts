@@ -1,7 +1,7 @@
 import { encodeZookie } from '@keymaker/zookie'
 import { describe, expect, it } from 'vitest'
 import type { TraceNode } from '../src/server/keymaker.ts'
-import { answerOf, questionOf, sourcesOf, summaryOf } from '../src/server/trace.ts'
+import { answerOf, questionOf, shownWalkOf, sourcesOf, summaryOf } from '../src/server/trace.ts'
 
 function aStep(step: Partial<TraceNode> = {}): TraceNode {
   return {
@@ -55,5 +55,21 @@ describe('the walk as the document page tells it', () => {
       'yes',
     ])
     expect(answerOf(aStep(), 'k7f2q9')).toBe('no')
+  })
+
+  it('builds the walk as plain text on the server, so no page needs the zookie codec to show it', () => {
+    const group = aStep({ type: 'group', relation: 'member', objectIds: ['k7f2q9/eng'], allowed: ['k7f2q9/eng'], index: 'covered', ms: 0.2 })
+    const trace = aStep({ allowed: ['k7f2q9/roadmap'], ms: 1.84, children: [group] })
+
+    expect(shownWalkOf({ allowed: true, checkedAt: atRevision(42n), trace }, 'k7f2q9')).toEqual({
+      summary: 'allowed at revision 42 in 1.8 ms, 0 of 2 steps from a cache',
+      root: {
+        question: 'document:roadmap#view',
+        answer: 'yes',
+        where: '1.84 ms',
+        children: [{ question: 'group:eng#member', answer: 'yes', where: 'from the group index, 0.20 ms', children: [] }],
+      },
+    })
+    expect(shownWalkOf({ allowed: false, checkedAt: atRevision(7n), trace: undefined }, 'k7f2q9')).toEqual({ summary: 'denied at revision 7', root: undefined })
   })
 })

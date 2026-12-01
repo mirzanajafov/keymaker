@@ -6,6 +6,7 @@ import type { Version } from '../../../server/documents.ts'
 import { nameOf } from '../../../server/names.ts'
 import { personNames } from '../../../server/people.ts'
 import { currentSandbox } from '../../../server/session.ts'
+import { shownWalkOf } from '../../../server/trace.ts'
 import { Bar } from '../../bar.tsx'
 import { VersionForm } from '../../version-form.tsx'
 import { Walk } from '../../walk.tsx'
@@ -63,7 +64,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ name:
             <p className="body">{readable.body}</p>
           </>
         )}
-        <Walk answer={view} sandbox={sandbox.id} />
+        <Walk walk={shownWalkOf(view, sandbox.id)} />
         {readable !== undefined && <Versions versions={readable.versions} />}
         {readable?.canEdit === true && <VersionForm document={name} body={readable.body} />}
       </main>

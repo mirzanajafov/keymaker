@@ -2,6 +2,18 @@ import { decodeZookie } from '@keymaker/zookie'
 import type { CheckAnswer, TraceNode } from './keymaker.ts'
 import { shortNameOf } from './names.ts'
 
+export interface ShownStep {
+  question: string
+  answer: string
+  where: string
+  children: ShownStep[]
+}
+
+export interface ShownWalk {
+  summary: string
+  root: ShownStep | undefined
+}
+
 const sources: readonly (readonly [label: string, answered: (step: TraceNode) => boolean])[] = [
   ['a tuple', (step) => step.direct.length > 0],
   ['the answer cache', (step) => step.cached.length > 0],
@@ -43,4 +55,18 @@ export function answerOf(step: TraceNode, sandbox: string): string {
   if (step.allowed.length === 0) return 'no'
   if (step.allowed.length === step.objectIds.length) return 'yes'
   return `yes for ${step.allowed.map((id) => shortNameOf(sandbox, id)).join(', ')}`
+}
+
+function shownStepOf(step: TraceNode, sandbox: string): ShownStep {
+  const sources = sourcesOf(step)
+  return {
+    question: questionOf(step, sandbox),
+    answer: answerOf(step, sandbox),
+    where: `${sources.length > 0 ? `from ${sources.join(', ')}, ` : ''}${step.ms.toFixed(2)} ms`,
+    children: step.children.map((child) => shownStepOf(child, sandbox)),
+  }
+}
+
+export function shownWalkOf(answer: CheckAnswer, sandbox: string): ShownWalk {
+  return { summary: summaryOf(answer), root: answer.trace === undefined ? undefined : shownStepOf(answer.trace, sandbox) }
 }

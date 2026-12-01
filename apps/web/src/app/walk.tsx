@@ -1,19 +1,13 @@
-import type { CheckAnswer, TraceNode } from '../server/keymaker.ts'
-import { answerOf, questionOf, sourcesOf, summaryOf } from '../server/trace.ts'
+import type { ShownStep, ShownWalk } from '../server/trace.ts'
 
-function Step({ step, sandbox }: { step: TraceNode; sandbox: string }) {
-  const sources = sourcesOf(step)
+function Step({ step }: { step: ShownStep }) {
   return (
     <li>
-      <code>{questionOf(step, sandbox)}</code> <strong>{answerOf(step, sandbox)}</strong>{' '}
-      <span className="where">
-        {sources.length > 0 ? `from ${sources.join(', ')}, ` : ''}
-        {step.ms.toFixed(2)} ms
-      </span>
+      <code>{step.question}</code> <strong>{step.answer}</strong> <span className="where">{step.where}</span>
       {step.children.length > 0 && (
         <ol>
           {step.children.map((child, place) => (
-            <Step key={`${questionOf(child, sandbox)} ${String(place)}`} step={child} sandbox={sandbox} />
+            <Step key={`${child.question} ${String(place)}`} step={child} />
           ))}
         </ol>
       )}
@@ -21,14 +15,14 @@ function Step({ step, sandbox }: { step: TraceNode; sandbox: string }) {
   )
 }
 
-export function Walk({ answer, sandbox }: { answer: CheckAnswer; sandbox: string }) {
+export function Walk({ walk }: { walk: ShownWalk }) {
   return (
     <section className="walk">
       <h2>The check that answered</h2>
-      <p className="summary">{summaryOf(answer)}</p>
-      {answer.trace !== undefined && (
+      <p className="summary">{walk.summary}</p>
+      {walk.root !== undefined && (
         <ol className="steps">
-          <Step step={answer.trace} sandbox={sandbox} />
+          <Step step={walk.root} />
         </ol>
       )}
     </section>
