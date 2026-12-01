@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedTuples } from '../src/server/seed.ts'
+import { noteWrite } from '../src/server/written.ts'
 import { aDemo, aMinutePasses, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 class LosingTheAnswer extends Keymaker {
@@ -81,6 +82,19 @@ describe("the demo's sandboxes", () => {
       { document: 'roadmap', number: 1, author: 'alice' },
     ])
     expect(versions.rows.map((version) => version.zookie)).toEqual([sandbox.writtenAt, sandbox.writtenAt, sandbox.writtenAt])
+  })
+
+  it("keeps the zookie of the sandbox's newest write, so a write whose answer comes late never moves it back", async () => {
+    const { sandboxes, keymaker, pool } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const shared = await keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
+
+    await noteWrite(pool, sandbox.id, shared)
+    await noteWrite(pool, sandbox.id, sandbox.writtenAt)
+
+    expect((await sandboxes.ofSession(token))?.writtenAt).toBe(shared)
   })
 
   it("keeps only the session token's SHA-256", async () => {

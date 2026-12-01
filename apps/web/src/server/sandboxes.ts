@@ -3,6 +3,7 @@ import type pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
 import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
 import { inTransaction, isLockTimeout, lockWaitMs } from './transaction.ts'
+import { noteWrite } from './written.ts'
 
 export interface Sandbox {
   id: string
@@ -181,7 +182,7 @@ export class Sandboxes {
        SELECT $1, name, 1, body, author, $2 FROM unnest($3::text[], $4::text[], $5::text[]) AS seeded (name, body, author)`,
       [id, writtenAt, documents.map((document) => document.name), documents.map((document) => document.body), documents.map((document) => document.author)],
     )
-    await this.pool.query('UPDATE demo.sandboxes SET written_at = $2 WHERE id = $1', [id, writtenAt])
+    await noteWrite(this.pool, id, writtenAt)
   }
 
   private async remove(id: string): Promise<void> {
