@@ -9,6 +9,7 @@ export interface ObjectFilter {
 }
 
 export const largestWrite = 1000
+const largestReadPage = 1000
 const callTimeoutMs = 10_000
 
 export class Keymaker {
@@ -26,10 +27,10 @@ export class Keymaker {
 
   async tuplesOn(filter: ObjectFilter): Promise<string[]> {
     const tuples: string[] = []
-    let page = readPage(await this.call('/v1/read', { filter, consistency: { mode: 'fully_consistent' }, limit: largestWrite }))
+    let page = readPage(await this.call('/v1/read', { filter, consistency: { mode: 'fully_consistent' }, limit: largestReadPage }))
     tuples.push(...page.tuples)
     while (page.cursor !== null) {
-      page = readPage(await this.call('/v1/read', { filter, cursor: page.cursor, limit: largestWrite }))
+      page = readPage(await this.call('/v1/read', { filter, cursor: page.cursor, limit: largestReadPage }))
       tuples.push(...page.tuples)
     }
     return tuples
