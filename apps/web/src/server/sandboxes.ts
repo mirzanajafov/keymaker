@@ -52,38 +52,36 @@ export class Sandboxes {
 
   async open(): Promise<string> {
     const token = randomBytes(32).toString('base64url')
-    const id = randomBytes(6).toString('base64url')
-    const victims = await this.underLock(async (client) => {
-      const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
-      const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
+    const id = await this.create()
+    await this.pool.query('INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2)', [hashOf(token), id])
+    return token
+  }
+
+  async reset(token: string): Promise<void> {
+    const id = await this.create()
+    const replaced = await this.underLock(async (client) => {
       const { rows: ended } = await client.query<{ id: string }>(
         `UPDATE demo.sandboxes SET ended_at = now()
-          WHERE id IN (
-            SELECT id FROM demo.sandboxes WHERE ended_at IS NULL
-             ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
-             LIMIT $1)
+          WHERE ended_at IS NULL AND id = (SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1)
           RETURNING id`,
-        [overLimit, idleLimitSeconds, lifeLimitSeconds],
+        [hashOf(token)],
       )
-      await client.query('INSERT INTO demo.sandboxes (id, session_hash) VALUES ($1, $2)', [id, hashOf(token)])
-      const objects = seedObjects(id)
       await client.query(
-        'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
-        [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
+        'INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET sandbox_id = excluded.sandbox_id',
+        [hashOf(token), id],
       )
-      return ended.map((victim) => victim.id)
+      return ended.map((sandbox) => sandbox.id)
     })
-    for (const victim of victims) await this.remove(victim)
-    await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
-    return token
+    for (const sandbox of replaced) await this.remove(sandbox)
   }
 
   async ofSession(token: string): Promise<Sandbox | undefined> {
     const { rows } = await this.pool.query<SandboxRow>(
-      `SELECT id, acting_as, created_at, last_request_at, last_request_at < now() - make_interval(secs => $4) AS stale
-         FROM demo.sandboxes
-        WHERE session_hash = $1 AND ended_at IS NULL
-          AND last_request_at > now() - make_interval(secs => $2) AND created_at > now() - make_interval(secs => $3)`,
+      `SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at,
+              sandbox.last_request_at < now() - make_interval(secs => $4) AS stale
+         FROM demo.sessions AS session JOIN demo.sandboxes AS sandbox ON sandbox.id = session.sandbox_id
+        WHERE session.token_hash = $1 AND sandbox.ended_at IS NULL
+          AND sandbox.last_request_at > now() - make_interval(secs => $2) AND sandbox.created_at > now() - make_interval(secs => $3)`,
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
@@ -97,19 +95,34 @@ export class Sandboxes {
   }
 
   async actAs(token: string, person: Person): Promise<void> {
-    await this.pool.query('UPDATE demo.sandboxes SET acting_as = $2 WHERE session_hash = $1', [hashOf(token), person])
+    await this.pool.query('UPDATE demo.sessions SET acting_as = $2 WHERE token_hash = $1', [hashOf(token), person])
   }
 
-  async reset(token: string): Promise<string> {
-    const ended = await this.underLock(async (client) => {
-      const { rows } = await client.query<{ id: string }>(
-        'UPDATE demo.sandboxes SET ended_at = now() WHERE session_hash = $1 AND ended_at IS NULL RETURNING id',
-        [hashOf(token)],
+  private async create(): Promise<string> {
+    const id = randomBytes(6).toString('base64url')
+    const victims = await this.underLock(async (client) => {
+      const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
+      const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
+      const { rows: ended } = await client.query<{ id: string }>(
+        `UPDATE demo.sandboxes SET ended_at = now()
+          WHERE id IN (
+            SELECT id FROM demo.sandboxes WHERE ended_at IS NULL
+             ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
+             LIMIT $1)
+          RETURNING id`,
+        [overLimit, idleLimitSeconds, lifeLimitSeconds],
       )
-      return rows.map((row) => row.id)
+      await client.query('INSERT INTO demo.sandboxes (id) VALUES ($1)', [id])
+      const objects = seedObjects(id)
+      await client.query(
+        'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
+        [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
+      )
+      return ended.map((victim) => victim.id)
     })
-    for (const id of ended) await this.remove(id)
-    return this.open()
+    for (const victim of victims) await this.remove(victim)
+    await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
+    return id
   }
 
   private async remove(id: string): Promise<void> {

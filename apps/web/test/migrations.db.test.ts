@@ -22,6 +22,7 @@ describe("the demo's migrations", () => {
       { name: 'sandbox_objects' },
       { name: 'sandboxes' },
       { name: 'schema_migrations' },
+      { name: 'sessions' },
     ])
   })
 })

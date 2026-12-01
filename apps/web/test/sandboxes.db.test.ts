@@ -68,7 +68,7 @@ describe("the demo's sandboxes", () => {
     const { sandboxes, url } = await aDemo()
     const token = await sandboxes.open()
 
-    expect(await queryRows<{ hash: string }>(url, "SELECT encode(session_hash, 'hex') AS hash FROM demo.sandboxes")).toEqual([
+    expect(await queryRows<{ hash: string }>(url, "SELECT encode(token_hash, 'hex') AS hash FROM demo.sessions")).toEqual([
       { hash: hashOf(token).toString('hex') },
     ])
   })
@@ -200,16 +200,42 @@ describe("the demo's sandboxes", () => {
     expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
   })
 
-  it('resets a sandbox by deleting it with its tuples and opening a fresh one for a new session', async () => {
+  it('resets by replacing the sandbox under the same session, deleting the old one with its tuples and keeping who the visitor acts as', async () => {
     const { sandboxes, keymaker } = await aDemo()
     const token = await sandboxes.open()
+    await sandboxes.actAs(token, 'dana')
     const before = await sandboxes.ofSession(token)
     if (before === undefined) throw new Error('a new session should reach its sandbox')
-    const fresh = await sandboxes.ofSession(await sandboxes.reset(token))
 
-    expect(await sandboxes.ofSession(token)).toBeUndefined()
-    expect(fresh?.id).not.toBe(before.id)
+    await sandboxes.reset(token)
+
+    const fresh = await sandboxes.ofSession(token)
+    if (fresh === undefined) throw new Error('the session should reach its fresh sandbox')
+    expect(fresh.id).not.toBe(before.id)
+    expect(fresh.actingAs).toBe('dana')
     expect(await tuplesOf(keymaker, before.id)).toEqual([])
+    expect(await tuplesOf(keymaker, fresh.id)).toEqual(seedTuples(fresh.id).sort())
+  })
+
+  it('leaves one sandbox for the session when a reset is doubled', async () => {
+    const { sandboxes, url } = await aDemo()
+    const token = await sandboxes.open()
+
+    await Promise.all([sandboxes.reset(token), sandboxes.reset(token)])
+
+    const sandbox = await sandboxes.ofSession(token)
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([{ id: sandbox?.id }])
+    expect(await queryRows(url, 'SELECT DISTINCT sandbox_id AS id FROM demo.sandbox_objects')).toEqual([{ id: sandbox?.id }])
+  })
+
+  it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
+    const { sandboxes } = await aDemo(1)
+    const evicted = await sandboxes.open()
+    await sandboxes.open()
+
+    await sandboxes.reset(evicted)
+
+    expect(await sandboxes.ofSession(evicted)).toBeDefined()
   })
 
   it('remembers who the session is acting as', async () => {
