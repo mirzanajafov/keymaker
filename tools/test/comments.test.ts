@@ -8,6 +8,7 @@ describe('the comment check', () => {
     ['documents.zed', 'relation owner: user // why'],
     ['documents.zed', '/** why */'],
     ['globals.css', 'body { margin: 0 } /* why */'],
+    ['icon.svg', '<svg><!-- why --></svg>'],
     ['README.md', '<!-- why -->'],
     ['README.md', '[//]: # (why)'],
     ['README.md', '   [//]: # (why)'],
