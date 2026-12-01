@@ -14,6 +14,7 @@ interface Migration {
 
 interface MigrateOptions {
   directory: string
+  schema: string
   lockWaitMs?: number
 }
 
@@ -60,11 +61,11 @@ async function takeLock(client: pg.Client, waitMs: number): Promise<void> {
   }
 }
 
-async function apply(client: pg.Client, { name, sql, checksum }: Migration): Promise<void> {
+async function apply(client: pg.Client, ledger: string, { name, sql, checksum }: Migration): Promise<void> {
   await client.query('BEGIN')
   try {
     await client.query(sql)
-    await client.query('INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)', [name, checksum])
+    await client.query(`INSERT INTO ${ledger} (name, checksum) VALUES ($1, $2)`, [name, checksum])
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined)
@@ -72,19 +73,20 @@ async function apply(client: pg.Client, { name, sql, checksum }: Migration): Pro
   }
 }
 
-export async function migrate(databaseUrl: string, { directory, lockWaitMs = 10_000 }: MigrateOptions): Promise<string[]> {
+export async function migrate(databaseUrl: string, { directory, schema, lockWaitMs = 10_000 }: MigrateOptions): Promise<string[]> {
   const migrations = await readMigrations(directory)
   const client = new pg.Client({ connectionString: databaseUrl, lock_timeout: lockWaitMs })
   client.on('error', () => undefined)
   await client.connect()
+  const quotedSchema = client.escapeIdentifier(schema)
+  const ledger = `${quotedSchema}.schema_migrations`
   try {
     await takeLock(client, lockWaitMs)
-    await client.query(
-      'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())',
-    )
-    const { rows } = await client.query<{ name: string; checksum: string }>('SELECT name, checksum FROM schema_migrations')
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${quotedSchema}`)
+    await client.query(`CREATE TABLE IF NOT EXISTS ${ledger} (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`)
+    const { rows } = await client.query<{ name: string; checksum: string }>(`SELECT name, checksum FROM ${ledger}`)
     const pending = pendingMigrations(migrations, new Map(rows.map((row) => [row.name, row.checksum])))
-    for (const migration of pending) await apply(client, migration)
+    for (const migration of pending) await apply(client, ledger, migration)
     return pending.map(({ name }) => name)
   } finally {
     await client.end()
