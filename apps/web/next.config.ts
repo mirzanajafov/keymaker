@@ -5,6 +5,7 @@ const config: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: join(import.meta.dirname, '..', '..'),
   poweredByHeader: false,
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   headers() {
     return Promise.resolve([
       {
