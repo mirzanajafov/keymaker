@@ -32,7 +32,12 @@ export interface OpenedDocument {
 
 export type Saved = 'saved' | 'refused' | 'unknown'
 
-export type SaveNotice = 'invalid' | 'refused' | 'keymaker-unavailable'
+export type SaveNotice = 'invalid' | 'unknown' | 'refused' | 'keymaker-unavailable'
+
+export interface SaveRefusal {
+  notice: SaveNotice
+  body: string
+}
 
 type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 

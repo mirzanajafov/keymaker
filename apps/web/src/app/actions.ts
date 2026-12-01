@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoDocuments, demoSandboxes } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
-import { documentNameOf, type Saved, type SaveNotice, versionBodyOf } from '../server/documents.ts'
+import { documentNameOf, type Saved, type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
 import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/seed.ts'
@@ -43,21 +43,22 @@ export async function resetSandbox(): Promise<Notice> {
   return sessionOrNotice(await desk().reset(await visitorAddress(), await sessionToken()))
 }
 
-export async function saveVersion(_notice: SaveNotice | undefined, form: FormData): Promise<SaveNotice | undefined> {
+export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormData): Promise<SaveRefusal | undefined> {
   const sandbox = await currentSandbox()
   if (sandbox === undefined) redirect('/')
+  const submitted = form.get('body')
+  const refuse = (notice: SaveNotice): SaveRefusal => ({ notice, body: typeof submitted === 'string' ? submitted : '' })
   const name = documentNameOf(form.get('document'))
-  const body = versionBodyOf(form.get('body'))
-  if (name === undefined || body === undefined) return 'invalid'
+  const body = versionBodyOf(submitted)
+  if (name === undefined || body === undefined) return refuse('invalid')
   let saved: Saved
   try {
     saved = await demoDocuments().save(sandbox, name, body)
   } catch (error) {
-    if (error instanceof KeymakerUnavailable) return 'keymaker-unavailable'
+    if (error instanceof KeymakerUnavailable) return refuse('keymaker-unavailable')
     throw error
   }
-  if (saved === 'unknown') return 'invalid'
-  if (saved === 'refused') return 'refused'
+  if (saved !== 'saved') return refuse(saved)
   revalidatePath(`/documents/${name}`)
   return undefined
 }
