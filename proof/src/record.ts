@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip, createGzip } from 'node:zlib'
+import type { Schema } from '@keymaker/service/schema/schema'
 import {
   type ClockReading,
   type Entry,
@@ -17,6 +18,7 @@ import {
   revive,
   type RunEnd,
 } from './history.ts'
+import { type SettledVerdict, SettledVerifier } from './settled.ts'
 
 export type RecordLine =
   | { kind: 'start'; quantumMs: number }
@@ -125,4 +127,30 @@ export async function* linesOf(file: string): AsyncGenerator<RecordLine> {
     if (!line) throw new Error(`${file} holds a line that is not a well-formed record line: ${text.slice(0, 120)}`)
     yield line
   }
+}
+
+export async function reverifyRecord(schema: Schema, file: string): Promise<SettledVerdict> {
+  let verifier: SettledVerifier | undefined
+  let end: Extract<RecordLine, { kind: 'end' }> | undefined
+  const clockReadings: ClockReading[] = []
+  for await (const line of linesOf(file)) {
+    if (end !== undefined) throw new Error(`${file} is not one record: it goes on after its end line`)
+    if (line.kind === 'start') {
+      if (verifier !== undefined) throw new Error(`${file} is not one record: it has a second start line`)
+      verifier = new SettledVerifier(schema, line.quantumMs)
+    } else if (verifier === undefined) throw new Error(`${file} is not a whole record: it doesn't open with its start line`)
+    else if (line.kind === 'entry') verifier.record(line.entry, line.moment)
+    else if (line.kind === 'pause') verifier.pause(line.pause)
+    else if (line.kind === 'clock') clockReadings.push(line.reading)
+    else {
+      end = line
+      continue
+    }
+    await verifier.caughtUp()
+  }
+  if (verifier === undefined || end === undefined) throw new Error(`${file} is not a whole record: it has no end line`)
+  if (clockReadings.length === 0) {
+    throw new Error(`${file} holds no clock line, as a record written before each reading went in as its own line, so its slack can't be rebuilt`)
+  }
+  return verifier.finish({ ...end, clockReadings })
 }
