@@ -12,7 +12,7 @@ export interface Sandbox {
 
 export const idleLimitSeconds = 2 * 3600
 export const lifeLimitSeconds = 24 * 3600
-export const liveSandboxes = 300
+const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
 const evictableAfterSeconds = 60
 const sandboxesLock = 'demo.sandboxes'
