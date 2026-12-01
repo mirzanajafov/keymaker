@@ -29,7 +29,7 @@ export function findComments(name: string, text: string): string[] {
 }
 
 function jsonLinesComments(text: string): string[] {
-  return text.split('\n').flatMap((line, index) => (line === '' ? [] : jsonComments(line).map((problem) => `line ${String(index + 1)}: ${problem}`)))
+  return text.split('\n').flatMap((line, index) => (line.trim() === '' ? [] : jsonComments(line).map((problem) => `line ${String(index + 1)}: ${problem}`)))
 }
 
 function jsonComments(text: string): string[] {
