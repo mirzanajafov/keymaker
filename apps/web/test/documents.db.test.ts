@@ -1,0 +1,216 @@
+import { serviceToken } from '@keymaker/service/test-support/apps'
+import pg from 'pg'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Documents } from '../src/server/documents.ts'
+import { type CheckAnswer, Keymaker, revisionOf } from '../src/server/keymaker.ts'
+import type { Sandbox } from '../src/server/sandboxes.ts'
+import { type Person, seedDocuments } from '../src/server/seed.ts'
+import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+
+async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
+  const token = await demo.sandboxes.open()
+  const sandbox = await demo.sandboxes.ofSession(token)
+  if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+  return { token, sandbox }
+}
+
+const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
+
+const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
+
+class HoldingItsFirstCheck extends Keymaker {
+  readonly checked = Promise.withResolvers<undefined>()
+  readonly released = Promise.withResolvers<undefined>()
+  private holding = true
+
+  override async check(...asked: Parameters<Keymaker['check']>): Promise<CheckAnswer> {
+    if (!this.holding) return super.check(...asked)
+    this.holding = false
+    try {
+      return await super.check(...asked)
+    } finally {
+      this.checked.resolve(undefined)
+      await this.released.promise
+    }
+  }
+}
+
+async function untilASaveWaitsOnTheRowOr(demo: Demo, done: Promise<unknown>): Promise<void> {
+  const second = { settled: false }
+  const stop = () => {
+    second.settled = true
+  }
+  done.then(stop, stop)
+  while (!second.settled) {
+    const { rows } = await demo.pool.query<{ waiting: number }>(
+      "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    if ((rows[0]?.waiting ?? 0) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
+
+async function versionsOf(demo: Demo, sandbox: string, document: string): Promise<{ number: number; body: string; zookie: string }[]> {
+  const { rows } = await demo.pool.query<{ number: number; body: string; zookie: string }>(
+    'SELECT number, body, zookie FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number',
+    [sandbox, document],
+  )
+  return rows
+}
+
+async function rowsLeft(demo: Demo, sandbox: string): Promise<{ document: string }[]> {
+  const { rows } = await demo.pool.query<{ document: string }>(
+    'SELECT document FROM demo.versions WHERE sandbox_id = $1 UNION ALL SELECT name FROM demo.documents WHERE sandbox_id = $1',
+    [sandbox],
+  )
+  return rows
+}
+
+describe("the demo's documents", () => {
+  it('lists what each person can view, by folder, and marks where Check says they can edit', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const listed = async (person: Person) =>
+      (await demo.documents.sharedWith(acting(sandbox, person))).map(({ name, folder, canEdit }) => `${folder ?? '-'}/${name}${canEdit ? ' (can edit)' : ''}`)
+
+    expect(await listed('alice')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap (can edit)'])
+    expect(await listed('bob')).toEqual(['plans/budget', 'plans-2027/roadmap', '-/notes'])
+    expect(await listed('charlie')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap'])
+    expect(await listed('dana')).toEqual(['plans-2027/roadmap', '-/notes (can edit)'])
+  })
+
+  it('opens a document with its newest version and the walk that allowed it, at least as fresh as that version', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    const opened = await demo.documents.open(acting(sandbox, 'bob'), 'roadmap')
+
+    expect(opened?.readable).toMatchObject({ title: 'Roadmap', folder: 'plans-2027', body: firstBody('roadmap'), canEdit: false })
+    expect(opened?.readable?.versions.map(({ number, author }) => ({ number, author }))).toEqual([{ number: 1, author: 'alice' }])
+    expect(opened?.view.trace).toMatchObject({ type: 'document', relation: 'view', objectIds: [`${sandbox.id}/roadmap`], allowed: [`${sandbox.id}/roadmap`] })
+    const [first] = opened?.readable?.versions ?? []
+    if (first === undefined) throw new Error('the roadmap should have its first version')
+    expect(revisionOf(opened?.view.checkedAt ?? '')).toBeGreaterThanOrEqual(revisionOf(first.zookie))
+  })
+
+  it('answers no access with the walk that denied it, and returns no title, body or versions', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    const opened = await demo.documents.open(acting(sandbox, 'dana'), 'budget')
+
+    expect(opened?.readable).toBeUndefined()
+    expect(opened?.view).toMatchObject({ allowed: false, trace: { type: 'document', relation: 'view', allowed: [] } })
+  })
+
+  it("finds a document by its name only among the session's own sandbox's documents", async () => {
+    const demo = await aDemo()
+    const { sandbox: mine } = await aSandbox(demo)
+    const { sandbox: theirs } = await aSandbox(demo)
+    await demo.pool.query("INSERT INTO demo.documents (sandbox_id, name, title, folder) VALUES ($1, 'theirs-only', 'Theirs', NULL)", [theirs.id])
+
+    expect(await demo.documents.open(acting(mine, 'alice'), 'theirs-only')).toBeUndefined()
+    expect(await demo.documents.open(acting(mine, 'alice'), 'missing')).toBeUndefined()
+    expect(await demo.documents.save(acting(mine, 'alice'), 'theirs-only', 'written into the wrong sandbox')).toBe('unknown')
+  })
+
+  it("saves an editor's version under the zookie of a fully consistent check, and shows it first", async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Sharing slips to April.')).toBe('saved')
+
+    const readable = (await demo.documents.open(acting(sandbox, 'bob'), 'roadmap'))?.readable
+    const [second, first] = readable?.versions ?? []
+    if (second === undefined || first === undefined) throw new Error('the roadmap should have two versions')
+    expect([readable?.body, second.number, second.author]).toEqual(['Sharing slips to April.', 2, 'alice'])
+    expect(revisionOf(second.zookie)).toBeGreaterThanOrEqual(revisionOf(first.zookie))
+  })
+
+  it('numbers saves in the order of their checks, so a later version never carries an older zookie', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const first = new Documents(demo.pool, holding).save(acting(sandbox, 'alice'), 'roadmap', 'Checked first.')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
+    const second = demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Checked second.')
+    await untilASaveWaitsOnTheRowOr(demo, second)
+    holding.released.resolve(undefined)
+
+    expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])
+    const [, checkedFirst, checkedSecond] = await versionsOf(demo, sandbox.id, 'roadmap')
+    if (checkedFirst === undefined || checkedSecond === undefined) throw new Error('both saves should have made a version')
+    expect([checkedFirst.number, checkedFirst.body, checkedSecond.number, checkedSecond.body]).toEqual([2, 'Checked first.', 3, 'Checked second.'])
+    expect(revisionOf(checkedSecond.zookie)).toBeGreaterThan(revisionOf(checkedFirst.zookie))
+  })
+
+  it('lists only the versions as fresh as the check that allowed them, though one is saved while the check runs', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Version two.')
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const opening = new Documents(demo.pool, holding).open(acting(sandbox, 'bob'), 'roadmap')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'delete', tuple: `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/bob` }])
+    await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Version three, after Bob lost access.')
+    holding.released.resolve(undefined)
+
+    const readable = (await opening)?.readable
+    expect(readable?.body).toBe('Version two.')
+    expect(readable?.versions.map(({ number }) => number)).toEqual([2, 1])
+  })
+
+  it('keeps a version saved after Bob lost access from Bob, through the zookie of the check that allowed the save', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    expect((await demo.documents.open(acting(sandbox, 'bob'), 'roadmap'))?.view.allowed).toBe(true)
+
+    await demo.keymaker.write([{ op: 'delete', tuple: `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/bob` }])
+    expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Bob must not read this.')).toBe('saved')
+    const opened = await demo.documents.open(acting(sandbox, 'bob'), 'roadmap')
+
+    expect(opened?.view.allowed).toBe(false)
+    expect(opened?.readable).toBeUndefined()
+    expect(JSON.stringify(opened)).not.toContain('Bob must not read this.')
+  })
+
+  it('answers busy after two seconds instead of holding a connection while another save holds the document', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const holder = new pg.Client(demo.url)
+    await holder.connect()
+    onTestFinished(() => holder.end())
+    await holder.query('BEGIN')
+    await holder.query("SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = 'roadmap' FOR UPDATE", [sandbox.id])
+
+    expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Waited two seconds at most.')).toBe('busy')
+  })
+
+  it('refuses a version from someone who cannot edit the document', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    expect(await demo.documents.save(acting(sandbox, 'bob'), 'roadmap', 'Bob was here.')).toBe('refused')
+    expect((await demo.documents.open(acting(sandbox, 'alice'), 'roadmap'))?.readable?.versions).toHaveLength(1)
+  })
+
+  it('leaves no tuple, document or version behind once a sandbox whose documents were edited is reset or expires', async () => {
+    const demo = await aDemo()
+    const { token, sandbox: reset } = await aSandbox(demo)
+    const { sandbox: expired } = await aSandbox(demo)
+    await demo.documents.save(acting(reset, 'charlie'), 'budget', 'One more engineer, not two.')
+    await demo.documents.save(acting(expired, 'dana'), 'notes', 'Bob reads these.')
+
+    await demo.sandboxes.reset(token)
+    await idleFor(demo.url, expired.id, '2 hours 1 second')
+
+    expect(await sweepOverTwoMinutes(demo.sandboxes, demo.url)).toEqual([])
+    for (const gone of [reset.id, expired.id]) {
+      expect(await tuplesOf(demo.keymaker, gone)).toEqual([])
+      expect(await rowsLeft(demo, gone)).toEqual([])
+    }
+  })
+})

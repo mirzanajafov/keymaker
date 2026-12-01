@@ -1,13 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto'
-import pg from 'pg'
+import type pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
-import { isPerson, type Person, seedObjects, seedTuples } from './seed.ts'
+import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
+import { inTransaction, isLockTimeout, lockWaitMs } from './transaction.ts'
 
 export interface Sandbox {
   id: string
   actingAs: Person
   createdAt: Date
   lastRequestAt: Date
+  writtenAt: string
 }
 
 export const idleLimitSeconds = 2 * 3600
@@ -16,14 +18,13 @@ const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
 const writesSettleSeconds = 60
 const sandboxesLock = 'demo.sandboxes'
-const lockWaitMs = 2000
-const lockNotAvailable = '55P03'
 
 interface SandboxRow {
   id: string
   acting_as: string
   created_at: Date
   last_request_at: Date
+  written_at: string | null
 }
 
 export class SandboxesBusy extends Error {}
@@ -80,7 +81,7 @@ export class Sandboxes {
   async ofSession(token: string): Promise<Sandbox | undefined> {
     const { rows } = await this.pool.query<SandboxRow>(
       `WITH found AS (
-         SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at
+         SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at, sandbox.written_at
            FROM demo.sessions AS session JOIN demo.sandboxes AS sandbox ON sandbox.id = session.sandbox_id
           WHERE session.token_hash = $1 AND sandbox.ended_at IS NULL
             AND sandbox.last_request_at > now() - make_interval(secs => $2) AND sandbox.created_at > now() - make_interval(secs => $3)
@@ -90,13 +91,14 @@ export class Sandboxes {
           WHERE demo.sandboxes.id = found.id AND found.last_request_at <= now() - make_interval(secs => $4)
          RETURNING demo.sandboxes.last_request_at
        )
-       SELECT id, acting_as, created_at, coalesce((SELECT last_request_at FROM noted), found.last_request_at) AS last_request_at FROM found`,
+       SELECT id, acting_as, created_at, coalesce((SELECT last_request_at FROM noted), found.last_request_at) AS last_request_at, written_at FROM found`,
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
     if (row === undefined) return undefined
     if (!isPerson(row.acting_as)) throw new Error(`a session acts as ${row.acting_as}, who is not one of the demo's people`)
-    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at }
+    if (row.written_at === null) throw new Error(`sandbox ${row.id} has a session but no write`)
+    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at, writtenAt: row.written_at }
   }
 
   async actAs(token: string, person: Person): Promise<void> {
@@ -146,6 +148,12 @@ export class Sandboxes {
       'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
       [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
     )
+    const documents = seedDocuments()
+    await client.query(
+      `INSERT INTO demo.documents (sandbox_id, name, title, folder)
+       SELECT $1, name, title, folder FROM unnest($2::text[], $3::text[], $4::text[]) AS document (name, title, folder)`,
+      [id, documents.map((document) => document.name), documents.map((document) => document.title), documents.map((document) => document.folder)],
+    )
   }
 
   private async handingOver<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -166,7 +174,14 @@ export class Sandboxes {
   }
 
   private async seed(id: string): Promise<void> {
-    await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
+    const writtenAt = await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
+    const documents = seedDocuments()
+    await this.pool.query(
+      `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+       SELECT $1, name, 1, body, author, $2 FROM unnest($3::text[], $4::text[], $5::text[]) AS seeded (name, body, author)`,
+      [id, writtenAt, documents.map((document) => document.name), documents.map((document) => document.body), documents.map((document) => document.author)],
+    )
+    await this.pool.query('UPDATE demo.sandboxes SET written_at = $2 WHERE id = $1', [id, writtenAt])
   }
 
   private async remove(id: string): Promise<void> {
@@ -182,26 +197,16 @@ export class Sandboxes {
   }
 
   private async underLock<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect()
-    let broken = false
     try {
-      await client.query('BEGIN')
-      await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
-      const result = await work(client)
-      await client.query('COMMIT')
-      return result
+      return await inTransaction(this.pool, async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
+        return work(client)
+      })
     } catch (error) {
-      broken = await client.query('ROLLBACK').then(
-        () => false,
-        () => true,
-      )
-      if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
+      if (isLockTimeout(error)) {
         throw new SandboxesBusy(`a lock the sandboxes need stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
       }
       throw error
-    } finally {
-      client.release(broken)
     }
   }
 }

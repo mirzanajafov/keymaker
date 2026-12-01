@@ -1,5 +1,6 @@
 import pg from 'pg'
 import { loadWebConfig } from './config.ts'
+import { Documents } from './documents.ts'
 import { Keymaker } from './keymaker.ts'
 import { Sandboxes } from './sandboxes.ts'
 
@@ -7,16 +8,26 @@ declare global {
   var keymakerDemoPool: pg.Pool | undefined
 }
 
-let sandboxes: Sandboxes | undefined
+interface Demo {
+  sandboxes: Sandboxes
+  documents: Documents
+}
 
-export function demoSandboxes(): Sandboxes {
-  if (sandboxes === undefined) {
+let demo: Demo | undefined
+
+function theDemo(): Demo {
+  if (demo === undefined) {
     const config = loadWebConfig(process.env)
     globalThis.keymakerDemoPool ??= demoPool(config.databaseUrl)
-    sandboxes = new Sandboxes(globalThis.keymakerDemoPool, new Keymaker(config.keymakerUrl, config.serviceToken))
+    const keymaker = new Keymaker(config.keymakerUrl, config.serviceToken)
+    demo = { sandboxes: new Sandboxes(globalThis.keymakerDemoPool, keymaker), documents: new Documents(globalThis.keymakerDemoPool, keymaker) }
   }
-  return sandboxes
+  return demo
 }
+
+export const demoSandboxes = (): Sandboxes => theDemo().sandboxes
+
+export const demoDocuments = (): Documents => theDemo().documents
 
 export function demoPool(databaseUrl: string): pg.Pool {
   const pool = new pg.Pool({ connectionString: databaseUrl })

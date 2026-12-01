@@ -1,29 +1,11 @@
-import { fileURLToPath } from 'node:url'
-import { createApp } from '@keymaker/service/bootstrap'
-import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
-import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
+import { serviceToken } from '@keymaker/service/test-support/apps'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
-import { migrateDemo } from '../src/server/migrations.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
-import { seedObjects, seedTuples } from '../src/server/seed.ts'
-
-const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
-
-async function aDemo(liveLimit?: number): Promise<{ sandboxes: Sandboxes; keymaker: Keymaker; url: string; pool: pg.Pool; keymakerUrl: string }> {
-  const url = await aMigratedDatabase()
-  await migrateDemo(url, demoMigrations)
-  const app = await createApp(aConfig(url))
-  onTestFinished(() => app.close())
-  await app.listen({ port: 0, host: '127.0.0.1' })
-  const keymakerUrl = await app.getUrl()
-  const keymaker = new Keymaker(keymakerUrl, serviceToken)
-  const pool = new pg.Pool({ connectionString: url })
-  onTestFinished(() => pool.end())
-  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), keymaker, url, pool, keymakerUrl }
-}
+import { seedTuples } from '../src/server/seed.ts'
+import { aDemo, aMinutePasses, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 class LosingTheAnswer extends Keymaker {
   override async write(updates: readonly TupleUpdate[]): Promise<string> {
@@ -63,28 +45,6 @@ class SeedingWhile extends Keymaker {
   }
 }
 
-async function aMinutePasses(url: string): Promise<void> {
-  await queryRows(
-    url,
-    "UPDATE demo.sandboxes SET created_at = created_at - interval '61 seconds', last_request_at = last_request_at - interval '61 seconds', ended_at = ended_at - interval '61 seconds'",
-  )
-}
-
-async function sweepOverTwoMinutes(sandboxes: Sandboxes, url: string): Promise<Error[]> {
-  await aMinutePasses(url)
-  const marking = await sandboxes.sweep()
-  await aMinutePasses(url)
-  return [...marking, ...(await sandboxes.sweep())]
-}
-
-async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
-  return (await Promise.all(seedObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
-}
-
-async function idleFor(url: string, sandbox: string, interval: string): Promise<void> {
-  await queryRows(url, `UPDATE demo.sandboxes SET last_request_at = now() - interval '${interval}' WHERE id = '${sandbox}'`)
-}
-
 describe("the demo's sandboxes", () => {
   it('seeds each sandbox with the company under its own prefix, reachable only from its own session', async () => {
     const { sandboxes, keymaker } = await aDemo()
@@ -98,6 +58,29 @@ describe("the demo's sandboxes", () => {
     const ids = seedTuples(first.id).flatMap((tuple) => [...tuple.matchAll(/:([^#@]+)/g)].map((match) => match[1]))
     expect(ids.every((id) => id?.startsWith(`${first.id}/`))).toBe(true)
     expect(await sandboxes.ofSession('a-token-nobody-was-given')).toBeUndefined()
+  })
+
+  it("seeds the company's documents with a first version each, all carrying the zookie of the seed's one write, which the sandbox keeps", async () => {
+    const { sandboxes, pool } = await aDemo()
+    const sandbox = await sandboxes.ofSession(await sandboxes.open())
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const documents = await pool.query('SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 ORDER BY name', [sandbox.id])
+    const versions = await pool.query<{ document: string; number: number; author: string; zookie: string }>(
+      'SELECT document, number, author, zookie FROM demo.versions WHERE sandbox_id = $1 ORDER BY document',
+      [sandbox.id],
+    )
+
+    expect(documents.rows).toEqual([
+      { name: 'budget', title: 'Budget', folder: 'plans' },
+      { name: 'notes', title: 'Notes', folder: null },
+      { name: 'roadmap', title: 'Roadmap', folder: 'plans-2027' },
+    ])
+    expect(versions.rows.map(({ document, number, author }) => ({ document, number, author }))).toEqual([
+      { document: 'budget', number: 1, author: 'charlie' },
+      { document: 'notes', number: 1, author: 'dana' },
+      { document: 'roadmap', number: 1, author: 'alice' },
+    ])
+    expect(versions.rows.map((version) => version.zookie)).toEqual([sandbox.writtenAt, sandbox.writtenAt, sandbox.writtenAt])
   })
 
   it("keeps only the session token's SHA-256", async () => {
