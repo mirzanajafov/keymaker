@@ -1,9 +1,8 @@
-import { migrate } from '@keymaker/migrate'
 import { onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../../src/check/checker.ts'
 import { nothingPlanted, type Planted } from '../../src/planted/planted.ts'
 import { Database } from '../../src/store/database.ts'
-import { migrationsDirectory } from '../../src/store/migrations.ts'
+import { migrate } from '../../src/store/migrations.ts'
 import { TupleStore } from '../../src/store/tuple-store.ts'
 import { formatTuple, type Tuple, type Update } from '../../src/store/tuples.ts'
 import { anEmptyDatabase } from './databases.ts'
@@ -25,7 +24,7 @@ export const shown = (tuples: readonly Tuple[]): string[] => tuples.map(formatTu
 
 export async function aMigratedDatabase(): Promise<string> {
   const url = await anEmptyDatabase()
-  await migrate(url, { directory: migrationsDirectory })
+  await migrate(url)
   return url
 }
 

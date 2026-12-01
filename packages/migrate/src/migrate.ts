@@ -20,7 +20,7 @@ interface MigrateOptions {
 async function readMigrations(directory: string): Promise<Migration[]> {
   const names = (await readdir(directory)).sort()
   for (const [index, name] of names.entries()) {
-    if (!migrationName.test(name)) throw new Error(`${join(directory, name)} is not a migration, whose name looks like 0001_create_tuples.sql`)
+    if (!migrationName.test(name)) throw new Error(`${join(directory, name)} is not a migration, whose name looks like 0001_name.sql`)
     const previous = names[index - 1]
     if (previous?.slice(0, 4) === name.slice(0, 4)) throw new Error(`migrations ${previous} and ${name} share the number ${name.slice(0, 4)}`)
   }

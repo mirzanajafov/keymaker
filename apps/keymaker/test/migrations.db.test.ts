@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { migrate } from '@keymaker/migrate'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { migrationsDirectory } from '../src/store/migrations.ts'
+import { migrate as migrateTheService } from '../src/store/migrations.ts'
 import { anEmptyDatabase, queryRows } from './support/databases.ts'
 
 const createFolders = 'CREATE TABLE folders (name text PRIMARY KEY)'
@@ -168,7 +168,7 @@ describe('migrations', () => {
     const url = await anEmptyDatabase()
     const committed = await readdir(new URL('../migrations/', import.meta.url))
 
-    expect(await migrate(url, { directory: migrationsDirectory })).toEqual(committed.sort())
+    expect(await migrateTheService(url)).toEqual(committed.sort())
     expect(await queryRows(url, 'SELECT rev FROM revision_head')).toEqual([{ rev: '0' }])
   })
 })
