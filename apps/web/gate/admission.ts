@@ -30,22 +30,33 @@ function addressTheEdgeSaw(forwardedFor: string | string[] | undefined): string 
 
 const resolved = async (host: string) => (await lookup(host, { all: true })).map((entry) => entry.address)
 
+const keepThroughTransientFailuresMs = 30_000
+
+interface EdgeProxyOptions {
+  resolve?: (host: string) => Promise<string[]>
+  now?: () => number
+}
+
 export class EdgeProxy {
   private addresses: ReadonlySet<string> = new Set()
+  private resolvedAt = Number.NEGATIVE_INFINITY
   private readonly host: string
   private readonly resolve: (host: string) => Promise<string[]>
+  private readonly now: () => number
 
-  constructor(host: string, resolve: (host: string) => Promise<string[]> = resolved) {
+  constructor(host: string, { resolve = resolved, now = Date.now }: EdgeProxyOptions = {}) {
     this.host = host
     this.resolve = resolve
+    this.now = now
   }
 
   async lookUp(): Promise<void> {
-    const found = await this.resolve(this.host).then(
-      (addresses) => addresses.map(plain),
-      () => undefined,
-    )
-    if (found !== undefined) this.addresses = new Set(found)
+    try {
+      this.addresses = new Set((await this.resolve(this.host)).map(plain))
+      this.resolvedAt = this.now()
+    } catch (error) {
+      if (codeOf(error) === 'ENOTFOUND' || this.now() - this.resolvedAt > keepThroughTransientFailuresMs) this.addresses = new Set()
+    }
   }
 
   async admit(peer: string | undefined): Promise<Admission> {
@@ -54,4 +65,8 @@ export class EdgeProxy {
     await this.lookUp()
     return admissionOf(peer, this.addresses)
   }
+}
+
+function codeOf(error: unknown): string {
+  return error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'unknown'
 }
