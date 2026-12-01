@@ -91,9 +91,11 @@ export class Sandboxes {
   async sweep(): Promise<Error[]> {
     await this.underLock(async (client) => {
       await client.query(
-        `UPDATE demo.sandboxes SET ended_at = now()
-          WHERE ended_at IS NULL AND (last_request_at <= now() - make_interval(secs => $1) OR created_at <= now() - make_interval(secs => $2))`,
-        [idleLimitSeconds, lifeLimitSeconds],
+        `UPDATE demo.sandboxes AS sandbox SET ended_at = now()
+          WHERE ended_at IS NULL
+            AND (last_request_at <= now() - make_interval(secs => $1) OR created_at <= now() - make_interval(secs => $2)
+                 OR (created_at <= now() - make_interval(secs => $3) AND NOT EXISTS (SELECT 1 FROM demo.sessions WHERE sandbox_id = sandbox.id)))`,
+        [idleLimitSeconds, lifeLimitSeconds, writesSettleSeconds],
       )
     })
     const { rows: settled } = await this.pool.query<{ id: string }>(

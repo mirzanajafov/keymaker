@@ -166,21 +166,20 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NOT NULL')).toEqual([{ id: agedSandbox.id }])
   })
 
-  it('commits the row before the seed, so a seed whose answer was lost leaves tuples the sweeper finds once the sandbox is evicted', async () => {
-    const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo(1)
-    const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken), 1)
-
+  it('sweeps a seeded sandbox no session points to, as when the answer to its seed was lost, once it is a minute old', async () => {
+    const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo()
+    const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken))
     await expect(losing.open()).rejects.toThrow('the seed was written, but its answer was lost')
-    const [failed] = await queryRows<{ id: string }>(url, 'SELECT id FROM demo.sandboxes')
-    if (failed === undefined) throw new Error('the sandbox whose seed failed should keep its row')
-    expect(await tuplesOf(keymaker, failed.id)).toEqual(seedTuples(failed.id).sort())
-    await aMinutePasses(url)
+    const [unreached] = await queryRows<{ id: string }>(url, 'SELECT id FROM demo.sandboxes')
+    if (unreached === undefined) throw new Error('the sandbox whose answer was lost should keep its row')
+    expect(await tuplesOf(keymaker, unreached.id)).toEqual(seedTuples(unreached.id).sort())
 
-    await sandboxes.open()
+    expect(await sandboxes.sweep()).toEqual([])
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NULL')).toEqual([{ id: unreached.id }])
 
     expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
-    expect(await tuplesOf(keymaker, failed.id)).toEqual([])
-    expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${failed.id}'`)).toEqual([])
+    expect(await tuplesOf(keymaker, unreached.id)).toEqual([])
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([])
   })
 
   it('removes ended sandboxes off the request path, so a visitor opens one while a sweep waits on keymaker', async () => {
