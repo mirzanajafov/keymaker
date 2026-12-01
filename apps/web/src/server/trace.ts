@@ -33,11 +33,11 @@ function stepsOf(step: TraceNode): TraceNode[] {
   return [step, ...step.children.flatMap(stepsOf)]
 }
 
-export function sourcesOf(step: TraceNode): string[] {
+function sourcesOf(step: TraceNode): string[] {
   return sources.filter(([, answered]) => answered(step)).map(([label]) => label)
 }
 
-export function summaryOf(answer: CheckAnswer): string {
+function summaryOf(answer: CheckAnswer): string {
   const verdict = `${answer.allowed ? 'allowed' : 'denied'} at revision ${String(decodeZookie(answer.checkedAt).revision)}`
   if (answer.trace === undefined) return verdict
   const steps = stepsOf(answer.trace)
@@ -45,24 +45,24 @@ export function summaryOf(answer: CheckAnswer): string {
   return `${verdict} in ${answer.trace.ms.toFixed(1)} ms, ${counted}`
 }
 
-export function questionOf(step: TraceNode, sandbox: string): string {
+function questionOf(step: TraceNode, sandbox: string): string {
   const objects = step.objectIds.map((id) => shortNameOf(sandbox, id))
   const named = objects.join(', ')
   return `${step.type}:${objects.length > 1 ? `{${named}}` : named}#${step.relation}`
 }
 
-export function answerOf(step: TraceNode, sandbox: string): string {
+function answerOf(step: TraceNode, sandbox: string): string {
   if (step.allowed.length === 0) return 'no'
   if (step.allowed.length === step.objectIds.length) return 'yes'
   return `yes for ${step.allowed.map((id) => shortNameOf(sandbox, id)).join(', ')}`
 }
 
 function shownStepOf(step: TraceNode, sandbox: string): ShownStep {
-  const sources = sourcesOf(step)
+  const answeredBy = sourcesOf(step)
   return {
     question: questionOf(step, sandbox),
     answer: answerOf(step, sandbox),
-    where: `${sources.length > 0 ? `from ${sources.join(', ')}, ` : ''}${step.ms.toFixed(2)} ms`,
+    where: `${answeredBy.length > 0 ? `from ${answeredBy.join(', ')}, ` : ''}${step.ms.toFixed(2)} ms`,
     children: step.children.map((child) => shownStepOf(child, sandbox)),
   }
 }
