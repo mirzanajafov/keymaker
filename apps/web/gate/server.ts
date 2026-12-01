@@ -7,6 +7,7 @@ export function gateServer(edge: Pick<EdgeProxy, 'admit'>, upstreamPort: number)
     edge
       .admit(incoming.socket.remoteAddress)
       .then((admission) => {
+        if (incoming.destroyed || outgoing.destroyed) return
         if (admission === 'refused') outgoing.writeHead(403).end()
         else forward(incoming, outgoing, upstreamPort, forwardedHeaders(incoming.headers, admission))
       })

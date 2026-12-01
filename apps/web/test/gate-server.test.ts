@@ -102,6 +102,34 @@ describe("the gate's forwarding", () => {
     expect((await fetch(gate)).status).toBe(200)
   })
 
+  it('forwards nothing for a visitor who left while the gate was still deciding', async () => {
+    let connections = 0
+    const upstream = createServer(echoingHeaders)
+    upstream.on('connection', () => (connections += 1))
+    const upstreamPort = await listening(upstream)
+    const asked = Promise.withResolvers<undefined>()
+    const decision = Promise.withResolvers<Admission>()
+    const gate = gateServer(
+      {
+        admit: () => {
+          asked.resolve(undefined)
+          return decision.promise
+        },
+      },
+      upstreamPort,
+    )
+    const gatePort = await listening(gate)
+    const leftTheGate = new Promise((resolve) => gate.once('connection', (socket) => socket.once('close', resolve)))
+    const visitor = connect(gatePort, '127.0.0.1', () => visitor.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'))
+    await asked.promise
+    visitor.destroy()
+    await leftTheGate
+    decision.resolve('local')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+
+    expect(connections).toBe(0)
+  })
+
   it('answers 502 when forwarding throws, and keeps serving', async () => {
     const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, 70_000))
     const gate = `http://127.0.0.1:${String(gatePort)}/`
