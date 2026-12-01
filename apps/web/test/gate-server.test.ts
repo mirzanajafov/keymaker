@@ -1,0 +1,165 @@
+import { createServer, request, type RequestListener, type Server } from 'node:http'
+import { connect } from 'node:net'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import type { Admission } from '../gate/admission.ts'
+import { gateServer } from '../gate/server.ts'
+import { visitorHeader } from '../gate/visitor-header.ts'
+
+async function listening(server: Server): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  onTestFinished(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('the server has no port')
+  return address.port
+}
+
+async function aGate(admission: Admission, upstream: RequestListener): Promise<string> {
+  const upstreamPort = await listening(createServer(upstream))
+  const gatePort = await listening(gateServer({ admit: () => Promise.resolve(admission) }, upstreamPort))
+  return `http://127.0.0.1:${String(gatePort)}/`
+}
+
+async function aGateToADroppingUpstream(): Promise<string> {
+  const dropping = createServer()
+  dropping.on('connection', (socket) => socket.destroy())
+  const port = await listening(dropping)
+  const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, port))
+  return `http://127.0.0.1:${String(gatePort)}/`
+}
+
+const echoingHeaders: RequestListener = (request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(request.headers))
+}
+
+const sent = { 'x-forwarded-for': '10.0.0.1, 203.0.113.9', [visitorHeader]: '198.51.100.7' }
+
+describe("the gate's forwarding", () => {
+  it('passes an edge request on with the visitor it names in its own header, and returns the answer', async () => {
+    const response = await fetch(await aGate('proxy', echoingHeaders), { headers: sent })
+    const received: unknown = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(received).toMatchObject({ [visitorHeader]: '203.0.113.9' })
+    expect(received).not.toHaveProperty('x-forwarded-for')
+  })
+
+  it('drops the hop-by-hop headers and any header Connection names from the answer', async () => {
+    const response = await fetch(
+      await aGate('local', (_request, answer) => {
+        answer
+          .writeHead(200, { 'x-kept': '1', 'x-trace': '1', connection: 'x-trace', 'proxy-connection': 'keep-alive', 'proxy-authenticate': 'Basic' })
+          .end('fine')
+      }),
+    )
+
+    expect(['x-kept', 'x-trace', 'proxy-connection', 'proxy-authenticate'].map((name) => response.headers.get(name))).toEqual(['1', null, null, null])
+    expect(await response.text()).toBe('fine')
+  })
+
+  it("passes the container's own request on with neither header", async () => {
+    const received: unknown = await (await fetch(await aGate('local', echoingHeaders), { headers: sent })).json()
+
+    expect(received).not.toHaveProperty(visitorHeader)
+    expect(received).not.toHaveProperty('x-forwarded-for')
+  })
+
+  it('refuses a peer the edge does not vouch for with 403, before reaching the upstream', async () => {
+    let reached = 0
+    const response = await fetch(
+      await aGate('refused', (request, answer) => {
+        reached += 1
+        echoingHeaders(request, answer)
+      }),
+    )
+
+    expect([response.status, reached]).toEqual([403, 0])
+  })
+
+  it('answers 502 when the upstream drops the connection before its headers', async () => {
+    expect((await fetch(await aGateToADroppingUpstream())).status).toBe(502)
+  })
+
+  it('answers 502 for a request that sent half its body and never ended it while the upstream drops the connection', async () => {
+    const gate = new URL(await aGateToADroppingUpstream())
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const half = Buffer.alloc(512 * 1024)
+      const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(2 * half.length) } }, (answer) => {
+        resolve(answer.statusCode)
+        answer.resume()
+      })
+      post.on('error', reject)
+      onTestFinished(() => {
+        post.destroy()
+      })
+      post.write(half)
+    })
+
+    expect(status).toBe(502)
+  })
+
+  it('answers 400 to a path with a TAB, which the upstream request would refuse, and keeps serving', async () => {
+    const gate = new URL(await aGate('local', echoingHeaders))
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(gate.port), gate.hostname, () => socket.write('GET /a\tb HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'))
+      socket.setEncoding('utf8')
+      socket.once('data', (data: string) => {
+        resolve(data.split('\r\n')[0] ?? '')
+        socket.destroy()
+      })
+      socket.on('error', reject)
+    })
+
+    expect(statusLine).toBe('HTTP/1.1 400 Bad Request')
+    expect((await fetch(gate)).status).toBe(200)
+  })
+
+  it('forwards nothing for a visitor who left while the gate was still deciding', async () => {
+    let connections = 0
+    const upstream = createServer(echoingHeaders)
+    upstream.on('connection', () => (connections += 1))
+    const upstreamPort = await listening(upstream)
+    const asked = Promise.withResolvers<undefined>()
+    const decision = Promise.withResolvers<Admission>()
+    const gate = gateServer(
+      {
+        admit: () => {
+          asked.resolve(undefined)
+          return decision.promise
+        },
+      },
+      upstreamPort,
+    )
+    const gatePort = await listening(gate)
+    const leftTheGate = new Promise((resolve) => gate.once('connection', (socket) => socket.once('close', resolve)))
+    const visitor = connect(gatePort, '127.0.0.1', () => visitor.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'))
+    await asked.promise
+    visitor.destroy()
+    await leftTheGate
+    decision.resolve('local')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+
+    expect(connections).toBe(0)
+  })
+
+  it('answers 502 when forwarding throws, and keeps serving', async () => {
+    const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, 70_000))
+    const gate = `http://127.0.0.1:${String(gatePort)}/`
+
+    expect([(await fetch(gate)).status, (await fetch(gate)).status]).toEqual([502, 502])
+  })
+
+  it('cuts the response short instead of finishing it when the upstream resets after its headers', async () => {
+    const response = await fetch(
+      await aGate('local', (_request, answer) => {
+        answer.writeHead(200, { 'content-type': 'text/plain' })
+        answer.write('the first half', () => answer.socket?.destroy())
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    await expect(response.text()).rejects.toThrow()
+  })
+})

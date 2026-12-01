@@ -21,7 +21,7 @@ const noComments: Rule.RuleModule = {
 }
 
 export default defineConfig(
-  { ignores: ['**/dist'] },
+  { ignores: ['**/dist', '**/.next', '**/next-env.d.ts'] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
