@@ -223,7 +223,7 @@ describe("the demo's sharing", () => {
     expect(sharing.access.people.map(({ person }) => person)).toEqual(['alice', 'bob', 'charlie', 'dana'])
   })
 
-  it('notes where Expand stopped at its cap on the widest nest of groups the caps allow, instead of failing', async () => {
+  it('notes where Expand stopped at its cap on nine layers of three groups inside each other, instead of failing', async () => {
     const demo = await aDemo()
     const sandbox = await aSandboxOfThirtyGroups(demo)
     const layers = Array.from({ length: 9 }, (_, layer) => teams.slice(layer * 3, layer * 3 + 3))

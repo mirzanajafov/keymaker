@@ -18,8 +18,9 @@ export interface Session {
 
 export async function currentSession(): Promise<Session | undefined> {
   const token = await sessionToken()
-  const sandbox = token === undefined ? undefined : await demoSandboxes().ofSession(token)
-  return token === undefined || sandbox === undefined ? undefined : { sandbox, key: hashOf(token).toString('hex') }
+  if (token === undefined) return undefined
+  const sandbox = await demoSandboxes().ofSession(token)
+  return sandbox === undefined ? undefined : { sandbox, key: hashOf(token).toString('hex') }
 }
 
 export async function currentSandbox(): Promise<Sandbox | undefined> {

@@ -11,7 +11,7 @@ export class RateLimit {
   constructor(
     private readonly rate: Rate,
     private readonly now: () => number = Date.now,
-    private readonly keys = mostKeys,
+    private readonly capacity = mostKeys,
   ) {}
 
   take(key: string): number | undefined {
@@ -25,7 +25,7 @@ export class RateLimit {
     if (recent.length >= this.rate.limit) return undefined
     this.takes.delete(key)
     const [oldest] = this.takes.keys()
-    if (oldest !== undefined && this.takes.size >= this.keys) this.takes.delete(oldest)
+    if (oldest !== undefined && this.takes.size >= this.capacity) this.takes.delete(oldest)
     this.takes.set(key, [...recent, now])
     return now
   }
