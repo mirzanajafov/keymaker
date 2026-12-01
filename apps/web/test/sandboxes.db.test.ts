@@ -60,7 +60,7 @@ describe("the demo's sandboxes", () => {
     expect(await sandboxes.ofSession('a-token-nobody-was-given')).toBeUndefined()
   })
 
-  it("seeds the company's documents with a first version each, all carrying the zookie of the seed's one write", async () => {
+  it("seeds the company's documents with a first version each, all carrying the zookie of the seed's one write, which the sandbox keeps", async () => {
     const { sandboxes, pool } = await aDemo()
     const sandbox = await sandboxes.ofSession(await sandboxes.open())
     if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
@@ -80,7 +80,7 @@ describe("the demo's sandboxes", () => {
       { document: 'notes', number: 1, author: 'dana' },
       { document: 'roadmap', number: 1, author: 'alice' },
     ])
-    expect(new Set(versions.rows.map((version) => version.zookie)).size).toBe(1)
+    expect(versions.rows.map((version) => version.zookie)).toEqual([sandbox.writtenAt, sandbox.writtenAt, sandbox.writtenAt])
   })
 
   it("keeps only the session token's SHA-256", async () => {

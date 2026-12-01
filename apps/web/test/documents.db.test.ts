@@ -11,7 +11,7 @@ async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }
   return { token, sandbox }
 }
 
-const acting = (sandbox: Sandbox, actingAs: Person): Pick<Sandbox, 'id' | 'actingAs'> => ({ id: sandbox.id, actingAs })
+const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
 

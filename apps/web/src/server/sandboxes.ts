@@ -9,6 +9,7 @@ export interface Sandbox {
   actingAs: Person
   createdAt: Date
   lastRequestAt: Date
+  writtenAt: string
 }
 
 export const idleLimitSeconds = 2 * 3600
@@ -25,6 +26,7 @@ interface SandboxRow {
   acting_as: string
   created_at: Date
   last_request_at: Date
+  written_at: string | null
 }
 
 export class SandboxesBusy extends Error {}
@@ -81,7 +83,7 @@ export class Sandboxes {
   async ofSession(token: string): Promise<Sandbox | undefined> {
     const { rows } = await this.pool.query<SandboxRow>(
       `WITH found AS (
-         SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at
+         SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at, sandbox.written_at
            FROM demo.sessions AS session JOIN demo.sandboxes AS sandbox ON sandbox.id = session.sandbox_id
           WHERE session.token_hash = $1 AND sandbox.ended_at IS NULL
             AND sandbox.last_request_at > now() - make_interval(secs => $2) AND sandbox.created_at > now() - make_interval(secs => $3)
@@ -91,13 +93,14 @@ export class Sandboxes {
           WHERE demo.sandboxes.id = found.id AND found.last_request_at <= now() - make_interval(secs => $4)
          RETURNING demo.sandboxes.last_request_at
        )
-       SELECT id, acting_as, created_at, coalesce((SELECT last_request_at FROM noted), found.last_request_at) AS last_request_at FROM found`,
+       SELECT id, acting_as, created_at, coalesce((SELECT last_request_at FROM noted), found.last_request_at) AS last_request_at, written_at FROM found`,
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
     if (row === undefined) return undefined
     if (!isPerson(row.acting_as)) throw new Error(`a session acts as ${row.acting_as}, who is not one of the demo's people`)
-    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at }
+    if (row.written_at === null) throw new Error(`sandbox ${row.id} has a session but no write`)
+    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at, writtenAt: row.written_at }
   }
 
   async actAs(token: string, person: Person): Promise<void> {
@@ -180,6 +183,7 @@ export class Sandboxes {
        SELECT $1, name, 1, body, author, $2 FROM unnest($3::text[], $4::text[], $5::text[]) AS seeded (name, body, author)`,
       [id, writtenAt, documents.map((document) => document.name), documents.map((document) => document.body), documents.map((document) => document.author)],
     )
+    await this.pool.query('UPDATE demo.sandboxes SET written_at = $2 WHERE id = $1', [id, writtenAt])
   }
 
   private async remove(id: string): Promise<void> {

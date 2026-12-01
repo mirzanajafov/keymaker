@@ -31,7 +31,7 @@ export type Saved = 'saved' | 'refused' | 'unknown'
 
 export type SaveNotice = 'invalid' | 'refused' | 'keymaker-unavailable'
 
-type Reader = Pick<Sandbox, 'id' | 'actingAs'>
+type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 
 interface DocumentRow {
   name: string
@@ -80,7 +80,8 @@ export class Documents {
   ) {}
 
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
-    const ids = await this.keymaker.lookupResources('document', 'view', subjectOf(reader), { mode: 'minimize_latency' })
+    const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
+    const ids = await this.keymaker.lookupResources('document', 'view', subjectOf(reader), asFreshAsItsWrites)
     const prefix = `${reader.id}/`
     const names = ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
     const { rows } = await this.pool.query<DocumentRow>(
@@ -88,7 +89,7 @@ export class Documents {
       [reader.id, names],
     )
     return Promise.all(
-      rows.map(async (row) => ({ ...row, canEdit: (await this.keymaker.check(question(reader, row.name, 'edit'), { mode: 'minimize_latency' })).allowed })),
+      rows.map(async (row) => ({ ...row, canEdit: (await this.keymaker.check(question(reader, row.name, 'edit'), asFreshAsItsWrites)).allowed })),
     )
   }
 
