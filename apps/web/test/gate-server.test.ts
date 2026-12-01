@@ -49,11 +49,13 @@ describe("the gate's forwarding", () => {
   it('drops the hop-by-hop headers and any header Connection names from the answer', async () => {
     const response = await fetch(
       await aGate('local', (_request, answer) => {
-        answer.writeHead(200, { 'x-kept': '1', 'x-trace': '1', connection: 'x-trace', 'proxy-connection': 'keep-alive' }).end('fine')
+        answer
+          .writeHead(200, { 'x-kept': '1', 'x-trace': '1', connection: 'x-trace', 'proxy-connection': 'keep-alive', 'proxy-authenticate': 'Basic' })
+          .end('fine')
       }),
     )
 
-    expect([response.headers.get('x-kept'), response.headers.get('x-trace'), response.headers.get('proxy-connection')]).toEqual(['1', null, null])
+    expect(['x-kept', 'x-trace', 'proxy-connection', 'proxy-authenticate'].map((name) => response.headers.get(name))).toEqual(['1', null, null, null])
     expect(await response.text()).toBe('fine')
   })
 

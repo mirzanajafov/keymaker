@@ -45,6 +45,9 @@ describe("the gate in front of the demo's pages", () => {
       upgrade: 'websocket',
       'proxy-connection': 'keep-alive',
       'transfer-encoding': 'chunked',
+      trailer: 'x-checksum',
+      'proxy-authorization': 'Basic a2V5bWFrZXI6c2VjcmV0',
+      'proxy-authenticate': 'Basic',
     }
 
     expect(forwardedHeaders(headers, 'local')).toEqual({ host: 'keymaker.najafov.dev', accept: 'text/html' })

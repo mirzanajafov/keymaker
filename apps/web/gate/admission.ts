@@ -6,7 +6,7 @@ import { visitorHeader } from './visitor-header.ts'
 export type Admission = 'proxy' | 'local' | 'refused'
 
 const loopback = new Set(['127.0.0.1', '::1'])
-const hopByHop = ['connection', 'keep-alive', 'upgrade', 'te', 'proxy-connection', 'transfer-encoding']
+const hopByHop = ['connection', 'proxy-connection', 'keep-alive', 'te', 'transfer-encoding', 'upgrade', 'trailer', 'proxy-authenticate', 'proxy-authorization']
 
 const plain = (address: string) => address.replace(/^::ffff:/, '')
 
