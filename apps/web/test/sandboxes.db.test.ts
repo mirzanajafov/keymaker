@@ -4,7 +4,7 @@ import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
 import { migrateDemo } from '../src/server/migrations.ts'
 import { hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
@@ -33,16 +33,34 @@ class LosingTheAnswer extends Keymaker {
 }
 
 class HeldReads extends Keymaker {
+  readonly reading = Promise.withResolvers<undefined>()
   readonly held = Promise.withResolvers<undefined>()
 
   override async tuplesOn(filter: ObjectFilter): Promise<string[]> {
+    this.reading.resolve(undefined)
     await this.held.promise
     return super.tuplesOn(filter)
   }
 }
 
+class RefusingWrites extends Keymaker {
+  override write(): Promise<string> {
+    return Promise.reject(new Error('keymaker refused the write'))
+  }
+}
+
 async function aMinutePasses(url: string): Promise<void> {
-  await queryRows(url, "UPDATE demo.sandboxes SET created_at = created_at - interval '61 seconds', last_request_at = last_request_at - interval '61 seconds'")
+  await queryRows(
+    url,
+    "UPDATE demo.sandboxes SET created_at = created_at - interval '61 seconds', last_request_at = last_request_at - interval '61 seconds', ended_at = ended_at - interval '61 seconds'",
+  )
+}
+
+async function sweepOverTwoMinutes(sandboxes: Sandboxes, url: string): Promise<Error[]> {
+  await aMinutePasses(url)
+  const marking = await sandboxes.sweep()
+  await aMinutePasses(url)
+  return [...marking, ...(await sandboxes.sweep())]
 }
 
 async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
@@ -113,7 +131,7 @@ describe("the demo's sandboxes", () => {
     expect(await idleSeconds()).toBeLessThan(5)
   })
 
-  it('evicts the sandbox idle longest, with every tuple it held, to admit a visitor when the demo is full', async () => {
+  it('evicts the sandbox idle longest to admit a visitor when the demo is full, and the sweeper removes it with every tuple it held', async () => {
     const { sandboxes, keymaker, url } = await aDemo(2)
     const idlest = await sandboxes.open()
     const recent = await sandboxes.open()
@@ -126,6 +144,7 @@ describe("the demo's sandboxes", () => {
     expect(await sandboxes.ofSession(idlest)).toBeUndefined()
     expect(await sandboxes.ofSession(recent)).toBeDefined()
     expect(await sandboxes.ofSession(newest)).toBeDefined()
+    expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
     expect(await tuplesOf(keymaker, idlestSandbox.id)).toEqual([])
     expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes')).toEqual([{ live: 2 }])
   })
@@ -144,10 +163,10 @@ describe("the demo's sandboxes", () => {
     await sandboxes.open()
 
     expect(await sandboxes.ofSession(idler)).toBeDefined()
-    expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${agedSandbox.id}'`)).toEqual([])
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NOT NULL')).toEqual([{ id: agedSandbox.id }])
   })
 
-  it('commits the row before the seed, so a seed whose answer was lost leaves tuples that eviction still finds and deletes', async () => {
+  it('commits the row before the seed, so a seed whose answer was lost leaves tuples the sweeper finds once the sandbox is evicted', async () => {
     const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo(1)
     const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken), 1)
 
@@ -159,26 +178,64 @@ describe("the demo's sandboxes", () => {
 
     await sandboxes.open()
 
+    expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
     expect(await tuplesOf(keymaker, failed.id)).toEqual([])
     expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${failed.id}'`)).toEqual([])
   })
 
-  it('holds the lock only for its own short transaction, never while it waits on keymaker', async () => {
+  it('removes ended sandboxes off the request path, so a visitor opens one while a sweep waits on keymaker', async () => {
     const { pool, keymakerUrl, url } = await aDemo()
     const keymaker = new HeldReads(keymakerUrl, serviceToken)
-    const sandboxes = new Sandboxes(pool, keymaker, 1)
-    await sandboxes.open()
-    await aMinutePasses(url)
+    const sandboxes = new Sandboxes(pool, keymaker)
+    const ended = await sandboxes.open()
+    await queryRows(url, "UPDATE demo.sandboxes SET ended_at = now() - interval '61 seconds'")
 
-    const evicting = sandboxes.open()
-    await vi.waitFor(async () => {
-      expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NOT NULL')).toHaveLength(1)
-    })
+    const sweeping = sandboxes.sweep()
+    await keymaker.reading.promise
 
+    expect(await sandboxes.ofSession(await sandboxes.open())).toBeDefined()
     expect(await queryRows(url, "SELECT pg_try_advisory_xact_lock(hashtext('demo.sandboxes')) AS free")).toEqual([{ free: true }])
     keymaker.held.resolve(undefined)
-    await evicting
-    expect(await queryRows(url, 'SELECT count(*)::int AS remaining FROM demo.sandboxes')).toEqual([{ remaining: 1 }])
+    expect(await sweeping).toEqual([])
+    expect(await sandboxes.ofSession(ended)).toBeUndefined()
+  })
+
+  it('leaves a sandbox whose removal failed for the next sweep, which removes it', async () => {
+    const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo()
+    const sandbox = await sandboxes.ofSession(await sandboxes.open())
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await queryRows(url, "UPDATE demo.sandboxes SET ended_at = now() - interval '61 seconds'")
+    const refused = new Sandboxes(pool, new RefusingWrites(keymakerUrl, serviceToken))
+
+    expect((await refused.sweep()).map((failure) => failure.message)).toEqual([
+      `removing sandbox ${sandbox.id} failed, and the next sweep tries again: keymaker refused the write`,
+    ])
+    expect(await tuplesOf(keymaker, sandbox.id)).toEqual(seedTuples(sandbox.id).sort())
+
+    expect(await sandboxes.sweep()).toEqual([])
+    expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([])
+  })
+
+  it('ends sandboxes that idled out or reached 24 hours, and removes them with their tuples a minute later', async () => {
+    const { sandboxes, keymaker, url } = await aDemo()
+    const idle = await sandboxes.ofSession(await sandboxes.open())
+    const old = await sandboxes.ofSession(await sandboxes.open())
+    const kept = await sandboxes.open()
+    if (idle === undefined || old === undefined) throw new Error('a new session should reach its sandbox')
+    await idleFor(url, idle.id, '2 hours 1 second')
+    await queryRows(url, `UPDATE demo.sandboxes SET created_at = now() - interval '24 hours 1 second' WHERE id = '${old.id}'`)
+
+    expect(await sandboxes.sweep()).toEqual([])
+    expect(await queryRows(url, 'SELECT id FROM demo.sandboxes WHERE ended_at IS NOT NULL ORDER BY id')).toEqual([idle.id, old.id].sort().map((id) => ({ id })))
+    expect(await tuplesOf(keymaker, idle.id)).toEqual(seedTuples(idle.id).sort())
+
+    await aMinutePasses(url)
+    expect(await sandboxes.sweep()).toEqual([])
+
+    expect(await tuplesOf(keymaker, idle.id)).toEqual([])
+    expect(await tuplesOf(keymaker, old.id)).toEqual([])
+    expect(await sandboxes.ofSession(kept)).toBeDefined()
   })
 
   it('never evicts a sandbox younger than a minute, and answers busy when every live one is that young', async () => {
@@ -231,12 +288,13 @@ describe("the demo's sandboxes", () => {
 
     await sandboxes.reset(token)
 
+    expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
     expect(await keymaker.tuplesOn(added)).toEqual([])
     expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
   })
 
   it('resets by replacing the sandbox under the same session, deleting the old one with its tuples and keeping who the visitor acts as', async () => {
-    const { sandboxes, keymaker } = await aDemo()
+    const { sandboxes, keymaker, url } = await aDemo()
     const token = await sandboxes.open()
     await sandboxes.actAs(token, 'dana')
     const before = await sandboxes.ofSession(token)
@@ -248,6 +306,7 @@ describe("the demo's sandboxes", () => {
     if (fresh === undefined) throw new Error('the session should reach its fresh sandbox')
     expect(fresh.id).not.toBe(before.id)
     expect(fresh.actingAs).toBe('dana')
+    expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
     expect(await tuplesOf(keymaker, before.id)).toEqual([])
     expect(await tuplesOf(keymaker, fresh.id)).toEqual(seedTuples(fresh.id).sort())
   })
@@ -257,6 +316,7 @@ describe("the demo's sandboxes", () => {
     const token = await sandboxes.open()
 
     await Promise.all([sandboxes.reset(token), sandboxes.reset(token)])
+    expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
 
     const sandbox = await sandboxes.ofSession(token)
     expect(await queryRows(url, 'SELECT id FROM demo.sandboxes')).toEqual([{ id: sandbox?.id }])

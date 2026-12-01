@@ -14,7 +14,7 @@ export const idleLimitSeconds = 2 * 3600
 export const lifeLimitSeconds = 24 * 3600
 const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
-const evictableAfterSeconds = 60
+const writesSettleSeconds = 60
 const sandboxesLock = 'demo.sandboxes'
 const lockWaitMs = 2000
 const lockNotAvailable = '55P03'
@@ -46,20 +46,16 @@ export class Sandboxes {
 
   async reset(token: string): Promise<void> {
     const id = await this.create()
-    const replaced = await this.underLock(async (client) => {
-      const { rows: ended } = await client.query<{ id: string }>(
-        `UPDATE demo.sandboxes SET ended_at = now()
-          WHERE ended_at IS NULL AND id = (SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1)
-          RETURNING id`,
+    await this.underLock(async (client) => {
+      await client.query(
+        'UPDATE demo.sandboxes SET ended_at = now() WHERE ended_at IS NULL AND id = (SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1)',
         [hashOf(token)],
       )
       await client.query(
         'INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET sandbox_id = excluded.sandbox_id',
         [hashOf(token), id],
       )
-      return ended.map((sandbox) => sandbox.id)
     })
-    for (const sandbox of replaced) await this.remove(sandbox)
   }
 
   async ofSession(token: string): Promise<Sandbox | undefined> {
@@ -87,9 +83,31 @@ export class Sandboxes {
     await this.pool.query('UPDATE demo.sessions SET acting_as = $2 WHERE token_hash = $1', [hashOf(token), person])
   }
 
+  async sweep(): Promise<Error[]> {
+    await this.underLock(async (client) => {
+      await client.query(
+        `UPDATE demo.sandboxes SET ended_at = now()
+          WHERE ended_at IS NULL AND (last_request_at <= now() - make_interval(secs => $1) OR created_at <= now() - make_interval(secs => $2))`,
+        [idleLimitSeconds, lifeLimitSeconds],
+      )
+    })
+    const { rows: settled } = await this.pool.query<{ id: string }>(
+      'SELECT id FROM demo.sandboxes WHERE ended_at <= now() - make_interval(secs => $1) ORDER BY ended_at, id',
+      [writesSettleSeconds],
+    )
+    const failures: Error[] = []
+    for (const { id } of settled) {
+      await this.remove(id).catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error)
+        failures.push(new Error(`removing sandbox ${id} failed, and the next sweep tries again: ${reason}`, { cause: error }))
+      })
+    }
+    return failures
+  }
+
   private async create(): Promise<string> {
     const id = randomBytes(6).toString('base64url')
-    const victims = await this.underLock(async (client) => {
+    await this.underLock(async (client) => {
       const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
       const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
       const { rows: ended } = await client.query<{ id: string }>(
@@ -99,19 +117,17 @@ export class Sandboxes {
              ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
              LIMIT $1)
           RETURNING id`,
-        [overLimit, idleLimitSeconds, lifeLimitSeconds, evictableAfterSeconds],
+        [overLimit, idleLimitSeconds, lifeLimitSeconds, writesSettleSeconds],
       )
       if (ended.length < overLimit)
-        throw new SandboxesBusy(`the demo is full and too few of its sandboxes are older than ${String(evictableAfterSeconds)} s to make room`)
+        throw new SandboxesBusy(`the demo is full and too few of its sandboxes are older than ${String(writesSettleSeconds)} s to make room`)
       await client.query('INSERT INTO demo.sandboxes (id) VALUES ($1)', [id])
       const objects = seedObjects(id)
       await client.query(
         'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
         [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
       )
-      return ended.map((victim) => victim.id)
     })
-    for (const victim of victims) await this.remove(victim)
     await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
     return id
   }
