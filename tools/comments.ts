@@ -14,7 +14,7 @@ const rules: CommentRule[] = [
   { name: /\.sql$/, comment: /--|\/\*/ },
   { name: /\.zed$/, comment: /\/\/|\/\*/ },
   { name: /\.css$/, comment: /\/\*/ },
-  { name: /\.svg$/, comment: /<!--/ },
+  { name: /\.svg$/, comment: /<!--|\/\*/ },
   { name: /\.md$/, comment: /<!--|^ {0,3}\[[^\]]*\]:\s*(#|<>)/ },
   { name: /\.sh$/, comment: /#/, shebang: true },
   { name: /\.ya?ml$|\.awk$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },

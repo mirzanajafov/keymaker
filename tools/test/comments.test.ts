@@ -9,6 +9,7 @@ describe('the comment check', () => {
     ['documents.zed', '/** why */'],
     ['globals.css', 'body { margin: 0 } /* why */'],
     ['icon.svg', '<svg><!-- why --></svg>'],
+    ['icon.svg', '<style>svg { stroke: #000 } /* why */</style>'],
     ['README.md', '<!-- why -->'],
     ['README.md', '[//]: # (why)'],
     ['README.md', '   [//]: # (why)'],
