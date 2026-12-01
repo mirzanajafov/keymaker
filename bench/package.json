@@ -7,6 +7,7 @@
     "typecheck": "tsc && tsc -p k6"
   },
   "dependencies": {
+    "@keymaker/migrate": "workspace:*",
     "@keymaker/proof": "workspace:*",
     "@keymaker/service": "workspace:*",
     "pg": "^8.23.1",

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { migrate } from '@keymaker/migrate'
 import { createApp } from '@keymaker/service/bootstrap'
-import { migrate } from '@keymaker/service/store/migrations'
+import { migrationsDirectory } from '@keymaker/service/store/migrations'
 import { aConfig, anApp, call, serviceToken } from '@keymaker/service/test-support/apps'
 import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
@@ -30,7 +31,7 @@ function anInProcessService(): ServiceForLoading & { startedOn: string[] } {
     startedOn,
     start: async ({ name, url }) => {
       startedOn.push(name)
-      await migrate(url)
+      await migrate(url, { directory: migrationsDirectory })
       app = await createApp(aConfig(url))
       await app.listen({ port: 0, host: '127.0.0.1' })
       return app.getUrl()

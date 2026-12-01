@@ -1,4 +1,5 @@
-import { migrate } from '@keymaker/service/store/migrations'
+import { migrate } from '@keymaker/migrate'
+import { migrationsDirectory } from '@keymaker/service/store/migrations'
 import pg from 'pg'
 import { copyIntoTuples, loadThroughWrite } from './load.ts'
 import { type OrgSizes, orgWorld, type SmallWorld } from './worlds.ts'
@@ -93,6 +94,6 @@ export async function templates(adminUrl: string): Promise<{ name: string; bytes
 }
 
 export async function loadOrg(databaseUrl: string, seed: number, sizes?: OrgSizes): Promise<void> {
-  await migrate(databaseUrl)
+  await migrate(databaseUrl, { directory: migrationsDirectory })
   await copyIntoTuples(databaseUrl, orgWorld(seed, sizes))
 }
