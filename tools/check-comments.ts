@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { findComments } from './comments.ts'
 
 function* filesUnder(dir: string): Generator<string> {
@@ -18,7 +18,7 @@ function filesToCheck(): string[] {
   return listed.split('\0').filter((file) => file !== '' && existsSync(file))
 }
 
-const found = filesToCheck().flatMap((file) => findComments(basename(file), readFileSync(file, 'utf8')).map((problem) => `${file}: ${problem}`))
+const found = filesToCheck().flatMap((file) => findComments(file, readFileSync(file, 'utf8')).map((problem) => `${file}: ${problem}`))
 
 if (found.length > 0) {
   console.error(['Comments found:', ...found].join('\n'))

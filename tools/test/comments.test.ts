@@ -24,8 +24,8 @@ describe('the comment check', () => {
     ['tsconfig.json', '{ // why\n}'],
     ['package.json', '{ "//": "why" }'],
     ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 } // why'],
-  ])('finds the comment in %s: %s', (name, text) => {
-    expect(findComments(name, text)).not.toEqual([])
+  ])('finds the comment in %s: %s', (path, text) => {
+    expect(findComments(path, text)).not.toEqual([])
   })
 
   it.each([
@@ -33,10 +33,10 @@ describe('the comment check', () => {
     ['README.md', '[docs]: https://example.com/#top'],
     ['package.json', '{ "name": "a" }'],
     ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 }\n'],
-    ['samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
-    ['memory.events', 'low 0\noom_kill 0\n'],
-  ])('passes %s without comments: %s', (name, text) => {
-    expect(findComments(name, text)).toEqual([])
+    ['bench/results/e8/2026-11-30/long-run-samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
+    ['bench/results/e8/2026-11-30/long-run-memory.events', 'low 0\noom_kill 0\n'],
+  ])('passes %s without comments: %s', (path, text) => {
+    expect(findComments(path, text)).toEqual([])
   })
 
   it('names the line of a JSON Lines file that holds a comment key', () => {
