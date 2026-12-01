@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
 import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
+import { inTransaction } from './transaction.ts'
 
 export interface Sandbox {
   id: string
@@ -194,26 +195,17 @@ export class Sandboxes {
   }
 
   private async underLock<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect()
-    let broken = false
     try {
-      await client.query('BEGIN')
-      await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
-      const result = await work(client)
-      await client.query('COMMIT')
-      return result
+      return await inTransaction(this.pool, async (client) => {
+        await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
+        return work(client)
+      })
     } catch (error) {
-      broken = await client.query('ROLLBACK').then(
-        () => false,
-        () => true,
-      )
       if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
         throw new SandboxesBusy(`a lock the sandboxes need stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
       }
       throw error
-    } finally {
-      client.release(broken)
     }
   }
 }
