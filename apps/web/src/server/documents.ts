@@ -115,12 +115,11 @@ export class Documents {
   }
 
   async save(reader: Reader, name: string, body: string): Promise<Saved> {
-    if ((await this.find(reader, name)) === undefined) return 'unknown'
-    const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
-    if (!edit.allowed) return 'refused'
     return inTransaction(this.pool, async (client): Promise<Saved> => {
       const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
       if (rowCount === 0) return 'unknown'
+      const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
+      if (!edit.allowed) return 'refused'
       await client.query(
         `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
          SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,

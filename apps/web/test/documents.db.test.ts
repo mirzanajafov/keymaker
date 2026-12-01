@@ -1,5 +1,7 @@
+import { serviceToken } from '@keymaker/service/test-support/apps'
 import { describe, expect, it } from 'vitest'
-import { revisionOf } from '../src/server/keymaker.ts'
+import { Documents } from '../src/server/documents.ts'
+import { type CheckAnswer, Keymaker, revisionOf } from '../src/server/keymaker.ts'
 import type { Sandbox } from '../src/server/sandboxes.ts'
 import { type Person, seedDocuments } from '../src/server/seed.ts'
 import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
@@ -14,6 +16,30 @@ async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }
 const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
+
+class HoldingItsFirstCheck extends Keymaker {
+  readonly checked = Promise.withResolvers<undefined>()
+  readonly released = Promise.withResolvers<undefined>()
+  private holding = true
+
+  override async check(...asked: Parameters<Keymaker['check']>): Promise<CheckAnswer> {
+    const answer = await super.check(...asked)
+    if (this.holding) {
+      this.holding = false
+      this.checked.resolve(undefined)
+      await this.released.promise
+    }
+    return answer
+  }
+}
+
+async function versionsOf(demo: Demo, sandbox: string, document: string): Promise<{ number: number; body: string; zookie: string }[]> {
+  const { rows } = await demo.pool.query<{ number: number; body: string; zookie: string }>(
+    'SELECT number, body, zookie FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number',
+    [sandbox, document],
+  )
+  return rows
+}
 
 async function rowsLeft(demo: Demo, sandbox: string): Promise<{ document: string }[]> {
   const { rows } = await demo.pool.query<{ document: string }>(
@@ -82,6 +108,24 @@ describe("the demo's documents", () => {
     if (second === undefined || first === undefined) throw new Error('the roadmap should have two versions')
     expect([second.number, second.author, second.body]).toEqual([2, 'alice', 'Sharing slips to April.'])
     expect(revisionOf(second.zookie)).toBeGreaterThanOrEqual(revisionOf(first.zookie))
+  })
+
+  it('numbers saves in the order of their checks, so a later version never carries an older zookie', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const first = new Documents(demo.pool, holding).save(acting(sandbox, 'alice'), 'roadmap', 'Checked first.')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
+    const second = demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Checked second.')
+    holding.released.resolve(undefined)
+
+    expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])
+    const [, checkedFirst, checkedSecond] = await versionsOf(demo, sandbox.id, 'roadmap')
+    if (checkedFirst === undefined || checkedSecond === undefined) throw new Error('both saves should have made a version')
+    expect([checkedFirst.number, checkedFirst.body, checkedSecond.number, checkedSecond.body]).toEqual([2, 'Checked first.', 3, 'Checked second.'])
+    expect(revisionOf(checkedSecond.zookie)).toBeGreaterThan(revisionOf(checkedFirst.zookie))
   })
 
   it('refuses a version from someone who cannot edit the document', async () => {
