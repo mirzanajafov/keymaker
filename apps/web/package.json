@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @keymaker/migrate build && next dev -H 127.0.0.1 -p 3161",
+    "dev": "pnpm --filter \"@keymaker/web^...\" build && next dev -H 127.0.0.1 -p 3161",
     "build": "next build",
     "typecheck": "tsc && tsc -p gate"
   },
   "dependencies": {
     "@keymaker/migrate": "workspace:*",
+    "@keymaker/zookie": "workspace:*",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.1",

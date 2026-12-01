@@ -1,8 +1,9 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
+import { decodeZookie } from '@keymaker/zookie'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Documents } from '../src/server/documents.ts'
-import { type CheckAnswer, Keymaker, revisionOf } from '../src/server/keymaker.ts'
+import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
 import type { Sandbox } from '../src/server/sandboxes.ts'
 import { type Person, seedDocuments } from '../src/server/seed.ts'
 import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
@@ -90,7 +91,7 @@ describe("the demo's documents", () => {
     expect(opened?.view.trace).toMatchObject({ type: 'document', relation: 'view', objectIds: [`${sandbox.id}/roadmap`], allowed: [`${sandbox.id}/roadmap`] })
     const [first] = opened?.readable?.versions ?? []
     if (first === undefined) throw new Error('the roadmap should have its first version')
-    expect(revisionOf(opened?.view.checkedAt ?? '')).toBeGreaterThanOrEqual(revisionOf(first.zookie))
+    expect(decodeZookie(opened?.view.checkedAt ?? '').revision).toBeGreaterThanOrEqual(decodeZookie(first.zookie).revision)
   })
 
   it('answers no access with the walk that denied it, and returns no title, body or versions', async () => {
@@ -124,7 +125,7 @@ describe("the demo's documents", () => {
     const [second, first] = readable?.versions ?? []
     if (second === undefined || first === undefined) throw new Error('the roadmap should have two versions')
     expect([readable?.body, second.number, second.author]).toEqual(['Sharing slips to April.', 2, 'alice'])
-    expect(revisionOf(second.zookie)).toBeGreaterThanOrEqual(revisionOf(first.zookie))
+    expect(decodeZookie(second.zookie).revision).toBeGreaterThanOrEqual(decodeZookie(first.zookie).revision)
   })
 
   it('numbers saves in the order of their checks, so a later version never carries an older zookie', async () => {
@@ -143,7 +144,7 @@ describe("the demo's documents", () => {
     const [, checkedFirst, checkedSecond] = await versionsOf(demo, sandbox.id, 'roadmap')
     if (checkedFirst === undefined || checkedSecond === undefined) throw new Error('both saves should have made a version')
     expect([checkedFirst.number, checkedFirst.body, checkedSecond.number, checkedSecond.body]).toEqual([2, 'Checked first.', 3, 'Checked second.'])
-    expect(revisionOf(checkedSecond.zookie)).toBeGreaterThan(revisionOf(checkedFirst.zookie))
+    expect(decodeZookie(checkedSecond.zookie).revision).toBeGreaterThan(decodeZookie(checkedFirst.zookie).revision)
   })
 
   it('lists only the versions as fresh as the check that allowed them, though one is saved while the check runs', async () => {

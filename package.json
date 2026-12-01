@@ -17,7 +17,7 @@
     "test:db": "vitest run --project db",
     "test:harness": "vitest run --project harness --reporter=verbose",
     "test:spicedb": "vitest run --project spicedb",
-    "proof:reverify": "node --experimental-transform-types --no-warnings proof/src/reverify.ts",
+    "proof:reverify": "node --conditions=source --experimental-transform-types --no-warnings proof/src/reverify.ts",
     "bench:templates": "node --conditions=source --experimental-transform-types --no-warnings bench/src/build-templates.ts",
     "bench:once": "node --conditions=source --experimental-transform-types --no-warnings bench/src/once.ts",
     "bench:quiet": "node --conditions=source --experimental-transform-types --no-warnings bench/src/quiet-check.ts",

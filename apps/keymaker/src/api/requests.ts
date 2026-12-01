@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
+import { decodeZookie, InvalidZookie, type Zookie } from '@keymaker/zookie'
 import type { CheckQuestion } from '../check/checker.ts'
 import type { Consistency } from '../check/snapshots.ts'
-import { decodeZookie, type Zookie } from '../check/zookie.ts'
 import { KeymakerError } from '../errors.ts'
 import type { LookupQuestion } from '../lookup/lookup.ts'
 import { namePattern } from '../schema/schema.ts'
@@ -73,6 +73,16 @@ function text(value: unknown, what: string): string {
   return value
 }
 
+function zookie(value: unknown, what: string): Zookie {
+  const token = text(value, what)
+  try {
+    return decodeZookie(token)
+  } catch (error) {
+    if (error instanceof InvalidZookie) throw invalid(error.message)
+    throw error
+  }
+}
+
 function name(value: string, what: string): string {
   if (!namePattern.test(value)) throw invalid(`${what} '${value}' is not a valid name`)
   return value
@@ -121,7 +131,7 @@ function parseConsistency(value: unknown): Consistency {
     if (consistency.zookie !== undefined) throw invalid(`consistency mode ${mode} takes no zookie`)
     return { mode }
   }
-  if (mode === 'at_least_as_fresh' || mode === 'at_exact_snapshot') return { mode, zookie: decodeZookie(text(consistency.zookie, 'consistency.zookie')) }
+  if (mode === 'at_least_as_fresh' || mode === 'at_exact_snapshot') return { mode, zookie: zookie(consistency.zookie, 'consistency.zookie') }
   throw invalid(`consistency mode '${mode}' isn't one of minimize_latency, at_least_as_fresh, fully_consistent, at_exact_snapshot`)
 }
 
@@ -210,7 +220,7 @@ function decodeCursor(value: unknown, digest: string, madeFor: string): { consis
   }
   const cursor = body(decoded, 'the cursor', ['at', 'after', 'digest'])
   if (cursor.digest !== digest) throw invalid(`the cursor was made for a different ${madeFor}`)
-  return { consistency: { mode: 'at_exact_snapshot', zookie: decodeZookie(text(cursor.at, 'cursor.at')) }, after: text(cursor.after, 'cursor.after') }
+  return { consistency: { mode: 'at_exact_snapshot', zookie: zookie(cursor.at, 'cursor.at') }, after: text(cursor.after, 'cursor.after') }
 }
 
 function pageLimit(value: unknown): number {
@@ -236,7 +246,7 @@ export function parseWatch(value: unknown): WatchRequest {
   const raw = request.waitMs === undefined ? String(longestWaitMs) : text(request.waitMs, 'waitMs')
   const waitMs = Number(raw)
   if (!/^\d+$/.test(raw) || waitMs > longestWaitMs) throw invalid(`waitMs must be an integer from 0 to ${String(longestWaitMs)}`)
-  return { after: decodeZookie(text(request.after, 'after')), waitMs }
+  return { after: zookie(request.after, 'after'), waitMs }
 }
 
 export function parseExpand(value: unknown): ExpandRequest {

@@ -1,8 +1,8 @@
+import type { Zookie } from '@keymaker/zookie'
 import { KeymakerError } from '../errors.ts'
 import type { Planted } from '../planted/planted.ts'
 import type { Epoch, TupleStore } from '../store/tuple-store.ts'
 import type { Revision } from '../store/tuples.ts'
-import type { Zookie } from './zookie.ts'
 
 export type RevisionSource = Pick<TupleStore, 'head' | 'quantizedRevision' | 'epochs' | 'horizon'>
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeZookie, encodeZookie } from '../src/check/zookie.ts'
+import { decodeZookie, encodeZookie, InvalidZookie } from '../src/zookie.ts'
 
 describe('a zookie', () => {
   it('carries the epoch and the revision through its text form', () => {
@@ -16,6 +16,6 @@ describe('a zookie', () => {
     { what: 'padded base64', text: `${encodeZookie({ epoch: 1, revision: 1n })}==` },
     { what: 'characters outside base64url', text: 'not a zookie at all!' },
   ])('refuses $what', ({ text }) => {
-    expect(() => decodeZookie(text)).toThrow(expect.objectContaining({ code: 'invalid_argument' }))
+    expect(() => decodeZookie(text)).toThrow(InvalidZookie)
   })
 })

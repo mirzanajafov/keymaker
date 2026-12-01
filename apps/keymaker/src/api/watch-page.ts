@@ -1,5 +1,5 @@
+import { encodeZookie } from '@keymaker/zookie'
 import type { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
 import { type Change, formatTuple, type Revision } from '../store/tuples.ts'
 import type { Watch } from '../watch/watch.ts'
 import { parseWatch } from './requests.ts'

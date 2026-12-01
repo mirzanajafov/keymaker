@@ -3,9 +3,11 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/migrate/package.json packages/migrate/
+COPY packages/zookie/package.json packages/zookie/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @keymaker/web...
 COPY packages/migrate packages/migrate
+COPY packages/zookie packages/zookie
 COPY apps/web apps/web
 RUN pnpm --filter @keymaker/web... build
 

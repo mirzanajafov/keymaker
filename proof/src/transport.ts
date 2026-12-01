@@ -2,9 +2,9 @@ import type { LookupPage } from '@keymaker/service/api/lookup-page'
 import type { WatchPage } from '@keymaker/service/api/watch-page'
 import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { HeldSnapshot } from '@keymaker/service/check/snapshots'
-import { encodeZookie } from '@keymaker/service/check/zookie'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import type { Revision, Tuple, TupleFilter, Update } from '@keymaker/service/store/tuples'
+import { encodeZookie } from '@keymaker/zookie'
 import type { ExpandQuestion, RecordedConsistency } from './history.ts'
 
 export interface Checked {

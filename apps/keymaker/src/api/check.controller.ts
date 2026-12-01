@@ -1,7 +1,7 @@
+import { encodeZookie } from '@keymaker/zookie'
 import { Body, Controller, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import { Checker, type TraceNode } from '../check/checker.ts'
 import { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
 import { parseCheck } from './requests.ts'
 import { ServiceTokenGuard } from './service-token.guard.ts'
 

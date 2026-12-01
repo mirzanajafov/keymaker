@@ -1,10 +1,9 @@
-import { KeymakerError } from '../errors.ts'
-import type { Revision } from '../store/tuples.ts'
-
 export interface Zookie {
   epoch: number
-  revision: Revision
+  revision: bigint
 }
+
+export class InvalidZookie extends Error {}
 
 const version = 1
 const length = 13
@@ -20,7 +19,7 @@ export function encodeZookie({ epoch, revision }: Zookie): string {
 export function decodeZookie(text: string): Zookie {
   const bytes = Buffer.from(text, 'base64url')
   if (bytes.length !== length || bytes.readUInt8(0) !== version || bytes.toString('base64url') !== text) {
-    throw new KeymakerError('invalid_argument', `'${text}' is not a zookie`)
+    throw new InvalidZookie(`'${text}' is not a zookie`)
   }
   return { epoch: bytes.readUInt32BE(1), revision: bytes.readBigUInt64BE(5) }
 }

@@ -1,9 +1,9 @@
 import type { LookupPage } from '@keymaker/service/api/lookup-page'
 import { parseTuple } from '@keymaker/service/api/requests'
 import type { CheckQuestion } from '@keymaker/service/check/checker'
-import { decodeZookie } from '@keymaker/service/check/zookie'
 import type { ExpandNode } from '@keymaker/service/lookup/expander'
 import { type Change, formatSubject, formatTuple, type Revision, type TupleFilter, type Update } from '@keymaker/service/store/tuples'
+import { decodeZookie } from '@keymaker/zookie'
 import type { ExpandQuestion, RecordedConsistency } from './history.ts'
 import { apiConsistency, type Checked, type Expanded, type Read, type Transport, type Watched, type WatchQuery } from './transport.ts'
 

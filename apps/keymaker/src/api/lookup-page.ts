@@ -1,5 +1,5 @@
+import { encodeZookie } from '@keymaker/zookie'
 import type { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
 import type { Lookup } from '../lookup/lookup.ts'
 import { lookupCursor, parseLookup } from './requests.ts'
 
