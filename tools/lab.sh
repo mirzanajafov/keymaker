@@ -9,7 +9,7 @@ cleanup() {
   docker rm -f $lab_containers "$run-postgres" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
   docker volume rm "$run" > /dev/null 2>&1 || true
-  docker image rm keymaker:"$run" $lab_images > /dev/null 2>&1 || true
+  [ -z "$lab_images" ] || docker image rm $lab_images > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 129' HUP

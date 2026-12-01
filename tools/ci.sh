@@ -8,7 +8,7 @@ lab=ci
 k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
 commit=$(git rev-parse HEAD)
 lab_containers="$run-checks $run-k6 $run-keymaker $run-web"
-lab_images="keymaker-web:$run"
+lab_images="keymaker:$run keymaker-web:$run"
 docker volume create --label keymaker-ci "$run" > /dev/null
 
 git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-ci --name "$run-checks" --memory 3g --network "$run" -v "$run:/k6-inits" \
