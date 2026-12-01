@@ -31,6 +31,7 @@ function addressTheEdgeSaw(forwardedFor: string | string[] | undefined): string 
 const resolved = async (host: string) => (await lookup(host, { all: true })).map((entry) => entry.address)
 
 const keepThroughTransientFailuresMs = 30_000
+const onDemandLookupEveryMs = 1000
 
 interface EdgeProxyOptions {
   resolve?: (host: string) => Promise<string[]>
@@ -40,6 +41,8 @@ interface EdgeProxyOptions {
 export class EdgeProxy {
   private addresses: ReadonlySet<string> = new Set()
   private resolvedAt = Number.NEGATIVE_INFINITY
+  private looking: { startedAt: number; done: Promise<void> } | undefined
+  private onDemandAt = Number.NEGATIVE_INFINITY
   private readonly host: string
   private readonly resolve: (host: string) => Promise<string[]>
   private readonly now: () => number
@@ -50,20 +53,41 @@ export class EdgeProxy {
     this.now = now
   }
 
-  async lookUp(): Promise<void> {
+  lookUp(): Promise<void> {
+    if (this.looking === undefined) {
+      const startedAt = this.now()
+      const done = this.resolveOnce().finally(() => {
+        this.looking = undefined
+      })
+      this.looking = { startedAt, done }
+    }
+    return this.looking.done
+  }
+
+  async admit(peer: string | undefined): Promise<Admission> {
+    const arrivedAt = this.now()
+    const admission = admissionOf(peer, this.addresses)
+    if (admission !== 'refused' || peer === undefined) return admission
+    const lookup = this.lookupStartedSince(arrivedAt)
+    if (lookup === undefined) return admission
+    await lookup
+    return admissionOf(peer, this.addresses)
+  }
+
+  private lookupStartedSince(arrivedAt: number): Promise<void> | undefined {
+    if (this.looking !== undefined) return this.looking.startedAt >= arrivedAt ? this.looking.done : undefined
+    if (arrivedAt - this.onDemandAt < onDemandLookupEveryMs) return undefined
+    this.onDemandAt = arrivedAt
+    return this.lookUp()
+  }
+
+  private async resolveOnce(): Promise<void> {
     try {
       this.addresses = new Set((await this.resolve(this.host)).map(plain))
       this.resolvedAt = this.now()
     } catch (error) {
       if (codeOf(error) === 'ENOTFOUND' || this.now() - this.resolvedAt > keepThroughTransientFailuresMs) this.addresses = new Set()
     }
-  }
-
-  async admit(peer: string | undefined): Promise<Admission> {
-    const admission = admissionOf(peer, this.addresses)
-    if (admission !== 'refused' || peer === undefined) return admission
-    await this.lookUp()
-    return admissionOf(peer, this.addresses)
   }
 }
 

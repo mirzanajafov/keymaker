@@ -68,6 +68,43 @@ describe("the gate in front of the demo's pages", () => {
     expect(await edge.admit('172.21.0.4')).toBe('refused')
   })
 
+  it('shares one on-demand lookup between strangers, starts at most one a second, and refuses at once in between', async () => {
+    let clock = 0
+    let lookups = 0
+    const answer = Promise.withResolvers<string[]>()
+    const edge = new EdgeProxy('edge-caddy', {
+      resolve: () => {
+        lookups += 1
+        return answer.promise
+      },
+      now: () => clock,
+    })
+    const strangers = Promise.all([edge.admit('172.21.0.7'), edge.admit('172.21.0.8'), edge.admit('172.21.0.9')])
+    answer.resolve(['172.21.0.4'])
+
+    expect([await strangers, lookups]).toEqual([['refused', 'refused', 'refused'], 1])
+
+    clock = 999
+    expect([await edge.admit('172.21.0.9'), lookups]).toEqual(['refused', 1])
+
+    clock = 1000
+    expect([await edge.admit('172.21.0.9'), lookups]).toEqual(['refused', 2])
+  })
+
+  it('refuses a stranger at once rather than wait for a lookup that started before it arrived', async () => {
+    let clock = 0
+    const answer = Promise.withResolvers<string[]>()
+    const edge = new EdgeProxy('edge-caddy', { resolve: () => answer.promise, now: () => clock })
+    const poll = edge.lookUp()
+    clock = 5
+
+    expect(await edge.admit('172.21.0.4')).toBe('refused')
+
+    answer.resolve(['172.21.0.4'])
+    await poll
+    expect(await edge.admit('172.21.0.4')).toBe('proxy')
+  })
+
   it('looks the name up again before refusing a peer it does not know, so a recreated proxy is let in at once', async () => {
     const edge = new EdgeProxy('edge-caddy', { resolve: resolving(['172.21.0.4'], ['172.21.0.5']) })
     await edge.lookUp()
