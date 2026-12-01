@@ -8,7 +8,7 @@ export interface ObjectFilter {
   objectId: string
 }
 
-export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: string }
+export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh'; zookie: string }
 
 export interface CheckQuestion {
   resource: string

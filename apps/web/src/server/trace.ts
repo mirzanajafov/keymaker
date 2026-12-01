@@ -15,7 +15,7 @@ const sources: readonly (readonly [label: string, answered: (step: TraceNode) =>
 
 const fromACache = (step: TraceNode): boolean => step.cached.length > 0 || step.readCached.length > 0
 
-export function stepsOf(step: TraceNode): TraceNode[] {
+function stepsOf(step: TraceNode): TraceNode[] {
   return [step, ...step.children.flatMap(stepsOf)]
 }
 

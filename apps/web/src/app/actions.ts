@@ -27,8 +27,7 @@ async function sessionOrNotice(handed: Handed): Promise<Notice> {
 }
 
 export async function openSandbox(): Promise<Notice> {
-  const token = await sessionToken()
-  if (token !== undefined && (await demoSandboxes().ofSession(token)) !== undefined) redirect('/')
+  if ((await currentSandbox()) !== undefined) redirect('/')
   return sessionOrNotice(await desk().open(await visitorAddress()))
 }
 

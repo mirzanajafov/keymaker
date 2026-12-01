@@ -1,6 +1,5 @@
-import { demoSandboxes } from '../server/demo.ts'
 import { idleLimitSeconds, lifeLimitSeconds } from '../server/sandboxes.ts'
-import { sessionToken } from '../server/session.ts'
+import { currentSandbox, sessionToken } from '../server/session.ts'
 import { openSandbox } from './actions.ts'
 import { Bar } from './bar.tsx'
 import { SandboxForm } from './sandbox-form.tsx'
@@ -8,10 +7,10 @@ import { SandboxForm } from './sandbox-form.tsx'
 export const dynamic = 'force-dynamic'
 
 export default async function FrontPage() {
-  const token = await sessionToken()
-  const sandbox = token === undefined ? undefined : await demoSandboxes().ofSession(token)
+  const sandbox = await currentSandbox()
 
   if (sandbox === undefined) {
+    const ended = (await sessionToken()) !== undefined
     return (
       <main>
         <h1>Keymaker</h1>
@@ -23,7 +22,7 @@ export default async function FrontPage() {
           In a sandbox of your own you share and revoke documents in a small company, see the walk behind every answer, and replay the race that an app loses
           when it skips the consistency token.
         </p>
-        {token !== undefined && (
+        {ended && (
           <p className="notice">
             Your last sandbox has ended. It went quiet for {String(idleLimitSeconds / 3600)} hours, reached {String(lifeLimitSeconds / 3600)} hours, or made
             room for another visitor.
