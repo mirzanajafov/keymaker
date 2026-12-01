@@ -68,6 +68,11 @@ function question(reader: Reader, document: string, permission: 'view' | 'edit')
   return { resource: `document:${reader.id}/${document}`, permission, subject: subjectOf(reader) }
 }
 
+function namesIn(reader: Reader, ids: readonly string[]): string[] {
+  const prefix = `${reader.id}/`
+  return ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
+}
+
 function versionOf(row: VersionRow): Version {
   if (!isPerson(row.author)) throw new Error(`a version was written by ${row.author}, who is not one of the demo's people`)
   return { number: row.number, body: row.body, author: row.author, zookie: row.zookie, createdAt: row.created_at }
@@ -81,16 +86,15 @@ export class Documents {
 
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
     const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
-    const ids = await this.keymaker.lookupResources('document', 'view', subjectOf(reader), asFreshAsItsWrites)
-    const prefix = `${reader.id}/`
-    const names = ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
+    const lookUp = async (permission: 'view' | 'edit'): Promise<string[]> =>
+      namesIn(reader, await this.keymaker.lookupResources('document', permission, subjectOf(reader), asFreshAsItsWrites))
+    const [viewable, editable] = await Promise.all([lookUp('view'), lookUp('edit')])
     const { rows } = await this.pool.query<DocumentRow>(
       'SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = ANY($2) ORDER BY folder NULLS LAST, title',
-      [reader.id, names],
+      [reader.id, viewable],
     )
-    return Promise.all(
-      rows.map(async (row) => ({ ...row, canEdit: (await this.keymaker.check(question(reader, row.name, 'edit'), asFreshAsItsWrites)).allowed })),
-    )
+    const canEdit = new Set(editable)
+    return rows.map((row) => ({ ...row, canEdit: canEdit.has(row.name) }))
   }
 
   async open(reader: Reader, name: string): Promise<OpenedDocument | undefined> {
