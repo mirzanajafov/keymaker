@@ -26,15 +26,21 @@ export function findComments(path: string, text: string): string[] {
   if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))
   if (!rule) return ['no comment rule for this file type']
-  return text
-    .split('\n')
-    .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line, number }) => !(rule.shebang && number === 1 && /^#![^#]*$/.test(line)) && rule.comment.test(line))
-    .map(({ line, number }) => `line ${String(number)}: ${line.trim()}`)
+  return problemsByLine(text, (line, number) => {
+    const isShebang = rule.shebang && number === 1 && /^#![^#]*$/.test(line)
+    return !isShebang && rule.comment.test(line) ? [line.trim()] : []
+  })
 }
 
 function jsonLinesComments(text: string): string[] {
-  return text.split('\n').flatMap((line, index) => (line.trim() === '' ? [] : jsonComments(line).map((problem) => `line ${String(index + 1)}: ${problem}`)))
+  return problemsByLine(text, (line) => (line.trim() === '' ? [] : jsonComments(line)))
+}
+
+function problemsByLine(text: string, problemsIn: (line: string, number: number) => string[]): string[] {
+  return text.split('\n').flatMap((line, index) => {
+    const number = index + 1
+    return problemsIn(line, number).map((problem) => `line ${String(number)}: ${problem}`)
+  })
 }
 
 function jsonComments(text: string): string[] {
