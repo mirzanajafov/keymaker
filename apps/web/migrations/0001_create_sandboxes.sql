@@ -5,8 +5,6 @@ CREATE TABLE demo.sandboxes (
   ended_at timestamptz
 );
 
-CREATE INDEX sandboxes_by_last_request ON demo.sandboxes (last_request_at);
-
 CREATE TABLE demo.sessions (
   token_hash bytea PRIMARY KEY,
   sandbox_id text NOT NULL UNIQUE REFERENCES demo.sandboxes (id) ON DELETE CASCADE,
