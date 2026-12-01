@@ -1,5 +1,6 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
-import { describe, expect, it } from 'vitest'
+import pg from 'pg'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Documents } from '../src/server/documents.ts'
 import { type CheckAnswer, Keymaker, revisionOf } from '../src/server/keymaker.ts'
 import type { Sandbox } from '../src/server/sandboxes.ts'
@@ -174,6 +175,18 @@ describe("the demo's documents", () => {
     expect(opened?.view.allowed).toBe(false)
     expect(opened?.readable).toBeUndefined()
     expect(JSON.stringify(opened)).not.toContain('Bob must not read this.')
+  })
+
+  it('answers busy after two seconds instead of holding a connection while another save holds the document', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const holder = new pg.Client(demo.url)
+    await holder.connect()
+    onTestFinished(() => holder.end())
+    await holder.query('BEGIN')
+    await holder.query("SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = 'roadmap' FOR UPDATE", [sandbox.id])
+
+    expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Waited two seconds at most.')).toBe('busy')
   })
 
   it('refuses a version from someone who cannot edit the document', async () => {

@@ -8,6 +8,7 @@ const notices: Record<SaveNotice, string> = {
   invalid: 'A version is plain text of 1 to 4,000 characters.',
   unknown: 'This document is no longer in your sandbox, perhaps after a reset in another tab.',
   refused: 'The person you act as can no longer edit this document.',
+  busy: 'Another save of this document is still running. Try again in a moment.',
   'keymaker-unavailable': 'Keymaker is not answering right now. Try again in a moment.',
 }
 

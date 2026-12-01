@@ -2,7 +2,7 @@ import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { isPerson, type Person } from './seed.ts'
-import { inTransaction } from './transaction.ts'
+import { inTransaction, isLockTimeout } from './transaction.ts'
 
 export interface SharedDocument {
   name: string
@@ -30,9 +30,9 @@ export interface OpenedDocument {
   readable: Readable | undefined
 }
 
-export type Saved = 'saved' | 'refused' | 'unknown'
+export type Saved = 'saved' | 'refused' | 'unknown' | 'busy'
 
-export type SaveNotice = 'invalid' | 'unknown' | 'refused' | 'keymaker-unavailable'
+export type SaveNotice = 'invalid' | 'unknown' | 'refused' | 'busy' | 'keymaker-unavailable'
 
 export interface SaveRefusal {
   notice: SaveNotice
@@ -131,17 +131,22 @@ export class Documents {
   }
 
   async save(reader: Reader, name: string, body: string): Promise<Saved> {
-    return inTransaction(this.pool, async (client): Promise<Saved> => {
-      const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
-      if (rowCount === 0) return 'unknown'
-      const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
-      if (!edit.allowed) return 'refused'
-      await client.query(
-        `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
-         SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
-        [reader.id, name, body, reader.actingAs, edit.checkedAt],
-      )
-      return 'saved'
-    })
+    try {
+      return await inTransaction(this.pool, async (client): Promise<Saved> => {
+        const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
+        if (rowCount === 0) return 'unknown'
+        const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
+        if (!edit.allowed) return 'refused'
+        await client.query(
+          `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+           SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
+          [reader.id, name, body, reader.actingAs, edit.checkedAt],
+        )
+        return 'saved'
+      })
+    } catch (error) {
+      if (isLockTimeout(error)) return 'busy'
+      throw error
+    }
   }
 }

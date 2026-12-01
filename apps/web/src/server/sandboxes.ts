@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import pg from 'pg'
+import type pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
 import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
-import { inTransaction } from './transaction.ts'
+import { inTransaction, isLockTimeout, lockWaitMs } from './transaction.ts'
 
 export interface Sandbox {
   id: string
@@ -18,8 +18,6 @@ const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
 const writesSettleSeconds = 60
 const sandboxesLock = 'demo.sandboxes'
-const lockWaitMs = 2000
-const lockNotAvailable = '55P03'
 
 interface SandboxRow {
   id: string
@@ -201,12 +199,11 @@ export class Sandboxes {
   private async underLock<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     try {
       return await inTransaction(this.pool, async (client) => {
-        await client.query("SELECT set_config('lock_timeout', $1, true)", [String(lockWaitMs)])
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
         return work(client)
       })
     } catch (error) {
-      if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
+      if (isLockTimeout(error)) {
         throw new SandboxesBusy(`a lock the sandboxes need stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
       }
       throw error
