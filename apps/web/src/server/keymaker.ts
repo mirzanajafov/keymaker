@@ -12,6 +12,8 @@ export const largestWrite = 1000
 const largestReadPage = 1000
 const callTimeoutMs = 10_000
 
+export class KeymakerUnavailable extends Error {}
+
 export class Keymaker {
   constructor(
     private readonly url: string,
@@ -53,12 +55,15 @@ export class Keymaker {
       text = await response.text()
     } catch (error) {
       const failure = timeout.signal.aborted ? `did not answer ${path} within ${String(this.timeoutMs)} ms` : `could not be reached for ${path}`
-      throw new Error(`keymaker ${failure}`, { cause: error })
+      throw new KeymakerUnavailable(`keymaker ${failure}`, { cause: error })
     } finally {
       clearTimeout(timer)
     }
     const answer = parsed(text)
-    if (!response.ok) throw new Error(`keymaker answered ${path} with ${String(response.status)}: ${failureOf(answer)}`)
+    if (!response.ok) {
+      const failure = `keymaker answered ${path} with ${String(response.status)}: ${failureOf(answer)}`
+      throw response.status >= 500 ? new KeymakerUnavailable(failure) : new Error(failure)
+    }
     if (answer === undefined) throw new Error(`keymaker answered ${path} with ${String(response.status)} and a body that is not JSON`)
     return answer
   }

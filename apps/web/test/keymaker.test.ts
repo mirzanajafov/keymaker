@@ -1,12 +1,18 @@
 import { createServer, type RequestListener } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import { Keymaker } from '../src/server/keymaker.ts'
+import { Keymaker, KeymakerUnavailable } from '../src/server/keymaker.ts'
 import { listening } from './support/servers.ts'
 
 const serviceToken = 'a-service-token-only-these-tests-use'
 
 async function aKeymakerAnswering(answer: RequestListener, timeoutMs?: number): Promise<Keymaker> {
   return new Keymaker(`http://127.0.0.1:${String(await listening(createServer(answer)))}`, serviceToken, timeoutMs)
+}
+
+async function anUnreachableKeymaker(): Promise<Keymaker> {
+  const dropping = createServer()
+  dropping.on('connection', (socket) => socket.destroy())
+  return new Keymaker(`http://127.0.0.1:${String(await listening(dropping))}`, serviceToken)
 }
 
 function answering(status: number, body: string): RequestListener {
@@ -42,10 +48,13 @@ describe("the demo's keymaker client", () => {
   })
 
   it('names the path when keymaker cannot be reached', async () => {
-    const dropping = createServer()
-    dropping.on('connection', (socket) => socket.destroy())
-    const keymaker = new Keymaker(`http://127.0.0.1:${String(await listening(dropping))}`, serviceToken)
+    await expect((await anUnreachableKeymaker()).write([])).rejects.toThrow('keymaker could not be reached for /v1/write')
+  })
 
-    await expect(keymaker.write([])).rejects.toThrow('keymaker could not be reached for /v1/write')
+  it('counts a 5xx, a timeout and an unreachable keymaker as keymaker being unavailable, and no answer below 500', async () => {
+    await expect((await aKeymakerAnswering(answering(503, ''))).write([])).rejects.toBeInstanceOf(KeymakerUnavailable)
+    await expect((await aKeymakerAnswering(() => undefined, 50)).write([])).rejects.toBeInstanceOf(KeymakerUnavailable)
+    await expect((await anUnreachableKeymaker()).write([])).rejects.toBeInstanceOf(KeymakerUnavailable)
+    await expect((await aKeymakerAnswering(answering(400, ''))).write([])).rejects.not.toBeInstanceOf(KeymakerUnavailable)
   })
 })
