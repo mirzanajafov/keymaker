@@ -7,13 +7,14 @@ import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoDocuments, demoGroups, demoSandboxes, demoSharing } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
 import { type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
+import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
 import type { GroupNotice } from '../server/groups.ts'
-import { KeymakerUnavailable, type TupleUpdate } from '../server/keymaker.ts'
-import { nameOf, subjectOf } from '../server/names.ts'
+import { KeymakerUnavailable } from '../server/keymaker.ts'
+import { nameOf } from '../server/names.ts'
 import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/people.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
-import { isSharedRelation, type SharingNotice } from '../server/sharing.ts'
+import type { SharingNotice } from '../server/sharing.ts'
 
 const openLimit = new OpenLimit()
 
@@ -32,13 +33,11 @@ async function reachingKeymaker<T>(change: () => Promise<T>): Promise<T | 'keyma
   }
 }
 
-function noticeOf<Refusal extends string>(outcome: Refusal | 'changed', path: string): Refusal | undefined {
+function refusalOrRevalidate<Refusal extends string>(outcome: Refusal | 'changed', path: string): Refusal | undefined {
   if (outcome !== 'changed') return outcome
   revalidatePath(path)
   return undefined
 }
-
-const opOf = (value: unknown): TupleUpdate['op'] | undefined => (value === 'touch' || value === 'delete' ? value : undefined)
 
 async function sessionOrNotice(handed: Handed): Promise<Notice> {
   if ('notice' in handed) return handed.notice
@@ -79,22 +78,19 @@ export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormD
 export async function changeSharing(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
   const sandbox = await currentSandbox()
   if (sandbox === undefined) redirect('/')
-  const name = nameOf(form.get('document'))
-  const op = opOf(form.get('op'))
-  const relation = form.get('relation')
-  const subject = subjectOf(form.get('subject'))
-  if (name === undefined || op === undefined || !isSharedRelation(relation) || subject === undefined) return 'invalid'
-  return noticeOf(await reachingKeymaker(() => demoSharing().change(sandbox, name, op, { relation, subject })), `/documents/${name}/sharing`)
+  const change = grantChangeOf(form)
+  if (change === undefined) return 'invalid'
+  const { document: name, op, grant } = change
+  return refusalOrRevalidate(await reachingKeymaker(() => demoSharing().change(sandbox, name, op, grant)), `/documents/${name}/sharing`)
 }
 
 export async function moveDocument(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
   const sandbox = await currentSandbox()
   if (sandbox === undefined) redirect('/')
-  const name = nameOf(form.get('document'))
-  const chosen = form.get('folder')
-  const folder = chosen === '' ? null : nameOf(chosen)
-  if (name === undefined || folder === undefined) return 'invalid'
-  return noticeOf(await reachingKeymaker(() => demoSharing().move(sandbox, name, folder)), `/documents/${name}/sharing`)
+  const move = moveOf(form)
+  if (move === undefined) return 'invalid'
+  const { document: name, folder } = move
+  return refusalOrRevalidate(await reachingKeymaker(() => demoSharing().move(sandbox, name, folder)), `/documents/${name}/sharing`)
 }
 
 export async function createGroup(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
@@ -102,15 +98,14 @@ export async function createGroup(_notice: GroupNotice | undefined, form: FormDa
   if (sandbox === undefined) redirect('/')
   const name = nameOf(form.get('name'))
   if (name === undefined) return 'invalid'
-  return noticeOf(await demoGroups().create(sandbox, name), '/groups')
+  return refusalOrRevalidate(await demoGroups().create(sandbox, name), '/groups')
 }
 
 export async function changeMembers(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
   const sandbox = await currentSandbox()
   if (sandbox === undefined) redirect('/')
-  const group = nameOf(form.get('group'))
-  const op = opOf(form.get('op'))
-  const member = subjectOf(form.get('member'))
-  if (group === undefined || op === undefined || member === undefined) return 'invalid'
-  return noticeOf(await reachingKeymaker(() => demoGroups().change(sandbox, group, op, member)), '/groups')
+  const change = memberChangeOf(form)
+  if (change === undefined) return 'invalid'
+  const { group, op, member } = change
+  return refusalOrRevalidate(await reachingKeymaker(() => demoGroups().change(sandbox, group, op, member)), '/groups')
 }
