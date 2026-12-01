@@ -1,4 +1,4 @@
-import { defaultCacheCapacities } from '@keymaker/service/check/checker'
+import { defaultCacheCapacities } from '@keymaker/service/check/cache-capacities'
 import { defaultQuantumMs } from '@keymaker/service/config'
 import type { SpiceDbSettings } from './lab.ts'
 

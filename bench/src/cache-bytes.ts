@@ -1,5 +1,6 @@
 import { getHeapStatistics } from 'node:v8'
-import { defaultCacheCapacities, nodeKey, questionKey, readKey, revisionPrefix } from '@keymaker/service/check/checker'
+import { defaultCacheCapacities } from '@keymaker/service/check/cache-capacities'
+import { nodeKey, questionKey, readKey, revisionPrefix } from '@keymaker/service/check/checker'
 import { Lru } from '@keymaker/service/check/lru'
 import type { HeldSubject } from '@keymaker/service/store/check-reads'
 import { Random } from '@keymaker/service/test-support/random'

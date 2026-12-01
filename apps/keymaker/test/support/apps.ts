@@ -1,7 +1,7 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { onTestFinished } from 'vitest'
 import { createApp } from '../../src/bootstrap.ts'
-import { defaultCacheCapacities } from '../../src/check/checker.ts'
+import { defaultCacheCapacities } from '../../src/check/cache-capacities.ts'
 import type { Config } from '../../src/config.ts'
 import { documentsSchemaFile } from '../../src/schema/documents.ts'
 

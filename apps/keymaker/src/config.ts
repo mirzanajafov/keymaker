@@ -1,4 +1,4 @@
-import { type CacheCapacities, defaultCacheCapacities } from './check/checker.ts'
+import { type CacheCapacities, defaultCacheCapacities } from './check/cache-capacities.ts'
 import { documentsSchemaFile } from './schema/documents.ts'
 
 export const groupModes = ['index', 'walk', 'cte'] as const
