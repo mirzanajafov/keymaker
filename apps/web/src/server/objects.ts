@@ -1,5 +1,5 @@
 import type pg from 'pg'
-import type { Subject } from './names.ts'
+import { idIn, nameIn, type Subject } from './names.ts'
 
 type ObjectType = 'group' | 'folder'
 
@@ -8,14 +8,14 @@ export async function namesOf(pool: pg.Pool, sandbox: string, type: ObjectType):
     'SELECT object_id FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2 ORDER BY object_id',
     [sandbox, type],
   )
-  return rows.map((row) => row.object_id.slice(sandbox.length + 1))
+  return rows.flatMap((row) => nameIn(sandbox, row.object_id) ?? [])
 }
 
 export async function isRegistered(pool: pg.Pool, sandbox: string, type: ObjectType, name: string): Promise<boolean> {
   const { rowCount } = await pool.query('SELECT 1 FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2 AND object_id = $3', [
     sandbox,
     type,
-    `${sandbox}/${name}`,
+    idIn(sandbox, name),
   ])
   return rowCount === 1
 }
@@ -28,7 +28,7 @@ export async function register(pool: pg.Pool, sandbox: string, type: ObjectType,
   const { rowCount } = await pool.query('INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [
     sandbox,
     type,
-    `${sandbox}/${name}`,
+    idIn(sandbox, name),
   ])
   return rowCount === 1
 }

@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
-import { subjectIn } from './names.ts'
+import { nameIn, objectIn, personIn } from './names.ts'
 import { isPerson, type Person } from './people.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
@@ -73,16 +73,13 @@ export function versionBodyOf(value: unknown): string | undefined {
   return fits ? body : undefined
 }
 
-const readerSubject = (reader: Reader): string => subjectIn(reader.id, { type: 'user', person: reader.actingAs })
+const readerSubject = (reader: Reader): string => personIn(reader.id, reader.actingAs)
 
 export function documentQuestion(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
-  return { resource: `document:${reader.id}/${document}`, permission, subject: readerSubject(reader) }
+  return { resource: objectIn(reader.id, 'document', document), permission, subject: readerSubject(reader) }
 }
 
-function namesIn(reader: Reader, ids: readonly string[]): string[] {
-  const prefix = `${reader.id}/`
-  return ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
-}
+const namesIn = (reader: Reader, ids: readonly string[]): string[] => ids.flatMap((id) => nameIn(reader.id, id) ?? [])
 
 export async function asEditor<T>(
   pool: pg.Pool,

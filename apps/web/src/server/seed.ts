@@ -1,4 +1,5 @@
 import type { ObjectFilter } from './keymaker.ts'
+import { idIn, referenceIn, tupleIn } from './names.ts'
 import type { Person } from './people.ts'
 
 type Grants = readonly (readonly [relation: string, subject: string])[]
@@ -69,12 +70,11 @@ const company: readonly SeedObject[] = [
 ]
 
 export function seedObjects(sandbox: string): ObjectFilter[] {
-  return company.map(({ type, name }) => ({ objectType: type, objectId: `${sandbox}/${name}` }))
+  return company.map(({ type, name }) => ({ objectType: type, objectId: idIn(sandbox, name) }))
 }
 
 export function seedTuples(sandbox: string): string[] {
-  const inSandbox = (reference: string) => reference.replace(':', `:${sandbox}/`)
-  return company.flatMap(({ type, name, grants }) => grants.map(([relation, subject]) => `${type}:${sandbox}/${name}#${relation}@${inSandbox(subject)}`))
+  return company.flatMap(({ type, name, grants }) => grants.map(([relation, subject]) => tupleIn(sandbox, type, name, relation, referenceIn(sandbox, subject))))
 }
 
 export function seedDocuments(): SeedDocument[] {

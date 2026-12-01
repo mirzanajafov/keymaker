@@ -1,7 +1,7 @@
 import type pg from 'pg'
 import { asEditor, type Barred, documentQuestion, type Reader } from './documents.ts'
 import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymaker.ts'
-import { type Subject, subjectIn, writtenSubjectOf } from './names.ts'
+import { idIn, objectIn, outOfSandbox, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
 import { isKnown, isRegistered, namesOf } from './objects.ts'
 import { type Access, accessOf } from './reasons.ts'
 import { noteWrite } from './written.ts'
@@ -35,13 +35,12 @@ export type SharingChange = 'changed' | 'invalid' | Barred
 
 export type SharingNotice = Exclude<SharingChange, 'changed'> | 'keymaker-unavailable'
 
-const documentObject = (sandbox: string, name: string): ObjectFilter => ({ objectType: 'document', objectId: `${sandbox}/${name}` })
+const documentObject = (sandbox: string, name: string): ObjectFilter => ({ objectType: 'document', objectId: idIn(sandbox, name) })
 
 function shownTuple(sandbox: string, tuple: string): ShownTuple {
-  const at = tuple.indexOf('@')
-  const relation = tuple.slice(tuple.indexOf('#') + 1, at)
-  const subject = writtenSubjectOf(sandbox, tuple.slice(at + 1))
-  return { text: tuple.replaceAll(`:${sandbox}/`, ':'), grant: isSharedRelation(relation) && subject !== undefined ? { relation, subject } : undefined }
+  const { relation, subject: written } = partsOf(tuple)
+  const subject = writtenSubjectOf(sandbox, written)
+  return { text: outOfSandbox(sandbox, tuple), grant: isSharedRelation(relation) && subject !== undefined ? { relation, subject } : undefined }
 }
 
 export class Sharing {
@@ -62,7 +61,7 @@ export class Sharing {
     if (!edit.allowed) return 'refused'
     const object = documentObject(reader.id, name)
     const [expansion, tuples, folders, groups] = await Promise.all([
-      this.keymaker.expand(`document:${object.objectId}`, 'view', asFreshAsItsWrites),
+      this.keymaker.expand(objectIn(reader.id, 'document', name), 'view', asFreshAsItsWrites),
       this.keymaker.tuplesOn(object, asFreshAsItsWrites),
       namesOf(this.pool, reader.id, 'folder'),
       namesOf(this.pool, reader.id, 'group'),
@@ -73,16 +72,16 @@ export class Sharing {
 
   async change(reader: Reader, name: string, op: TupleUpdate['op'], { relation, subject }: Grant): Promise<SharingChange> {
     if (!(await isKnown(this.pool, reader.id, subject))) return 'invalid'
-    const tuple = `document:${reader.id}/${name}#${relation}@${subjectIn(reader.id, subject)}`
+    const tuple = tupleIn(reader.id, 'document', name, relation, subjectIn(reader.id, subject))
     return this.writeAsEditor(reader, name, () => this.keymaker.write([{ op, tuple }]))
   }
 
   async move(reader: Reader, name: string, folder: string | null): Promise<SharingChange> {
     if (folder !== null && !(await isRegistered(this.pool, reader.id, 'folder', folder))) return 'invalid'
     const object = documentObject(reader.id, name)
-    const wanted = folder === null ? [] : [`document:${object.objectId}#folder@folder:${reader.id}/${folder}`]
+    const wanted = folder === null ? [] : [tupleIn(reader.id, 'document', name, 'folder', objectIn(reader.id, 'folder', folder))]
     return this.writeAsEditor(reader, name, async (client) => {
-      const held = (await this.keymaker.tuplesOn(object)).filter((tuple) => tuple.startsWith(`document:${object.objectId}#folder@`))
+      const held = (await this.keymaker.tuplesOn(object)).filter((tuple) => partsOf(tuple).relation === 'folder')
       const updates = [
         ...held.filter((tuple) => !wanted.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'delete', tuple })),
         ...wanted.filter((tuple) => !held.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'touch', tuple })),

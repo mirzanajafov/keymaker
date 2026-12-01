@@ -1,5 +1,6 @@
 import { decodeZookie } from '@keymaker/zookie'
 import type { CheckAnswer, TraceNode } from './keymaker.ts'
+import { shortNameOf } from './names.ts'
 
 const sources: readonly (readonly [label: string, answered: (step: TraceNode) => boolean])[] = [
   ['a tuple', (step) => step.direct.length > 0],
@@ -32,12 +33,8 @@ export function summaryOf(answer: CheckAnswer): string {
   return `${verdict} in ${answer.trace.ms.toFixed(1)} ms, ${counted}`
 }
 
-function withoutSandbox(id: string, sandbox: string): string {
-  return id.startsWith(`${sandbox}/`) ? id.slice(sandbox.length + 1) : id
-}
-
 export function questionOf(step: TraceNode, sandbox: string): string {
-  const objects = step.objectIds.map((id) => withoutSandbox(id, sandbox))
+  const objects = step.objectIds.map((id) => shortNameOf(sandbox, id))
   const named = objects.join(', ')
   return `${step.type}:${objects.length > 1 ? `{${named}}` : named}#${step.relation}`
 }
@@ -45,5 +42,5 @@ export function questionOf(step: TraceNode, sandbox: string): string {
 export function answerOf(step: TraceNode, sandbox: string): string {
   if (step.allowed.length === 0) return 'no'
   if (step.allowed.length === step.objectIds.length) return 'yes'
-  return `yes for ${step.allowed.map((id) => withoutSandbox(id, sandbox)).join(', ')}`
+  return `yes for ${step.allowed.map((id) => shortNameOf(sandbox, id)).join(', ')}`
 }

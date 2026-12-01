@@ -1,4 +1,5 @@
 import type { ExpandNode } from './keymaker.ts'
+import { shortNameOf } from './names.ts'
 
 export interface PersonsAccess {
   person: string
@@ -24,15 +25,10 @@ const phrases: Record<string, (name: string) => string> = {
   banned: (name) => `banned from ${name}`,
 }
 
-function shortNameOf(object: string, sandbox: string): string {
-  const id = object.slice(object.indexOf(':') + 1)
-  return id.startsWith(`${sandbox}/`) ? id.slice(sandbox.length + 1) : id
-}
-
 function reasonOf(hops: readonly Hop[], sandbox: string): string {
   return hops
     .map(({ object, relation }, place) => {
-      const name = shortNameOf(object, sandbox)
+      const name = shortNameOf(sandbox, object)
       if (place === 0 && object.startsWith('group:') && hops.length > 1) return `through ${name}`
       return phrases[relation]?.(name) ?? `${relation} of ${name}`
     })
@@ -62,21 +58,21 @@ export function accessOf(tree: ExpandNode, sandbox: string): Access {
       case 'relation': {
         const hops = [{ object: node.object, relation: node.relation }, ...above]
         for (const subject of node.subjects.filter((each) => each.startsWith('user:'))) {
-          const person = shortNameOf(subject, sandbox)
+          const person = shortNameOf(sandbox, subject)
           const found = people.get(person) ?? { granted: new Set<string>(), banned: new Set<string>() }
           people.set(person, found)
           const reasons = banned ? found.banned : found.granted
           reasons.add(reasonOf(hops, sandbox))
         }
         for (const userset of node.usersets) walk(userset, hops, banned)
-        if (node.truncated) notes.add(`some of ${shortNameOf(node.object, sandbox)}'s ${node.relation} went unread, at Expand's cap`)
+        if (node.truncated) notes.add(`some of ${shortNameOf(sandbox, node.object)}'s ${node.relation} went unread, at Expand's cap`)
         return
       }
       case 'cycle':
-        notes.add(`${shortNameOf(node.object, sandbox)}'s ${node.relation} leads back to itself, so the walk cut it there`)
+        notes.add(`${shortNameOf(sandbox, node.object)}'s ${node.relation} leads back to itself, so the walk cut it there`)
         return
       case 'truncated':
-        notes.add(`the tree stops at ${shortNameOf(node.object, sandbox)}'s ${node.relation}, at Expand's cap`)
+        notes.add(`the tree stops at ${shortNameOf(sandbox, node.object)}'s ${node.relation}, at Expand's cap`)
     }
   }
   walk(tree, [], false)
