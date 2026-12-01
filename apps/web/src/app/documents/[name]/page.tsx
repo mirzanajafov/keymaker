@@ -20,8 +20,7 @@ function Versions({ versions }: { versions: Version[] }) {
       <ol reversed>
         {versions.map((version) => (
           <li key={version.number}>
-            Version {version.number} by {personNames[version.author]}, at revision {String(revisionOf(version.zookie))}, zookie{' '}
-            <code>{version.zookie}</code>
+            Version {version.number} by {personNames[version.author]}, at revision {String(revisionOf(version.zookie))}, zookie <code>{version.zookie}</code>
           </li>
         ))}
       </ol>
@@ -36,6 +35,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ name:
   const opened = name === undefined ? undefined : await demoDocuments().open(sandbox, name)
   if (name === undefined || opened === undefined) notFound()
   const { view, readable } = opened
+  const folder = readable?.folder ?? null
 
   return (
     <>
@@ -43,7 +43,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ name:
       <main>
         <p className="crumbs">
           <Link href="/shared">Shared with me</Link>
-          {readable !== undefined && readable.folder !== null && ` / ${readable.folder}`}
+          {folder !== null && ` / ${folder}`}
         </p>
         {readable === undefined ? (
           <>

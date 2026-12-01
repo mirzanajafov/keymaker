@@ -36,12 +36,12 @@ class HoldingItsFirstCheck extends Keymaker {
 }
 
 async function untilASaveWaitsOnTheRowOr(demo: Demo, done: Promise<unknown>): Promise<void> {
-  let settled = false
+  const second = { settled: false }
   const stop = () => {
-    settled = true
+    second.settled = true
   }
   done.then(stop, stop)
-  while (!settled) {
+  while (!second.settled) {
     const { rows } = await demo.pool.query<{ waiting: number }>(
       "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
     )
