@@ -68,22 +68,22 @@ describe("the demo's documents", () => {
 
     const opened = await demo.documents.open(acting(sandbox, 'bob'), 'roadmap')
 
-    expect(opened).toMatchObject({ title: 'Roadmap', folder: 'plans-2027', canEdit: false, view: { allowed: true } })
-    expect(opened?.versions.map(({ number, author, body }) => ({ number, author, body }))).toEqual([{ number: 1, author: 'alice', body: firstBody('roadmap') }])
+    expect(opened?.readable).toMatchObject({ title: 'Roadmap', folder: 'plans-2027', body: firstBody('roadmap'), canEdit: false })
+    expect(opened?.readable?.versions.map(({ number, author }) => ({ number, author }))).toEqual([{ number: 1, author: 'alice' }])
     expect(opened?.view.trace).toMatchObject({ type: 'document', relation: 'view', objectIds: [`${sandbox.id}/roadmap`], allowed: [`${sandbox.id}/roadmap`] })
-    const [first] = opened?.versions ?? []
+    const [first] = opened?.readable?.versions ?? []
     if (first === undefined) throw new Error('the roadmap should have its first version')
     expect(revisionOf(opened?.view.checkedAt ?? '')).toBeGreaterThanOrEqual(revisionOf(first.zookie))
   })
 
-  it('answers no access with the walk that denied it, and shows no version', async () => {
+  it('answers no access with only the walk that denied it, not even the title or the folder', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
 
     const opened = await demo.documents.open(acting(sandbox, 'dana'), 'budget')
 
-    expect(opened).toMatchObject({ title: 'Budget', canEdit: false, versions: [], view: { allowed: false } })
-    expect(opened?.view.trace).toMatchObject({ type: 'document', relation: 'view', allowed: [] })
+    expect(opened?.readable).toBeUndefined()
+    expect(opened?.view).toMatchObject({ allowed: false, trace: { type: 'document', relation: 'view', allowed: [] } })
   })
 
   it("finds a document by its name only among the session's own sandbox's documents", async () => {
@@ -103,10 +103,10 @@ describe("the demo's documents", () => {
 
     expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Sharing slips to April.')).toBe('saved')
 
-    const opened = await demo.documents.open(acting(sandbox, 'bob'), 'roadmap')
-    const [second, first] = opened?.versions ?? []
+    const readable = (await demo.documents.open(acting(sandbox, 'bob'), 'roadmap'))?.readable
+    const [second, first] = readable?.versions ?? []
     if (second === undefined || first === undefined) throw new Error('the roadmap should have two versions')
-    expect([second.number, second.author, second.body]).toEqual([2, 'alice', 'Sharing slips to April.'])
+    expect([readable?.body, second.number, second.author]).toEqual(['Sharing slips to April.', 2, 'alice'])
     expect(revisionOf(second.zookie)).toBeGreaterThanOrEqual(revisionOf(first.zookie))
   })
 
@@ -133,7 +133,7 @@ describe("the demo's documents", () => {
     const { sandbox } = await aSandbox(demo)
 
     expect(await demo.documents.save(acting(sandbox, 'bob'), 'roadmap', 'Bob was here.')).toBe('refused')
-    expect((await demo.documents.open(acting(sandbox, 'alice'), 'roadmap'))?.versions).toHaveLength(1)
+    expect((await demo.documents.open(acting(sandbox, 'alice'), 'roadmap'))?.readable?.versions).toHaveLength(1)
   })
 
   it('leaves no tuple, document or version behind once a sandbox whose documents were edited is reset or expires', async () => {

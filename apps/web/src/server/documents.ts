@@ -13,18 +13,21 @@ export interface SharedDocument {
 
 export interface Version {
   number: number
-  body: string
   author: Person
   zookie: string
-  createdAt: Date
+}
+
+export interface Readable {
+  title: string
+  folder: string | null
+  body: string
+  canEdit: boolean
+  versions: Version[]
 }
 
 export interface OpenedDocument {
-  title: string
-  folder: string | null
   view: CheckAnswer
-  canEdit: boolean
-  versions: Version[]
+  readable: Readable | undefined
 }
 
 export type Saved = 'saved' | 'refused' | 'unknown'
@@ -41,10 +44,8 @@ interface DocumentRow {
 
 interface VersionRow {
   number: number
-  body: string
   author: string
   zookie: string
-  created_at: Date
 }
 
 export const longestBody = 4000
@@ -75,7 +76,7 @@ function namesIn(reader: Reader, ids: readonly string[]): string[] {
 
 function versionOf(row: VersionRow): Version {
   if (!isPerson(row.author)) throw new Error(`a version was written by ${row.author}, who is not one of the demo's people`)
-  return { number: row.number, body: row.body, author: row.author, zookie: row.zookie, createdAt: row.created_at }
+  return { number: row.number, author: row.author, zookie: row.zookie }
 }
 
 export class Documents {
@@ -100,18 +101,24 @@ export class Documents {
   async open(reader: Reader, name: string): Promise<OpenedDocument | undefined> {
     const document = await this.find(reader, name)
     if (document === undefined) return undefined
-    const { rows } = await this.pool.query<VersionRow>(
-      'SELECT number, body, author, zookie, created_at FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number DESC',
+    const { rows: newestFirst } = await this.pool.query<{ zookie: string; body: string }>(
+      'SELECT zookie, body FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number DESC LIMIT 1',
       [reader.id, name],
     )
-    const [newest] = rows
+    const [newest] = newestFirst
     if (newest === undefined) throw new Error(`document ${name} of sandbox ${reader.id} has no version`)
     const asFreshAsNewest: Consistency = { mode: 'at_least_as_fresh', zookie: newest.zookie }
-    const [view, edit] = await Promise.all([
-      this.keymaker.check(question(reader, name, 'view'), asFreshAsNewest, { trace: true }),
+    const view = await this.keymaker.check(question(reader, name, 'view'), asFreshAsNewest, { trace: true })
+    if (!view.allowed) return { view, readable: undefined }
+    const [edit, versions] = await Promise.all([
       this.keymaker.check(question(reader, name, 'edit'), asFreshAsNewest),
+      this.pool.query<VersionRow>('SELECT number, author, zookie FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number DESC', [
+        reader.id,
+        name,
+      ]),
     ])
-    return { title: document.title, folder: document.folder, view, canEdit: edit.allowed, versions: view.allowed ? rows.map(versionOf) : [] }
+    const readable = { title: document.title, folder: document.folder, body: newest.body, canEdit: edit.allowed, versions: versions.rows.map(versionOf) }
+    return { view, readable }
   }
 
   async save(reader: Reader, name: string, body: string): Promise<Saved> {
