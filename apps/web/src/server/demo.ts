@@ -8,7 +8,20 @@ let sandboxes: Sandboxes | undefined
 export function demoSandboxes(): Sandboxes {
   if (sandboxes === undefined) {
     const config = loadWebConfig(process.env)
-    sandboxes = new Sandboxes(new pg.Pool({ connectionString: config.databaseUrl }), new Keymaker(config.keymakerUrl, config.serviceToken))
+    sandboxes = new Sandboxes(demoPool(config.databaseUrl), new Keymaker(config.keymakerUrl, config.serviceToken))
   }
   return sandboxes
+}
+
+export function demoPool(databaseUrl: string): pg.Pool {
+  const pool = new pg.Pool({ connectionString: databaseUrl })
+  pool.on('error', (error) => {
+    console.error(`idle demo database connection failed: ${error.message}`)
+  })
+  const failedInUse = (error: Error) => {
+    console.error(`demo database connection in use failed: ${error.message}`)
+  }
+  pool.on('acquire', (client) => client.on('error', failedInUse))
+  pool.on('release', (_error, client) => client.removeListener('error', failedInUse))
+  return pool
 }
