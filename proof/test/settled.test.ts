@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
@@ -16,6 +18,7 @@ import { aHistoryOf } from './histories.ts'
 import { heldAfterEach, replay, replayInto } from './replay.ts'
 
 const schema = compileSchema(readFileSync(documentsSchemaFile, 'utf8'))
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const bobViewsTheRoadmap = 'document:roadmap#viewer@user:bob'
 
 function aWrite(revision: Revision, sentAt: number, ackAt: number, op: 'touch' | 'delete' = 'touch', text = bobViewsTheRoadmap): Entry {
@@ -332,6 +335,17 @@ describe('a streamed record', () => {
 
     await expect(reverifyRecord(schema, file)).rejects.toThrow(`${file} is not one record: it goes on after its end line`)
   })
+
+  it('reaches the same verdicts through proof:reverify run by Node, which unlike vitest cannot load a decorated module', async () => {
+    const reverified = (file: string) => spawnSync(`pnpm -s proof:reverify "${file}"`, { cwd: root, encoding: 'utf8', shell: true })
+
+    const violating = reverified(await written(bobsReadAfterHisRevoke(true), 'violating'))
+    const clean = reverified(await written(bobsReadAfterHisRevoke(false), 'clean'))
+
+    expect([violating.status, clean.status]).toEqual([1, 0])
+    expect(violating.stdout).toContain('document:roadmap#view@user:bob at 2 answered true, and the reference says false')
+    expect(clean.stdout).not.toContain('the reference says')
+  }, 60_000)
 
   it('lets every client waiting for the drain share one wait, so twenty of them warn of no listener leak', async () => {
     const writer = new RecordWriter(join(directory, 'run.jsonl.gz'), 200)
