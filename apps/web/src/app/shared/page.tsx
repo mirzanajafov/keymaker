@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { demoDocuments } from '../../server/demo.ts'
-import { personNames } from '../../server/seed.ts'
+import { personNames } from '../../server/people.ts'
 import { currentSandbox } from '../../server/session.ts'
 import { Bar } from '../bar.tsx'
 
@@ -18,9 +18,7 @@ export default async function SharedPage() {
       <Bar sandbox={sandbox} now={new Date()} />
       <main>
         <h1>Shared with me</h1>
-        <p className="notice">
-          What {personNames[sandbox.actingAs]} can view and can edit, from two LookupResources calls at least as fresh as this sandbox's newest write.
-        </p>
+        <p className="notice">What {personNames[sandbox.actingAs]} can view and can edit, from two LookupResources calls at one snapshot.</p>
         {shared.length === 0 && <p>Nothing is shared with {personNames[sandbox.actingAs]}.</p>}
         {[...folders].map(([folder, documents]) => (
           <section key={folder ?? ''}>

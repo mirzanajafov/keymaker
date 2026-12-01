@@ -1,8 +1,10 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
+import { nameIn, objectIn, personIn } from './names.ts'
+import { isPerson, type Person } from './people.ts'
 import type { Sandbox } from './sandboxes.ts'
-import { isPerson, type Person } from './seed.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
+import { fresher } from './written.ts'
 
 export interface SharedDocument {
   name: string
@@ -30,16 +32,18 @@ export interface OpenedDocument {
   readable: Readable | undefined
 }
 
-export type Saved = 'saved' | 'refused' | 'unknown' | 'busy'
+export type Barred = 'unknown' | 'refused' | 'busy'
 
-export type SaveNotice = 'invalid' | 'unknown' | 'refused' | 'busy' | 'keymaker-unavailable'
+export type Saved = 'saved' | Barred
+
+export type SaveNotice = 'invalid' | Barred | 'keymaker-unavailable'
 
 export interface SaveRefusal {
   notice: SaveNotice
   body: string
 }
 
-type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
+export type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 
 interface DocumentRow {
   name: string
@@ -60,11 +64,6 @@ interface OpenedRow extends VersionRow {
 }
 
 export const longestBody = 4000
-const documentName = /^[a-z0-9-]{1,40}$/
-
-export function documentNameOf(value: unknown): string | undefined {
-  return typeof value === 'string' && documentName.test(value) ? value : undefined
-}
 
 export function versionBodyOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -74,15 +73,33 @@ export function versionBodyOf(value: unknown): string | undefined {
   return fits ? body : undefined
 }
 
-const subjectOf = (reader: Reader): string => `user:${reader.id}/${reader.actingAs}`
+export const readerSubject = (reader: Reader): string => personIn(reader.id, reader.actingAs)
 
-function question(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
-  return { resource: `document:${reader.id}/${document}`, permission, subject: subjectOf(reader) }
+export function documentQuestion(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
+  return { resource: objectIn(reader.id, 'document', document), permission, subject: readerSubject(reader) }
 }
 
-function namesIn(reader: Reader, ids: readonly string[]): string[] {
-  const prefix = `${reader.id}/`
-  return ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
+const namesIn = (reader: Reader, ids: readonly string[]): string[] => ids.flatMap((id) => nameIn(reader.id, id) ?? [])
+
+export async function asEditor<T>(
+  pool: pg.Pool,
+  keymaker: Keymaker,
+  reader: Reader,
+  name: string,
+  work: (client: pg.PoolClient, edit: CheckAnswer) => Promise<T>,
+): Promise<T | Barred> {
+  try {
+    return await inTransaction(pool, async (client): Promise<T | Barred> => {
+      const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
+      if (rowCount === 0) return 'unknown'
+      const edit = await keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'fully_consistent' })
+      if (!edit.allowed) return 'refused'
+      return work(client, edit)
+    })
+  } catch (error) {
+    if (isLockTimeout(error)) return 'busy'
+    throw error
+  }
 }
 
 function versionOf(row: VersionRow): Version {
@@ -97,15 +114,15 @@ export class Documents {
   ) {}
 
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
-    const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
-    const lookUp = async (permission: 'view' | 'edit'): Promise<string[]> =>
-      namesIn(reader, await this.keymaker.lookupResources('document', permission, subjectOf(reader), asFreshAsItsWrites))
-    const [viewable, editable] = await Promise.all([lookUp('view'), lookUp('edit')])
+    const lookUp = (permission: 'view' | 'edit', consistency: Consistency) =>
+      this.keymaker.lookupResources('document', permission, readerSubject(reader), consistency)
+    const viewable = await lookUp('view', { mode: 'at_least_as_fresh', zookie: reader.writtenAt })
+    const editable = await lookUp('edit', { mode: 'at_exact_snapshot', zookie: viewable.lookedUpAt })
     const { rows } = await this.pool.query<DocumentRow>(
       'SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = ANY($2) ORDER BY folder NULLS LAST, title',
-      [reader.id, viewable],
+      [reader.id, namesIn(reader, viewable.resourceIds)],
     )
-    const canEdit = new Set(editable)
+    const canEdit = new Set(namesIn(reader, editable.resourceIds))
     return rows.map((row) => ({ ...row, canEdit: canEdit.has(row.name) }))
   }
 
@@ -122,31 +139,22 @@ export class Documents {
     const [newest] = newestFirst
     if (newest === undefined) return undefined
     if (newest.body === null) throw new Error(`the newest version of ${name} came without its body`)
-    const asFreshAsNewest: Consistency = { mode: 'at_least_as_fresh', zookie: newest.zookie }
-    const view = await this.keymaker.check(question(reader, name, 'view'), asFreshAsNewest, { trace: true })
+    const asFreshAsBoth: Consistency = { mode: 'at_least_as_fresh', zookie: fresher(newest.zookie, reader.writtenAt) }
+    const view = await this.keymaker.check(documentQuestion(reader, name, 'view'), asFreshAsBoth, { trace: true })
     if (!view.allowed) return { view, readable: undefined }
-    const edit = await this.keymaker.check(question(reader, name, 'edit'), asFreshAsNewest)
+    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'at_exact_snapshot', zookie: view.checkedAt })
     const readable = { title: newest.title, folder: newest.folder, body: newest.body, canEdit: edit.allowed, versions: newestFirst.map(versionOf) }
     return { view, readable }
   }
 
-  async save(reader: Reader, name: string, body: string): Promise<Saved> {
-    try {
-      return await inTransaction(this.pool, async (client): Promise<Saved> => {
-        const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
-        if (rowCount === 0) return 'unknown'
-        const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
-        if (!edit.allowed) return 'refused'
-        await client.query(
-          `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
-           SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
-          [reader.id, name, body, reader.actingAs, edit.checkedAt],
-        )
-        return 'saved'
-      })
-    } catch (error) {
-      if (isLockTimeout(error)) return 'busy'
-      throw error
-    }
+  save(reader: Reader, name: string, body: string): Promise<Saved> {
+    return asEditor(this.pool, this.keymaker, reader, name, async (client, edit): Promise<'saved'> => {
+      await client.query(
+        `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+         SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
+        [reader.id, name, body, reader.actingAs, edit.checkedAt],
+      )
+      return 'saved'
+    })
   }
 }

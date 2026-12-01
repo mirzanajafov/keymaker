@@ -1,11 +1,13 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
 import { queryRows } from '@keymaker/test-support/databases'
+import { decodeZookie, encodeZookie } from '@keymaker/zookie'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
+import { Keymaker, type ObjectFilter, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedTuples } from '../src/server/seed.ts'
-import { aDemo, aMinutePasses, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+import { noteWrite } from '../src/server/written.ts'
+import { aDemo, aMinutePasses, idleFor, RefusingWrites, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 class LosingTheAnswer extends Keymaker {
   override async write(updates: readonly TupleUpdate[]): Promise<string> {
@@ -18,16 +20,10 @@ class HeldReads extends Keymaker {
   readonly reading = Promise.withResolvers<undefined>()
   readonly held = Promise.withResolvers<undefined>()
 
-  override async tuplesOn(filter: ObjectFilter): Promise<string[]> {
+  override async tuplesOn(filter: ObjectFilter): Promise<Read> {
     this.reading.resolve(undefined)
     await this.held.promise
     return super.tuplesOn(filter)
-  }
-}
-
-class RefusingWrites extends Keymaker {
-  override write(): Promise<string> {
-    return Promise.reject(new Error('keymaker refused the write'))
   }
 }
 
@@ -83,6 +79,32 @@ describe("the demo's sandboxes", () => {
     expect(versions.rows.map((version) => version.zookie)).toEqual([sandbox.writtenAt, sandbox.writtenAt, sandbox.writtenAt])
   })
 
+  it("keeps the zookie of the sandbox's newest write, so a write whose answer comes late never moves it back", async () => {
+    const { sandboxes, keymaker, pool } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const shared = await keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
+
+    await noteWrite(pool, sandbox.id, shared)
+    await noteWrite(pool, sandbox.id, sandbox.writtenAt)
+
+    expect((await sandboxes.ofSession(token))?.writtenAt).toBe(shared)
+  })
+
+  it("counts a zookie from a newer epoch as the sandbox's newest write, though its revision is lower", async () => {
+    const { sandboxes, pool } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const nextEpoch = encodeZookie({ epoch: decodeZookie(sandbox.writtenAt).epoch + 1, revision: 1n })
+
+    await noteWrite(pool, sandbox.id, nextEpoch)
+    await noteWrite(pool, sandbox.id, sandbox.writtenAt)
+
+    expect((await sandboxes.ofSession(token))?.writtenAt).toBe(nextEpoch)
+  })
+
   it("keeps only the session token's SHA-256", async () => {
     const { sandboxes, url } = await aDemo()
     const token = await sandboxes.open()
@@ -129,7 +151,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('evicts the sandbox idle longest to admit a visitor when the demo is full, and the sweeper removes it with every tuple it held', async () => {
-    const { sandboxes, keymaker, url } = await aDemo(2)
+    const { sandboxes, keymaker, url } = await aDemo({ liveLimit: 2 })
     const idlest = await sandboxes.open()
     const recent = await sandboxes.open()
     const idlestSandbox = await sandboxes.ofSession(idlest)
@@ -147,7 +169,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('evicts a sandbox past its 24 hours before a live one that has been idle longer', async () => {
-    const { sandboxes, url } = await aDemo(2)
+    const { sandboxes, url } = await aDemo({ liveLimit: 2 })
     const aged = await sandboxes.open()
     const idler = await sandboxes.open()
     const agedSandbox = await sandboxes.ofSession(aged)
@@ -237,7 +259,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('never evicts a sandbox younger than a minute, and answers busy when every live one is that young', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     const fresh = await sandboxes.open()
 
     await expect(sandboxes.open()).rejects.toBeInstanceOf(SandboxesBusy)
@@ -263,7 +285,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('answers busy when a row it has to end stays locked, not only when the lock does', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     await sandboxes.open()
     await aMinutePasses(url)
     const holder = new pg.Client(url)
@@ -287,7 +309,7 @@ describe("the demo's sandboxes", () => {
     await sandboxes.reset(token)
 
     expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
-    expect(await keymaker.tuplesOn(added)).toEqual([])
+    expect((await keymaker.tuplesOn(added)).tuples).toEqual([])
     expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
   })
 
@@ -355,7 +377,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     const evicted = await sandboxes.open()
     await aMinutePasses(url)
     await sandboxes.open()

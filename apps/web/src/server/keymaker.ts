@@ -8,7 +8,7 @@ export interface ObjectFilter {
   objectId: string
 }
 
-export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh'; zookie: string }
+export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: string }
 
 export interface CheckQuestion {
   resource: string
@@ -41,10 +41,37 @@ export interface CheckAnswer {
   trace: TraceNode | undefined
 }
 
+export type ExpandNode =
+  | { kind: 'union' | 'intersection'; children: ExpandNode[] }
+  | { kind: 'exclusion'; base: ExpandNode; subtracted: ExpandNode }
+  | { kind: 'relation'; object: string; relation: string; subjects: string[]; usersets: ExpandNode[]; truncated: boolean }
+  | { kind: 'permission'; object: string; permission: string; rewrite: ExpandNode }
+  | { kind: 'arrow'; tupleset: string; target: string; through: ExpandNode[]; truncated: boolean }
+  | { kind: 'cycle' | 'truncated'; object: string; relation: string }
+
+export interface Read {
+  tuples: string[]
+  readAt: string
+}
+
+export interface Lookup {
+  resourceIds: string[]
+  lookedUpAt: string
+}
+
+interface Paging {
+  items: 'tuples' | 'resourceIds'
+  at: 'readAt' | 'lookedUpAt'
+}
+
 interface Page {
   items: string[]
+  at: string
   cursor: string | null
 }
+
+const readPaging: Paging = { items: 'tuples', at: 'readAt' }
+const lookupPaging: Paging = { items: 'resourceIds', at: 'lookedUpAt' }
 
 export const largestWrite = 1000
 const largestPage = 1000
@@ -65,12 +92,20 @@ export class Keymaker {
     throw new Error('keymaker answered a write without writtenAt')
   }
 
-  tuplesOn(filter: ObjectFilter): Promise<string[]> {
-    return this.everyPage('/v1/read', { filter }, { mode: 'fully_consistent' }, 'tuples')
+  async tuplesOn(filter: ObjectFilter, consistency: Consistency = { mode: 'fully_consistent' }): Promise<Read> {
+    const { items, at } = await this.everyPage('/v1/read', { filter }, consistency, readPaging)
+    return { tuples: items, readAt: at }
   }
 
-  lookupResources(resourceType: string, permission: string, subject: string, consistency: Consistency): Promise<string[]> {
-    return this.everyPage('/v1/lookup-resources', { resourceType, permission, subject }, consistency, 'resourceIds')
+  async expand(resource: string, permission: string, consistency: Consistency): Promise<ExpandNode> {
+    const answer = await this.call('/v1/expand', { resource, permission, consistency })
+    if (isRecord(answer)) return expandNode(answer.tree)
+    throw new Error('keymaker answered an expand without its tree')
+  }
+
+  async lookupResources(resourceType: string, permission: string, subject: string, consistency: Consistency): Promise<Lookup> {
+    const { items, at } = await this.everyPage('/v1/lookup-resources', { resourceType, permission, subject }, consistency, lookupPaging)
+    return { resourceIds: items, lookedUpAt: at }
   }
 
   async check(question: CheckQuestion, consistency: Consistency, { trace = false }: { trace?: boolean } = {}): Promise<CheckAnswer> {
@@ -81,15 +116,15 @@ export class Keymaker {
     throw new Error('keymaker answered a check without allowed and checkedAt')
   }
 
-  private async everyPage(path: string, question: Record<string, unknown>, consistency: Consistency, field: 'tuples' | 'resourceIds'): Promise<string[]> {
-    const items: string[] = []
-    let page = pageOf(await this.call(path, { ...question, consistency, limit: largestPage }), path, field)
-    items.push(...page.items)
+  private async everyPage(path: string, question: Record<string, unknown>, consistency: Consistency, paging: Paging): Promise<Omit<Page, 'cursor'>> {
+    const first = pageOf(await this.call(path, { ...question, consistency, limit: largestPage }), path, paging)
+    const items = [...first.items]
+    let page = first
     while (page.cursor !== null) {
-      page = pageOf(await this.call(path, { ...question, cursor: page.cursor, limit: largestPage }), path, field)
+      page = pageOf(await this.call(path, { ...question, cursor: page.cursor, limit: largestPage }), path, paging)
       items.push(...page.items)
     }
-    return items
+    return { items, at: first.at }
   }
 
   private async call(path: string, body: unknown): Promise<unknown> {
@@ -131,13 +166,14 @@ function parsed(text: string): unknown {
   }
 }
 
-function pageOf(answer: unknown, path: string, field: 'tuples' | 'resourceIds'): Page {
+function pageOf(answer: unknown, path: string, paging: Paging): Page {
   if (isRecord(answer)) {
-    const items = answer[field]
+    const items = answer[paging.items]
+    const at = answer[paging.at]
     const cursor = answer.cursor
-    if (isStrings(items) && (cursor === null || typeof cursor === 'string')) return { items, cursor }
+    if (isStrings(items) && typeof at === 'string' && (cursor === null || typeof cursor === 'string')) return { items, at, cursor }
   }
-  throw new Error(`keymaker answered ${path} without its ${field} and cursor`)
+  throw new Error(`keymaker answered ${path} without its ${paging.items}, ${paging.at} and cursor`)
 }
 
 function traceNode(value: unknown): TraceNode {
@@ -151,28 +187,81 @@ function traceNode(value: unknown): TraceNode {
   return {
     type,
     relation,
-    objectIds: strings(value.objectIds),
-    allowed: strings(value.allowed),
-    direct: strings(value.direct),
-    cached: strings(value.cached),
-    joined: strings(value.joined),
-    readCached: strings(value.readCached),
-    readJoined: strings(value.readJoined),
+    objectIds: strings(value.objectIds, notATraceNode),
+    allowed: strings(value.allowed, notATraceNode),
+    direct: strings(value.direct, notATraceNode),
+    cached: strings(value.cached, notATraceNode),
+    joined: strings(value.joined, notATraceNode),
+    readCached: strings(value.readCached, notATraceNode),
+    readJoined: strings(value.readJoined, notATraceNode),
     index: coverage,
     cte,
-    cut: strings(value.cut),
+    cut: strings(value.cut, notATraceNode),
     children: children.map((child: unknown) => traceNode(child)),
     ms,
   }
 }
 
-function strings(value: unknown): string[] {
+function expandNode(value: unknown): ExpandNode {
+  if (!isRecord(value)) throw notAnExpandNode()
+  const nodes = (list: unknown): ExpandNode[] => {
+    if (!Array.isArray(list)) throw notAnExpandNode()
+    return list.map((item: unknown) => expandNode(item))
+  }
+  switch (value.kind) {
+    case 'union':
+    case 'intersection':
+      return { kind: value.kind, children: nodes(value.children) }
+    case 'exclusion':
+      return { kind: 'exclusion', base: expandNode(value.base), subtracted: expandNode(value.subtracted) }
+    case 'relation':
+      return {
+        kind: 'relation',
+        object: text(value.object, notAnExpandNode),
+        relation: text(value.relation, notAnExpandNode),
+        subjects: strings(value.subjects, notAnExpandNode),
+        usersets: nodes(value.usersets),
+        truncated: value.truncated === true,
+      }
+    case 'permission':
+      return {
+        kind: 'permission',
+        object: text(value.object, notAnExpandNode),
+        permission: text(value.permission, notAnExpandNode),
+        rewrite: expandNode(value.rewrite),
+      }
+    case 'arrow':
+      return {
+        kind: 'arrow',
+        tupleset: text(value.tupleset, notAnExpandNode),
+        target: text(value.target, notAnExpandNode),
+        through: nodes(value.through),
+        truncated: value.truncated === true,
+      }
+    case 'cycle':
+    case 'truncated':
+      return { kind: value.kind, object: text(value.object, notAnExpandNode), relation: text(value.relation, notAnExpandNode) }
+    default:
+      throw notAnExpandNode()
+  }
+}
+
+function strings(value: unknown, failure: () => Error): string[] {
   if (isStrings(value)) return value
-  throw notATraceNode()
+  throw failure()
+}
+
+function text(value: unknown, failure: () => Error): string {
+  if (typeof value === 'string') return value
+  throw failure()
 }
 
 function notATraceNode(): Error {
   return new Error('keymaker answered a check with a trace node that is not one')
+}
+
+function notAnExpandNode(): Error {
+  return new Error('keymaker answered an expand with a node that is not one')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

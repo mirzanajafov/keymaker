@@ -2,8 +2,9 @@ import { decodeZookie } from '@keymaker/zookie'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { demoDocuments } from '../../../server/demo.ts'
-import { documentNameOf, type Version } from '../../../server/documents.ts'
-import { personNames } from '../../../server/seed.ts'
+import type { Version } from '../../../server/documents.ts'
+import { nameOf } from '../../../server/names.ts'
+import { personNames } from '../../../server/people.ts'
 import { currentSandbox } from '../../../server/session.ts'
 import { Bar } from '../../bar.tsx'
 import { VersionForm } from '../../version-form.tsx'
@@ -32,7 +33,7 @@ function Versions({ versions }: { versions: Version[] }) {
 export default async function DocumentPage({ params }: { params: Promise<{ name: string }> }) {
   const sandbox = await currentSandbox()
   if (sandbox === undefined) redirect('/')
-  const name = documentNameOf((await params).name)
+  const name = nameOf((await params).name)
   const opened = name === undefined ? undefined : await demoDocuments().open(sandbox, name)
   if (name === undefined || opened === undefined) notFound()
   const { view, readable } = opened
@@ -54,6 +55,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ name:
         ) : (
           <>
             <h1>{readable.title}</h1>
+            {readable.canEdit && (
+              <p>
+                <Link href={`/documents/${name}/sharing`}>Sharing</Link>
+              </p>
+            )}
             <p className="body">{readable.body}</p>
           </>
         )}

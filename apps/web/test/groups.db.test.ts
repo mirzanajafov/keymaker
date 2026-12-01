@@ -1,0 +1,118 @@
+import { serviceToken } from '@keymaker/service/test-support/apps'
+import { describe, expect, it } from 'vitest'
+import { type Group, Groups } from '../src/server/groups.ts'
+import { Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
+import { shown } from '../src/server/names.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+
+class WritingAfterItsFirstRead extends Keymaker {
+  private readonly written = Promise.withResolvers<undefined>()
+  private first = true
+
+  constructor(
+    url: string,
+    private readonly between: TupleUpdate,
+  ) {
+    super(url, serviceToken)
+  }
+
+  override async tuplesOn(...asked: Parameters<Keymaker['tuplesOn']>): Promise<Read> {
+    if (!this.first) {
+      await this.written.promise
+      return super.tuplesOn(...asked)
+    }
+    this.first = false
+    const read = await super.tuplesOn(...asked)
+    await this.write([this.between])
+    this.written.resolve(undefined)
+    return read
+  }
+}
+
+const listed = (groups: Group[]): string[] => groups.map(({ name, members }) => `${name}: ${members.map(shown).sort().join(', ')}`)
+
+describe("the demo's groups", () => {
+  it("lists the sandbox's groups with their members, people and groups alike", async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    expect(listed(await demo.groups.of(sandbox))).toEqual(['contractors: user:dana', 'eng: group:eng-backend, user:charlie', 'eng-backend: user:bob'])
+  })
+
+  it('lists every group from one snapshot, though a member is added after the first group is read', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const dana = `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/dana`
+    const racing = new Groups(demo.pool, new WritingAfterItsFirstRead(demo.keymakerUrl, { op: 'touch', tuple: dana }))
+
+    expect(listed(await racing.of(sandbox))).toEqual(['contractors: user:dana', 'eng: group:eng-backend, user:charlie', 'eng-backend: user:bob'])
+    expect((await demo.keymaker.tuplesOn({ objectType: 'group', objectId: `${sandbox.id}/eng-backend` })).tuples).toContain(dana)
+  })
+
+  it('creates a group once, then adds and removes people and groups, and lists each change as soon as it is written', async () => {
+    const demo = await aDemo()
+    const { token, sandbox } = await aSandbox(demo)
+
+    expect(await demo.groups.create(sandbox, 'designers')).toBe('changed')
+    expect(await demo.groups.create(sandbox, 'designers')).toBe('exists')
+    expect(await demo.groups.change(sandbox, 'designers', 'touch', { type: 'user', person: 'alice' })).toBe('changed')
+    expect(await demo.groups.change(sandbox, 'designers', 'touch', { type: 'group', group: 'contractors' })).toBe('changed')
+    expect(await demo.groups.change(sandbox, 'eng', 'touch', { type: 'group', group: 'designers' })).toBe('changed')
+    expect(await demo.groups.change(sandbox, 'designers', 'delete', { type: 'user', person: 'alice' })).toBe('changed')
+
+    expect(listed(await demo.groups.of(await afterItsWrites(demo, token)))).toEqual([
+      'contractors: user:dana',
+      'designers: group:contractors',
+      'eng: group:designers, group:eng-backend, user:charlie',
+      'eng-backend: user:bob',
+    ])
+  })
+
+  it('refuses a group the sandbox does not have, and a member that is neither one of the four people nor one of its groups', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const { sandbox: theirs } = await aSandbox(demo)
+    await demo.groups.create(theirs, 'designers')
+
+    expect(await demo.groups.change(sandbox, 'designers', 'touch', { type: 'user', person: 'bob' })).toBe('unknown')
+    expect(await demo.groups.change(sandbox, 'eng', 'touch', { type: 'group', group: 'designers' })).toBe('invalid')
+    expect(listed(await demo.groups.of(sandbox))).toEqual(['contractors: user:dana', 'eng: group:eng-backend, user:charlie', 'eng-backend: user:bob'])
+  })
+
+  it('takes a cycle of groups, which every check cuts without letting anyone in who is not a member', async () => {
+    const demo = await aDemo()
+    const { token, sandbox } = await aSandbox(demo)
+
+    expect(await demo.groups.change(sandbox, 'eng-backend', 'touch', { type: 'group', group: 'eng' })).toBe('changed')
+    const cycled = await afterItsWrites(demo, token)
+    const isMember = async (person: string) => {
+      const question = { resource: `group:${sandbox.id}/eng-backend`, permission: 'member', subject: `user:${sandbox.id}/${person}` }
+      return (await demo.keymaker.check(question, { mode: 'at_least_as_fresh', zookie: cycled.writtenAt })).allowed
+    }
+
+    expect([await isMember('bob'), await isMember('charlie'), await isMember('dana')]).toEqual([true, true, false])
+    expect((await demo.documents.open(acting(cycled, 'bob'), 'roadmap'))?.view.allowed).toBe(true)
+  })
+
+  it('leaves no tuple behind on a group a visitor made, once its sandbox is reset or expires', async () => {
+    const demo = await aDemo()
+    const { token, sandbox: reset } = await aSandbox(demo)
+    const { sandbox: expired } = await aSandbox(demo)
+    const designersOf = (sandbox: string) => ({ objectType: 'group', objectId: `${sandbox}/designers` })
+    for (const sandbox of [reset, expired]) {
+      await demo.groups.create(sandbox, 'designers')
+      await demo.groups.change(sandbox, 'designers', 'touch', { type: 'user', person: 'dana' })
+      await demo.groups.change(sandbox, 'eng', 'touch', { type: 'group', group: 'designers' })
+      expect((await demo.keymaker.tuplesOn(designersOf(sandbox.id))).tuples).toHaveLength(1)
+    }
+
+    await demo.sandboxes.reset(token)
+    await idleFor(demo.url, expired.id, '2 hours 1 second')
+
+    expect(await sweepOverTwoMinutes(demo.sandboxes, demo.url)).toEqual([])
+    for (const gone of [reset.id, expired.id]) {
+      expect((await demo.keymaker.tuplesOn(designersOf(gone))).tuples).toEqual([])
+      expect(await tuplesOf(demo.keymaker, gone)).toEqual([])
+    }
+  })
+})

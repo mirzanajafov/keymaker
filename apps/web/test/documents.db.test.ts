@@ -3,19 +3,11 @@ import { decodeZookie } from '@keymaker/zookie'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Documents } from '../src/server/documents.ts'
-import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
-import type { Sandbox } from '../src/server/sandboxes.ts'
-import { type Person, seedDocuments } from '../src/server/seed.ts'
-import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
-
-async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
-  const token = await demo.sandboxes.open()
-  const sandbox = await demo.sandboxes.ofSession(token)
-  if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
-  return { token, sandbox }
-}
-
-const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
+import { type CheckAnswer, Keymaker, type Lookup } from '../src/server/keymaker.ts'
+import type { Person } from '../src/server/people.ts'
+import { seedDocuments } from '../src/server/seed.ts'
+import { noteWrite } from '../src/server/written.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
 
@@ -36,18 +28,20 @@ class HoldingItsFirstCheck extends Keymaker {
   }
 }
 
-async function untilASaveWaitsOnTheRowOr(demo: Demo, done: Promise<unknown>): Promise<void> {
-  const second = { settled: false }
-  const stop = () => {
-    second.settled = true
-  }
-  done.then(stop, stop)
-  while (!second.settled) {
-    const { rows } = await demo.pool.query<{ waiting: number }>(
-      "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-    )
-    if ((rows[0]?.waiting ?? 0) > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 20))
+class HoldingLookupsAfterTheFirst extends Keymaker {
+  readonly lookedUp = Promise.withResolvers<undefined>()
+  readonly released = Promise.withResolvers<undefined>()
+  private first = true
+
+  override async lookupResources(...asked: Parameters<Keymaker['lookupResources']>): Promise<Lookup> {
+    if (!this.first) {
+      await this.released.promise
+      return super.lookupResources(...asked)
+    }
+    this.first = false
+    const answer = await super.lookupResources(...asked)
+    this.lookedUp.resolve(undefined)
+    return answer
   }
 }
 
@@ -80,6 +74,32 @@ describe("the demo's documents", () => {
     expect(await listed('dana')).toEqual(['plans-2027/roadmap', '-/notes (can edit)'])
   })
 
+  it('marks what a person can edit from the snapshot that listed what they can view, though a grant lands between the lookups', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingLookupsAfterTheFirst(demo.keymakerUrl, serviceToken)
+
+    const listing = new Documents(demo.pool, holding).sharedWith(acting(sandbox, 'charlie'))
+    await holding.lookedUp.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `document:${sandbox.id}/roadmap#editor@user:${sandbox.id}/charlie` }])
+    holding.released.resolve(undefined)
+
+    expect((await listing).map(({ name, canEdit }) => `${name}${canEdit ? ' (can edit)' : ''}`)).toEqual(['budget (can edit)', 'roadmap'])
+  })
+
+  it('answers edit from the snapshot that answered view, though a grant lands between the two checks', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const opening = new Documents(demo.pool, holding).open(acting(sandbox, 'bob'), 'roadmap')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `document:${sandbox.id}/roadmap#editor@user:${sandbox.id}/bob` }])
+    holding.released.resolve(undefined)
+
+    expect((await opening)?.readable?.canEdit).toBe(false)
+  })
+
   it('opens a document with its newest version and the walk that allowed it, at least as fresh as that version', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
@@ -102,6 +122,17 @@ describe("the demo's documents", () => {
 
     expect(opened?.readable).toBeUndefined()
     expect(opened?.view).toMatchObject({ allowed: false, trace: { type: 'document', relation: 'view', allowed: [] } })
+  })
+
+  it("checks a document at least as fresh as the sandbox's newest write too, so access shared after its newest version shows at once", async () => {
+    const demo = await aDemo()
+    const { token, sandbox: beforeTheShare } = await aSandbox(demo)
+    const writtenAt = await demo.keymaker.write([{ op: 'touch', tuple: `document:${beforeTheShare.id}/notes#viewer@user:${beforeTheShare.id}/charlie` }])
+    await noteWrite(demo.pool, beforeTheShare.id, writtenAt)
+    const afterTheShare = await afterItsWrites(demo, token)
+
+    expect((await demo.documents.open(acting(afterTheShare, 'charlie'), 'notes'))?.readable?.title).toBe('Notes')
+    expect((await demo.documents.open(acting(beforeTheShare, 'charlie'), 'notes'))?.view.allowed).toBe(false)
   })
 
   it("finds a document by its name only among the session's own sandbox's documents", async () => {
@@ -137,7 +168,7 @@ describe("the demo's documents", () => {
     await holding.checked.promise
     await demo.keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
     const second = demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Checked second.')
-    await untilASaveWaitsOnTheRowOr(demo, second)
+    await untilOneWaitsOnALockOr(demo, second)
     holding.released.resolve(undefined)
 
     expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])

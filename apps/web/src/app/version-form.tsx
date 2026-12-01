@@ -3,14 +3,9 @@
 import { useActionState } from 'react'
 import type { SaveNotice } from '../server/documents.ts'
 import { saveVersion } from './actions.ts'
+import { documentNotices } from './notices.ts'
 
-const notices: Record<SaveNotice, string> = {
-  invalid: 'A version is plain text of 1 to 4,000 characters.',
-  unknown: 'This document is no longer in your sandbox, perhaps after a reset in another tab.',
-  refused: 'The person you act as can no longer edit this document.',
-  busy: 'Another save of this document is still running. Try again in a moment.',
-  'keymaker-unavailable': 'Keymaker is not answering right now. Try again in a moment.',
-}
+const notices: Record<SaveNotice, string> = { ...documentNotices, invalid: 'A version is plain text of 1 to 4,000 characters.' }
 
 export function VersionForm({ document, body }: { document: string; body: string }) {
   const [refusal, submit, pending] = useActionState(saveVersion, undefined)

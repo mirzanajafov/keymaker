@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { idleLimitSeconds, lifeLimitSeconds, type Sandbox } from '../server/sandboxes.ts'
-import { people, personNames } from '../server/seed.ts'
+import { people, personNames } from '../server/people.ts'
 import { actAs, resetSandbox } from './actions.ts'
 import { SandboxForm } from './sandbox-form.tsx'
 
@@ -16,6 +16,7 @@ export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
       <nav className="places">
         <Link href="/">Your company</Link>
         <Link href="/shared">Shared with me</Link>
+        <Link href="/groups">Groups</Link>
       </nav>
       <form action={actAs} className="acting">
         <span>Acting as</span>

@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
-import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
+import { isPerson, type Person } from './people.ts'
+import { seedDocuments, seedObjects, seedTuples } from './seed.ts'
 import { inTransaction, isLockTimeout, lockWaitMs } from './transaction.ts'
+import { noteWrite } from './written.ts'
 
 export interface Sandbox {
   id: string
@@ -181,7 +183,7 @@ export class Sandboxes {
        SELECT $1, name, 1, body, author, $2 FROM unnest($3::text[], $4::text[], $5::text[]) AS seeded (name, body, author)`,
       [id, writtenAt, documents.map((document) => document.name), documents.map((document) => document.body), documents.map((document) => document.author)],
     )
-    await this.pool.query('UPDATE demo.sandboxes SET written_at = $2 WHERE id = $1', [id, writtenAt])
+    await noteWrite(this.pool, id, writtenAt)
   }
 
   private async remove(id: string): Promise<void> {
@@ -189,7 +191,7 @@ export class Sandboxes {
       'SELECT object_type AS "objectType", object_id AS "objectId" FROM demo.sandbox_objects WHERE sandbox_id = $1',
       [id],
     )
-    const tuples = (await Promise.all(objects.map((object) => this.keymaker.tuplesOn(object)))).flat()
+    const tuples = (await Promise.all(objects.map(async (object) => (await this.keymaker.tuplesOn(object)).tuples))).flat()
     for (let start = 0; start < tuples.length; start += largestWrite) {
       await this.keymaker.write(tuples.slice(start, start + largestWrite).map((tuple) => ({ op: 'delete', tuple })))
     }

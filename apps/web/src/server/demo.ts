@@ -1,8 +1,10 @@
 import pg from 'pg'
 import { loadWebConfig } from './config.ts'
 import { Documents } from './documents.ts'
+import { Groups } from './groups.ts'
 import { Keymaker } from './keymaker.ts'
 import { Sandboxes } from './sandboxes.ts'
+import { Sharing } from './sharing.ts'
 
 declare global {
   var keymakerDemoPool: pg.Pool | undefined
@@ -11,6 +13,8 @@ declare global {
 interface Demo {
   sandboxes: Sandboxes
   documents: Documents
+  sharing: Sharing
+  groups: Groups
 }
 
 let demo: Demo | undefined
@@ -20,7 +24,13 @@ function theDemo(): Demo {
     const config = loadWebConfig(process.env)
     globalThis.keymakerDemoPool ??= demoPool(config.databaseUrl)
     const keymaker = new Keymaker(config.keymakerUrl, config.serviceToken)
-    demo = { sandboxes: new Sandboxes(globalThis.keymakerDemoPool, keymaker), documents: new Documents(globalThis.keymakerDemoPool, keymaker) }
+    const pool = globalThis.keymakerDemoPool
+    demo = {
+      sandboxes: new Sandboxes(pool, keymaker),
+      documents: new Documents(pool, keymaker),
+      sharing: new Sharing(pool, keymaker),
+      groups: new Groups(pool, keymaker),
+    }
   }
   return demo
 }
@@ -28,6 +38,10 @@ function theDemo(): Demo {
 export const demoSandboxes = (): Sandboxes => theDemo().sandboxes
 
 export const demoDocuments = (): Documents => theDemo().documents
+
+export const demoSharing = (): Sharing => theDemo().sharing
+
+export const demoGroups = (): Groups => theDemo().groups
 
 export function demoPool(databaseUrl: string): pg.Pool {
   const pool = new pg.Pool({ connectionString: databaseUrl })

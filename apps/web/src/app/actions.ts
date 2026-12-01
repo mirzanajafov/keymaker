@@ -4,13 +4,17 @@ import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
-import { demoDocuments, demoSandboxes } from '../server/demo.ts'
+import { demoDocuments, demoGroups, demoSandboxes, demoSharing } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
-import { documentNameOf, type Saved, type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
+import { type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
+import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
+import type { GroupNotice } from '../server/groups.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
+import { nameOf } from '../server/names.ts'
 import { OpenLimit } from '../server/open-limit.ts'
-import { isPerson } from '../server/seed.ts'
+import { isPerson } from '../server/people.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
+import type { SharingNotice } from '../server/sharing.ts'
 
 const openLimit = new OpenLimit()
 
@@ -18,6 +22,21 @@ const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), openLimit)
 
 async function visitorAddress(): Promise<string> {
   return (await headers()).get(visitorHeader) ?? 'local'
+}
+
+async function reachingKeymaker<T>(change: () => Promise<T>): Promise<T | 'keymaker-unavailable'> {
+  try {
+    return await change()
+  } catch (error) {
+    if (error instanceof KeymakerUnavailable) return 'keymaker-unavailable'
+    throw error
+  }
+}
+
+function refusalOrRevalidate<Refusal extends string>(outcome: Refusal | 'changed', path: string): Refusal | undefined {
+  if (outcome !== 'changed') return outcome
+  revalidatePath(path)
+  return undefined
 }
 
 async function sessionOrNotice(handed: Handed): Promise<Notice> {
@@ -47,17 +66,46 @@ export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormD
   if (sandbox === undefined) redirect('/')
   const submitted = form.get('body')
   const refuse = (notice: SaveNotice): SaveRefusal => ({ notice, body: typeof submitted === 'string' ? submitted : '' })
-  const name = documentNameOf(form.get('document'))
+  const name = nameOf(form.get('document'))
   const body = versionBodyOf(submitted)
   if (name === undefined || body === undefined) return refuse('invalid')
-  let saved: Saved
-  try {
-    saved = await demoDocuments().save(sandbox, name, body)
-  } catch (error) {
-    if (error instanceof KeymakerUnavailable) return refuse('keymaker-unavailable')
-    throw error
-  }
+  const saved = await reachingKeymaker(() => demoDocuments().save(sandbox, name, body))
   if (saved !== 'saved') return refuse(saved)
   revalidatePath(`/documents/${name}`)
   return undefined
+}
+
+export async function changeSharing(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const change = grantChangeOf(form)
+  if (change === undefined) return 'invalid'
+  const { document: name, op, grant } = change
+  return refusalOrRevalidate(await reachingKeymaker(() => demoSharing().change(sandbox, name, op, grant)), `/documents/${name}/sharing`)
+}
+
+export async function moveDocument(_notice: SharingNotice | undefined, form: FormData): Promise<SharingNotice | undefined> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const move = moveOf(form)
+  if (move === undefined) return 'invalid'
+  const { document: name, folder } = move
+  return refusalOrRevalidate(await reachingKeymaker(() => demoSharing().move(sandbox, name, folder)), `/documents/${name}/sharing`)
+}
+
+export async function createGroup(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const name = nameOf(form.get('name'))
+  if (name === undefined) return 'invalid'
+  return refusalOrRevalidate(await demoGroups().create(sandbox, name), '/groups')
+}
+
+export async function changeMembers(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const change = memberChangeOf(form)
+  if (change === undefined) return 'invalid'
+  const { group, op, member } = change
+  return refusalOrRevalidate(await reachingKeymaker(() => demoGroups().change(sandbox, group, op, member)), '/groups')
 }
