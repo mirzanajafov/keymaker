@@ -48,19 +48,23 @@ running() {
   [ "$(docker inspect -f '{{.State.Running}}' "$1")" = true ]
 }
 
+eventually() {
+  within="$1" from="$2" watched="$3" message="$4" script="$5"
+  deadline=$(($(date +%s) + within))
+  until timeout 20 docker exec "$from" node -e "$script" > /dev/null 2>&1; do
+    if [ "$(date +%s)" -ge "$deadline" ] || ! running "$watched"; then
+      failed "$message within $within s" "$watched"
+    fi
+    sleep 1
+  done
+}
+
 docker exec "$run-postgres" createdb -U keymaker image
 docker run -d --init --label keymaker-ci --name "$run-keymaker" --network "$run" --memory 256m \
   -e DATABASE_URL="postgresql://keymaker:keymaker@$run-postgres:5432/image" -e SERVICE_TOKEN=ci-only-service-token-not-a-secret -e NO_COLOR=1 \
   keymaker:"$run" > /dev/null
-deadline=$(($(date +%s) + 60))
-until timeout 5 docker exec "$run-keymaker" node -e \
-  "fetch('http://127.0.0.1:3160/health', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))" \
-  > /dev/null 2>&1; do
-  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-keymaker"; then
-    failed 'the image did not answer /health within 60 s' "$run-keymaker"
-  fi
-  sleep 1
-done
+eventually 60 "$run-keymaker" "$run-keymaker" 'the image did not answer /health' \
+  "fetch('http://127.0.0.1:3160/health', { signal: AbortSignal.timeout(15000) }).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"
 sleep 2
 logs=$(docker logs "$run-keymaker" 2>&1) || failed 'could not read the service log' "$run-keymaker"
 if ! running "$run-keymaker" || printf '%s\n' "$logs" | grep -qF ' ERROR ['; then
@@ -78,15 +82,8 @@ git -c core.autocrlf=false archive --format=tar "$commit" |
   timeout 900 docker build --quiet --label keymaker-ci --tag keymaker-web:"$run" --file apps/web/Dockerfile - > /dev/null
 echo "the web image builds, at $(docker image inspect -f '{{.Size}}' keymaker-web:"$run" | awk '{ printf "%.0f", $1 / 1048576 }') MB"
 docker run -d --init --label keymaker-ci --name "$run-web" --network "$run" --memory 192m -e EDGE_PROXY_HOST=edge-caddy keymaker-web:"$run" > /dev/null
-deadline=$(($(date +%s) + 60))
-until timeout 5 docker exec "$run-web" node -e \
-  "fetch('http://127.0.0.1:3161/', { signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.text()).includes('Keymaker') ? 0 : 1), () => process.exit(1))" \
-  > /dev/null 2>&1; do
-  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-web"; then
-    failed 'the web image did not serve its front page from loopback within 60 s' "$run-web"
-  fi
-  sleep 1
-done
+eventually 60 "$run-web" "$run-web" 'the web image did not serve its front page from loopback' \
+  "fetch('http://127.0.0.1:3161/', { signal: AbortSignal.timeout(15000) }).then(async (r) => process.exit(r.status === 200 && (await r.text()).includes('Keymaker') ? 0 : 1), () => process.exit(1))"
 timeout 5 docker exec "$run-web" node -e \
   "fetch('http://127.0.0.1:3161/api/health', { headers: { 'x-forwarded-for': '203.0.113.9', 'x-keymaker-visitor': '198.51.100.7' }, signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === null ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image named a visitor for its own loopback request' "$run-web"
@@ -94,15 +91,8 @@ timeout 20 docker exec "$run-keymaker" node -e \
   "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(15000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image did not answer a peer that is not the edge proxy with 403 within 15 s' "$run-web"
 docker run -d --init --label keymaker-ci --name "$run-edge" --network "$run" --network-alias edge-caddy "$node_image" sleep 600 > /dev/null
-deadline=$(($(date +%s) + 30))
-until timeout 20 docker exec "$run-edge" node -e \
-  "fetch('http://$run-web:3161/api/health', { headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.9' }, signal: AbortSignal.timeout(15000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === '203.0.113.9' ? 0 : 1), () => process.exit(1))" \
-  > /dev/null 2>&1; do
-  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-web"; then
-    failed 'the web image did not pass the address edge-caddy saw on to Next within 30 s' "$run-web"
-  fi
-  sleep 1
-done
+eventually 30 "$run-edge" "$run-web" 'the web image did not pass the address edge-caddy saw on to Next' \
+  "fetch('http://$run-web:3161/api/health', { headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.9' }, signal: AbortSignal.timeout(15000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === '203.0.113.9' ? 0 : 1), () => process.exit(1))"
 sleep 2
 web_logs=$(docker logs "$run-web" 2>&1) || failed 'could not read the web log' "$run-web"
 if ! running "$run-web" || printf '%s\n' "$web_logs" | grep -qE 'Error|⨯'; then
