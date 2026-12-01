@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, request, type ServerResponse } from 'node:http'
-import { admissionOf, proxiesOf } from './admission.ts'
+import { admissionOf, forwardedHeaders, proxiesOf } from './admission.ts'
 
 const edgeHost = process.env.EDGE_PROXY_HOST
 if (edgeHost === undefined || edgeHost === '') throw new Error('EDGE_PROXY_HOST is required: the name of the one proxy whose X-Forwarded-For web believes')
@@ -42,6 +42,5 @@ createServer((incoming, outgoing) => {
     outgoing.writeHead(403).end()
     return
   }
-  const headers = admission === 'proxy' ? incoming.headers : Object.fromEntries(Object.entries(incoming.headers).filter(([name]) => name !== 'x-forwarded-for'))
-  forward(incoming, outgoing, headers)
+  forward(incoming, outgoing, forwardedHeaders(incoming.headers, admission))
 }).listen(publicPort, '0.0.0.0')
