@@ -3,16 +3,20 @@ import type { Queries } from './transaction.ts'
 
 type ObjectType = 'group' | 'folder'
 
+export const byName = new Intl.Collator('en', { numeric: true }).compare
+
 export async function namesOf(db: Queries, sandbox: string, type: ObjectType): Promise<string[]> {
-  const { rows } = await db.query<{ object_id: string }>(
-    'SELECT object_id FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2 ORDER BY object_id',
-    [sandbox, type],
-  )
-  return rows.map((row) => {
-    const name = nameIn(sandbox, row.object_id)
-    if (name === undefined) throw new Error(`sandbox ${sandbox} registered ${row.object_id}, which is outside its prefix`)
-    return name
-  })
+  const { rows } = await db.query<{ object_id: string }>('SELECT object_id FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2', [
+    sandbox,
+    type,
+  ])
+  return rows
+    .map((row) => {
+      const name = nameIn(sandbox, row.object_id)
+      if (name === undefined) throw new Error(`sandbox ${sandbox} registered ${row.object_id}, which is outside its prefix`)
+      return name
+    })
+    .sort(byName)
 }
 
 export async function isRegistered(db: Queries, sandbox: string, type: ObjectType, name: string): Promise<boolean> {

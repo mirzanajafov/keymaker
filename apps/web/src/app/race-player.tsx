@@ -61,8 +61,9 @@ export function RacePlayer() {
         <button type="submit" disabled={pending}>
           {state === undefined ? 'Play the race' : 'Play it again'}
         </button>
+        {state !== undefined && 'notice' in state && <p className="notice">{notices[state.notice]}</p>}
       </form>
-      {state !== undefined && ('notice' in state ? <p className="notice">{notices[state.notice]}</p> : <Lanes played={state.played} />)}
+      {state !== undefined && 'played' in state && <Lanes played={state.played} />}
     </>
   )
 }

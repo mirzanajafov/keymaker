@@ -1,7 +1,7 @@
 import type pg from 'pg'
 import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymaker.ts'
-import { idIn, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
-import { isKnown, isRegistered, namesOf, register } from './objects.ts'
+import { idIn, partsOf, shown, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
+import { byName, isKnown, isRegistered, namesOf, register } from './objects.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { mostGroups, mostNestings } from './caps.ts'
 import { inTransaction } from './transaction.ts'
@@ -25,6 +25,8 @@ function holdingGroupCaps<T>(pool: pg.Pool, sandbox: string, work: (client: pg.P
   })
 }
 
+const byMember = (one: Subject, other: Subject): number => byName(shown(one), shown(other))
+
 function memberOf(sandbox: string, tuple: string): Subject {
   const member = writtenSubjectOf(sandbox, partsOf(tuple).subject)
   if (member === undefined) throw new Error(`${tuple} holds a member that is not a person or group of sandbox ${sandbox}`)
@@ -46,7 +48,7 @@ export class Groups {
     return Promise.all(
       names.map(async (name) => {
         const { tuples } = name === first ? pinned : await this.keymaker.tuplesOn(groupObject(sandbox.id, name), atTheFirstRead)
-        return { name, members: tuples.map((tuple) => memberOf(sandbox.id, tuple)) }
+        return { name, members: tuples.map((tuple) => memberOf(sandbox.id, tuple)).sort(byMember) }
       }),
     )
   }

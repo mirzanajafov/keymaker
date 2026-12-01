@@ -42,7 +42,7 @@ function summaryOf(answer: CheckAnswer): string {
   if (answer.trace === undefined) return verdict
   const steps = stepsOf(answer.trace)
   const counted = `${String(steps.filter(fromACache).length)} of ${String(steps.length)} ${steps.length === 1 ? 'step' : 'steps'} from a cache`
-  return `${verdict} in ${answer.trace.ms.toFixed(1)} ms, ${counted}`
+  return `${verdict} in ${answer.trace.ms.toFixed(1)}\u00a0ms, ${counted}`
 }
 
 function questionOf(step: TraceNode, sandbox: string): string {
@@ -62,7 +62,7 @@ function shownStepOf(step: TraceNode, sandbox: string): ShownStep {
   return {
     question: questionOf(step, sandbox),
     answer: answerOf(step, sandbox),
-    where: `${answeredBy.length > 0 ? `from ${answeredBy.join(', ')}, ` : ''}${step.ms.toFixed(2)} ms`,
+    where: `${answeredBy.length > 0 ? `from ${answeredBy.join(', ')}, ` : ''}${step.ms.toFixed(2)}\u00a0ms`,
     children: step.children.map((child) => shownStepOf(child, sandbox)),
   }
 }

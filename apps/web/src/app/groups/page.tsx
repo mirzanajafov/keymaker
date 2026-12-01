@@ -5,8 +5,9 @@ import { shown, type Subject } from '../../server/names.ts'
 import { personNames } from '../../server/people.ts'
 import { currentSession } from '../../server/session.ts'
 import { ActionForm } from '../action-form.tsx'
-import { changeMembers, createGroup } from '../actions.ts'
+import { changeMembers } from '../actions.ts'
 import { Bar } from '../bar.tsx'
+import { CreateGroupForm } from '../create-group-form.tsx'
 import { type GroupNotice, groupsFull, keymakerUnavailable, nestingsFull, writeNotices } from '../notices.ts'
 import { SubjectOptions } from '../subject-options.tsx'
 import { TooManyPageLoads } from '../too-many-page-loads.tsx'
@@ -72,10 +73,7 @@ export default async function GroupsPage() {
         ))}
         <section>
           <h2>A new group</h2>
-          <ActionForm action={createGroup} notices={notices} className="change">
-            <input name="name" aria-label="Name" placeholder="designers" required maxLength={40} pattern="[a-z0-9\-]{1,40}" />
-            <button type="submit">Create group</button>
-          </ActionForm>
+          <CreateGroupForm notices={notices} />
         </section>
       </main>
     </>

@@ -14,7 +14,7 @@ import { isPerson } from '../server/people.ts'
 import type { Sandbox } from '../server/sandboxes.ts'
 import { currentSandbox, currentSession, sessionToken, startSession } from '../server/session.ts'
 import { type Handed, SandboxDesk } from './desk.ts'
-import type { GroupNotice, SandboxNotice, SaveNotice, SaveRefusal, SharingNotice, WriteRefusal } from './notices.ts'
+import type { GroupNotice, GroupRefusal, SandboxNotice, SaveNotice, SaveRefusal, SharingNotice, WriteRefusal } from './notices.ts'
 import type { RaceState } from './race-player.tsx'
 
 const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), opens)
@@ -100,12 +100,17 @@ export async function moveDocument(_notice: SharingNotice | undefined, form: For
   return refusalOrRevalidate(await reachingKeymaker(() => demoSharing().move(sandbox, name, folder)), `/documents/${name}/sharing`)
 }
 
-export async function createGroup(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {
+export async function createGroup(_refusal: GroupRefusal | undefined, form: FormData): Promise<GroupRefusal | undefined> {
   const sandbox = await sandboxForWrite()
-  if (typeof sandbox === 'string') return sandbox
-  const name = nameOf(form.get('name'))
-  if (name === undefined) return 'invalid'
-  return refusalOrRevalidate(await demoGroups().create(sandbox, name), '/groups')
+  const submitted = form.get('name')
+  const refuse = (notice: GroupNotice): GroupRefusal => ({ notice, name: typeof submitted === 'string' ? submitted : '' })
+  if (typeof sandbox === 'string') return refuse(sandbox)
+  const name = nameOf(submitted)
+  if (name === undefined) return refuse('invalid')
+  const created = await demoGroups().create(sandbox, name)
+  if (created !== 'changed') return refuse(created)
+  revalidatePath('/groups')
+  return undefined
 }
 
 export async function changeMembers(_notice: GroupNotice | undefined, form: FormData): Promise<GroupNotice | undefined> {

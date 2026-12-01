@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
+import { Fragment } from 'react'
 import { demoSharing } from '../../../../server/demo.ts'
 import { pageLoads } from '../../../../server/limits.ts'
 import { nameOf, shown } from '../../../../server/names.ts'
@@ -42,6 +43,19 @@ function AccessLine({ access: { person, granted, banned } }: { access: PersonsAc
   )
 }
 
+function TupleText({ text }: { text: string }) {
+  return (
+    <code>
+      {text.split(/(?<=[:#@])/).map((part, place) => (
+        <Fragment key={place}>
+          {place > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </code>
+  )
+}
+
 function Panel({ document, sharing }: { document: string; sharing: DocumentSharing }) {
   return (
     <>
@@ -65,7 +79,7 @@ function Panel({ document, sharing }: { document: string; sharing: DocumentShari
         <ul className="tuples">
           {sharing.tuples.map(({ text, grant }) => (
             <li key={text}>
-              <code>{text}</code>
+              <TupleText text={text} />
               {grant !== undefined && (
                 <ActionForm action={changeSharing} notices={notices} className="inline">
                   <input type="hidden" name="document" value={document} />
