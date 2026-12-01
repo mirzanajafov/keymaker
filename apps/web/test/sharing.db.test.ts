@@ -155,6 +155,14 @@ describe("the demo's sharing", () => {
     expect(await folderOf(demo, sandbox.id, 'roadmap')).toEqual({ label: null, tuples: [] })
   })
 
+  it("refuses to move a document into a folder the mover can't edit, as a drive would, and leaves both as they were", async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+
+    expect(await demo.sharing.move(acting(sandbox, 'charlie'), 'budget', 'plans-2027')).toBe('folder-refused')
+    expect(await folderOf(demo, sandbox.id, 'budget')).toEqual({ label: 'plans', tuples: [`folder:${sandbox.id}/plans`] })
+  })
+
   it('leaves the folder label as it was when the Write fails', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)

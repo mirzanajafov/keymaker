@@ -1,7 +1,7 @@
 import type pg from 'pg'
 import { asEditor, type Barred, documentQuestion, type Reader } from './documents.ts'
 import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymaker.ts'
-import { idIn, objectIn, outOfSandbox, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
+import { idIn, objectIn, outOfSandbox, partsOf, personIn, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
 import { isKnown, isRegistered, namesOf } from './objects.ts'
 import { type Access, accessOf } from './reasons.ts'
 import { noteWrite } from './written.ts'
@@ -31,9 +31,13 @@ export interface DocumentSharing {
   tuples: ShownTuple[]
 }
 
-export type SharingChange = 'changed' | 'invalid' | Barred
+export type SharingChange = 'changed' | 'invalid' | 'folder-refused' | Barred
 
 export type SharingNotice = Exclude<SharingChange, 'changed'> | 'keymaker-unavailable'
+
+interface Written {
+  writtenAt: string | undefined
+}
 
 const documentObject = (sandbox: string, name: string): ObjectFilter => ({ objectType: 'document', objectId: idIn(sandbox, name) })
 
@@ -72,7 +76,7 @@ export class Sharing {
   async change(reader: Reader, name: string, op: TupleUpdate['op'], { relation, subject }: Grant): Promise<SharingChange> {
     if (!(await isKnown(this.pool, reader.id, subject))) return 'invalid'
     const tuple = tupleIn(reader.id, 'document', name, relation, subjectIn(reader.id, subject))
-    return this.writeAsEditor(reader, name, () => this.keymaker.write([{ op, tuple }]))
+    return this.writeAsEditor(reader, name, async () => ({ writtenAt: await this.keymaker.write([{ op, tuple }]) }))
   }
 
   async move(reader: Reader, name: string, folder: string | null): Promise<SharingChange> {
@@ -80,6 +84,10 @@ export class Sharing {
     const object = documentObject(reader.id, name)
     const wanted = folder === null ? [] : [tupleIn(reader.id, 'document', name, 'folder', objectIn(reader.id, 'folder', folder))]
     return this.writeAsEditor(reader, name, async (client) => {
+      if (folder !== null) {
+        const intoFolder = { resource: objectIn(reader.id, 'folder', folder), permission: 'edit', subject: personIn(reader.id, reader.actingAs) }
+        if (!(await this.keymaker.check(intoFolder, { mode: 'fully_consistent' })).allowed) return 'folder-refused'
+      }
       const held = (await this.keymaker.tuplesOn(object)).tuples.filter((tuple) => partsOf(tuple).relation === 'folder')
       const updates = [
         ...held.filter((tuple) => !wanted.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'delete', tuple })),
@@ -87,12 +95,12 @@ export class Sharing {
       ]
       const writtenAt = updates.length === 0 ? undefined : await this.keymaker.write(updates)
       await client.query('UPDATE demo.documents SET folder = $3 WHERE sandbox_id = $1 AND name = $2', [reader.id, name, folder])
-      return writtenAt
+      return { writtenAt }
     })
   }
 
-  private async writeAsEditor(reader: Reader, name: string, write: (client: pg.PoolClient) => Promise<string | undefined>): Promise<SharingChange> {
-    const outcome = await asEditor(this.pool, this.keymaker, reader, name, async (client) => ({ writtenAt: await write(client) }))
+  private async writeAsEditor(reader: Reader, name: string, write: (client: pg.PoolClient) => Promise<Written | 'folder-refused'>): Promise<SharingChange> {
+    const outcome = await asEditor(this.pool, this.keymaker, reader, name, write)
     if (typeof outcome === 'string') return outcome
     if (outcome.writtenAt !== undefined) await noteWrite(this.pool, reader.id, outcome.writtenAt)
     return 'changed'
