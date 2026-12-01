@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { SandboxDesk } from '../src/server/desk.ts'
+import { SandboxDesk } from '../src/app/desk.ts'
 import { KeymakerUnavailable } from '../src/server/keymaker.ts'
-import { openRate } from '../src/server/limits.ts'
 import { RateLimit } from '../src/server/rate-limit.ts'
+import { openRate } from '../src/server/rates.ts'
 import { HandOverFailed, type Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 
 const visitor = '203.0.113.9'

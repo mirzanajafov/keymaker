@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
 import { nameIn, objectIn, personIn } from './names.ts'
+import { mostVersions } from './caps.ts'
 import { isPerson, type Person } from './people.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
@@ -57,7 +58,6 @@ interface OpenedRow extends VersionRow {
 }
 
 export const longestBody = 4000
-const mostVersions = 20
 
 export function versionBodyOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined

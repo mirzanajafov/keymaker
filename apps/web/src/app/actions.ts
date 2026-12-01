@@ -5,16 +5,17 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoDocuments, demoGroups, demoRace, demoSandboxes, demoSharing } from '../server/demo.ts'
-import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
 import { versionBodyOf } from '../server/documents.ts'
 import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
-import { opens, plays, type WriteRefusal, writes } from '../server/limits.ts'
+import { opens, plays, writes } from '../server/limits.ts'
 import { nameOf } from '../server/names.ts'
 import { isPerson } from '../server/people.ts'
 import type { Sandbox } from '../server/sandboxes.ts'
 import { currentSandbox, currentSession, sessionToken, startSession } from '../server/session.ts'
-import type { GroupNotice, RaceState, SaveNotice, SaveRefusal, SharingNotice } from './notices.ts'
+import { type Handed, SandboxDesk } from './desk.ts'
+import type { GroupNotice, SandboxNotice, SaveNotice, SaveRefusal, SharingNotice, WriteRefusal } from './notices.ts'
+import type { RaceState } from './race-player.tsx'
 
 const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), opens)
 
@@ -25,7 +26,9 @@ async function visitorAddress(): Promise<string> {
 async function sandboxForWrite(): Promise<Sandbox | WriteRefusal> {
   const session = await currentSession()
   if (session === undefined) redirect('/')
-  return writes.take(session.key, await visitorAddress()) ?? session.sandbox
+  const refused = writes.take(session.key, await visitorAddress())
+  if (refused === undefined) return session.sandbox
+  return refused === 'session' ? 'too-many-writes' : 'too-many-writes-here'
 }
 
 async function reachingKeymaker<T>(change: () => Promise<T>): Promise<T | 'keymaker-unavailable'> {
@@ -43,13 +46,13 @@ function refusalOrRevalidate<Refusal extends string>(outcome: Refusal | 'changed
   return undefined
 }
 
-async function sessionOrNotice(handed: Handed): Promise<Notice> {
+async function sessionOrNotice(handed: Handed): Promise<SandboxNotice> {
   if ('notice' in handed) return handed.notice
   await startSession(handed.token)
   redirect('/')
 }
 
-export async function openSandbox(): Promise<Notice> {
+export async function openSandbox(): Promise<SandboxNotice> {
   if ((await currentSandbox()) !== undefined) redirect('/')
   return sessionOrNotice(await desk().open(await visitorAddress()))
 }
@@ -61,7 +64,7 @@ export async function actAs(form: FormData): Promise<void> {
   revalidatePath('/', 'layout')
 }
 
-export async function resetSandbox(): Promise<Notice> {
+export async function resetSandbox(): Promise<SandboxNotice> {
   return sessionOrNotice(await desk().reset(await visitorAddress(), await sessionToken()))
 }
 
@@ -117,7 +120,8 @@ export async function changeMembers(_notice: GroupNotice | undefined, form: Form
 export async function playRace(): Promise<RaceState> {
   const session = await currentSession()
   if (session === undefined) redirect('/')
-  if (plays.take(session.key) === undefined) return { notice: 'too-many-plays' }
+  const refused = plays.take(session.key, await visitorAddress())
+  if (refused !== undefined) return { notice: refused === 'session' ? 'too-many-plays' : 'too-many-plays-here' }
   const outcome = await reachingKeymaker(() => demoRace().play(session.sandbox))
   return typeof outcome === 'string' ? { notice: outcome } : { played: outcome }
 }

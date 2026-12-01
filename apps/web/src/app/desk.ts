@@ -1,10 +1,9 @@
-import { KeymakerUnavailable } from './keymaker.ts'
-import type { RateLimit } from './rate-limit.ts'
-import { HandOverFailed, type Sandboxes, SandboxesBusy } from './sandboxes.ts'
+import { KeymakerUnavailable } from '../server/keymaker.ts'
+import type { RateLimit } from '../server/rate-limit.ts'
+import { HandOverFailed, type Sandboxes, SandboxesBusy } from '../server/sandboxes.ts'
+import type { SandboxNotice } from './notices.ts'
 
-export type Notice = 'busy' | 'too-many-opens' | 'keymaker-unavailable'
-
-export type Handed = { token: string } | { notice: Notice }
+export type Handed = { token: string } | { notice: SandboxNotice }
 
 export class SandboxDesk {
   constructor(
@@ -38,7 +37,7 @@ export class SandboxDesk {
   }
 }
 
-function noticeFor(error: unknown): Notice | undefined {
+function noticeFor(error: unknown): SandboxNotice | undefined {
   if (error instanceof SandboxesBusy) return 'busy'
   if (error instanceof KeymakerUnavailable) return 'keymaker-unavailable'
   return undefined

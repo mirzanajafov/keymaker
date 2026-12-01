@@ -7,7 +7,7 @@ import { currentSession } from '../../server/session.ts'
 import { ActionForm } from '../action-form.tsx'
 import { changeMembers, createGroup } from '../actions.ts'
 import { Bar } from '../bar.tsx'
-import { type GroupNotice, keymakerUnavailable, writeNotices } from '../notices.ts'
+import { type GroupNotice, groupsFull, keymakerUnavailable, nestingsFull, writeNotices } from '../notices.ts'
 import { SubjectOptions } from '../subject-options.tsx'
 import { TooManyPageLoads } from '../too-many-page-loads.tsx'
 
@@ -18,8 +18,8 @@ const notices: Record<GroupNotice, string> = {
   invalid: "A group's name is 1 to 40 lowercase letters, digits and dashes, and a member is a person or a group of this sandbox.",
   unknown: 'This group is no longer in your sandbox, perhaps after a reset in another tab.',
   exists: 'This sandbox already has a group by that name.',
-  'groups-full': 'This sandbox has 30 groups, the most it can hold.',
-  'nesting-full': 'This sandbox has 100 groups inside groups, the most it can hold. Remove one first.',
+  'groups-full': groupsFull,
+  'nesting-full': nestingsFull,
   busy: "Another change to this sandbox's groups is still running. Try again in a moment.",
   'keymaker-unavailable': keymakerUnavailable,
 }

@@ -38,7 +38,7 @@ export class Race {
     private readonly keymaker: Keymaker,
   ) {}
 
-  async play(sandbox: Reader): Promise<Played | Barred | 'versions-full'> {
+  async play(sandbox: Reader): Promise<Played | Barred> {
     const written = await underDocumentLock(this.pool, sandbox.id, raceDocument, (client) => this.write(client, sandbox))
     if (typeof written === 'string') return written
     await noteWrite(this.pool, sandbox.id, written.revoked)
@@ -50,11 +50,12 @@ export class Race {
     return { before: revisionOf(written.before), revoked: revisionOf(written.revoked), saved: revisionOf(written.version), withZookie, withoutZookie }
   }
 
-  private async write(client: pg.PoolClient, sandbox: Reader): Promise<Written | 'refused' | 'versions-full'> {
+  private async write(client: pg.PoolClient, sandbox: Reader): Promise<Written | 'refused'> {
     const before = await this.restore(client, sandbox.id)
     const revoked = await this.keymaker.write([{ op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) }])
     const saved = await saveOn(client, this.keymaker, { ...sandbox, actingAs: 'alice' }, raceDocument, raceSecret)
-    return typeof saved === 'string' ? saved : { before, revoked, version: saved.zookie }
+    if (saved === 'versions-full') throw new Error(`the race of sandbox ${sandbox.id} found its document full right after keeping only its first version`)
+    return saved === 'refused' ? saved : { before, revoked, version: saved.zookie }
   }
 
   private async restore(client: pg.PoolClient, sandbox: string): Promise<string> {

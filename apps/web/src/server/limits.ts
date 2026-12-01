@@ -1,30 +1,22 @@
-import { type Rate, RateLimit } from './rate-limit.ts'
+import { RateLimit } from './rate-limit.ts'
+import { addressPlayRate, addressWriteRate, openRate, pageLoadRate, sessionPlayRate, sessionWriteRate } from './rates.ts'
 
-const minute = 60_000
-const hour = 60 * minute
-
-export const openRate: Rate = { limit: 10, windowMs: hour }
-export const sessionWriteRate: Rate = { limit: 60, windowMs: minute }
-export const addressWriteRate: Rate = { limit: 600, windowMs: hour }
-
-export type WriteRefusal = 'too-many-writes' | 'too-many-writes-here'
-
-export class WriteLimit {
+export class SessionAndAddressLimit {
   constructor(
     private readonly perSession: RateLimit,
     private readonly perAddress: RateLimit,
   ) {}
 
-  take(session: string, address: string): WriteRefusal | undefined {
+  take(session: string, address: string): 'session' | 'address' | undefined {
     const takenAt = this.perSession.take(session)
-    if (takenAt === undefined) return 'too-many-writes'
+    if (takenAt === undefined) return 'session'
     if (this.perAddress.take(address) !== undefined) return undefined
     this.perSession.giveBack(session, takenAt)
-    return 'too-many-writes-here'
+    return 'address'
   }
 }
 
 export const opens = new RateLimit(openRate)
-export const writes = new WriteLimit(new RateLimit(sessionWriteRate), new RateLimit(addressWriteRate))
-export const plays = new RateLimit({ limit: 10, windowMs: minute })
-export const pageLoads = new RateLimit({ limit: 120, windowMs: minute })
+export const writes = new SessionAndAddressLimit(new RateLimit(sessionWriteRate), new RateLimit(addressWriteRate))
+export const plays = new SessionAndAddressLimit(new RateLimit(sessionPlayRate), new RateLimit(addressPlayRate))
+export const pageLoads = new RateLimit(pageLoadRate)
