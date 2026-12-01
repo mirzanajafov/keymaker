@@ -81,25 +81,48 @@ export function documentQuestion(reader: Reader, document: string, permission: '
 
 const namesIn = (reader: Reader, ids: readonly string[]): string[] => ids.flatMap((id) => nameIn(reader.id, id) ?? [])
 
-export async function asEditor<T>(
+export async function underDocumentLock<T>(
+  pool: pg.Pool,
+  sandbox: string,
+  name: string,
+  work: (client: pg.PoolClient) => Promise<T>,
+): Promise<T | 'unknown' | 'busy'> {
+  try {
+    return await inTransaction(pool, async (client): Promise<T | 'unknown'> => {
+      const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [sandbox, name])
+      return rowCount === 0 ? 'unknown' : work(client)
+    })
+  } catch (error) {
+    if (isLockTimeout(error)) return 'busy'
+    throw error
+  }
+}
+
+const editCheckOf = (keymaker: Keymaker, reader: Reader, name: string): Promise<CheckAnswer> =>
+  keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'fully_consistent' })
+
+export function asEditor<T>(
   pool: pg.Pool,
   keymaker: Keymaker,
   reader: Reader,
   name: string,
   work: (client: pg.PoolClient, edit: CheckAnswer) => Promise<T>,
 ): Promise<T | Barred> {
-  try {
-    return await inTransaction(pool, async (client): Promise<T | Barred> => {
-      const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
-      if (rowCount === 0) return 'unknown'
-      const edit = await keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'fully_consistent' })
-      if (!edit.allowed) return 'refused'
-      return work(client, edit)
-    })
-  } catch (error) {
-    if (isLockTimeout(error)) return 'busy'
-    throw error
-  }
+  return underDocumentLock(pool, reader.id, name, async (client): Promise<T | 'refused'> => {
+    const edit = await editCheckOf(keymaker, reader, name)
+    return edit.allowed ? work(client, edit) : 'refused'
+  })
+}
+
+export async function saveOn(client: pg.PoolClient, keymaker: Keymaker, reader: Reader, name: string, body: string): Promise<{ zookie: string } | 'refused'> {
+  const edit = await editCheckOf(keymaker, reader, name)
+  if (!edit.allowed) return 'refused'
+  await client.query(
+    `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+     SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
+    [reader.id, name, body, reader.actingAs, edit.checkedAt],
+  )
+  return { zookie: edit.checkedAt }
 }
 
 function versionOf(row: VersionRow): Version {
@@ -147,14 +170,8 @@ export class Documents {
     return { view, readable }
   }
 
-  save(reader: Reader, name: string, body: string): Promise<Saved> {
-    return asEditor(this.pool, this.keymaker, reader, name, async (client, edit): Promise<'saved'> => {
-      await client.query(
-        `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
-         SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
-        [reader.id, name, body, reader.actingAs, edit.checkedAt],
-      )
-      return 'saved'
-    })
+  async save(reader: Reader, name: string, body: string): Promise<Saved> {
+    const saved = await underDocumentLock(this.pool, reader.id, name, (client) => saveOn(client, this.keymaker, reader, name, body))
+    return typeof saved === 'string' ? saved : 'saved'
   }
 }
