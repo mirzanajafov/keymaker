@@ -367,6 +367,33 @@ describe('the HTTP API', () => {
     expect(await getFrom(app, '/internal/stats')).toMatchObject({ status: 200, body: { checks: { occupancy: { answerEntries: 1 } } } })
   })
 
+  it('holds no more shared-read weight than the configured cache allows, evicting to make room and storing nothing for a read wider than it', async () => {
+    const url = await aMigratedDatabase()
+    await aStore(url).write(
+      [
+        'document:plan#viewer@group:eng#member',
+        'group:eng#member@user:bob',
+        ...['ann', 'ben', 'cal'].map((name) => `document:wide#viewer@user:${name}`),
+        ...['ops', 'qa', 'web'].map((name) => `document:wide#viewer@group:${name}#member`),
+        ...['dev', 'ux'].map((name) => `document:pair#viewer@group:${name}#member`),
+      ].map(create),
+    )
+    const app = await anApp(url, { schemaFile: await aSchemaFile(acceptedSchemas.viewersThroughGroups), cacheCapacities: { answers: 100_000, sharedReads: 2 } })
+    const views = (resource: string, subject: string) => ({ resource, permission: 'view', subject, consistency: { mode: 'fully_consistent' } })
+
+    expect(await call(app, '/v1/check', views('document:plan', 'user:bob'))).toMatchObject({ status: 200, body: { allowed: true } })
+    const heldOnce = { body: { checks: { occupancy: { sharedReadEntries: 1, sharedReadSubjects: 1, sharedReadWeight: 1, sharedReadEvictions: 0 } } } }
+    expect(await getFrom(app, '/internal/stats')).toMatchObject(heldOnce)
+
+    expect(await call(app, '/v1/check', views('document:wide', 'user:dan'))).toMatchObject({ status: 200, body: { allowed: false } })
+    expect(await getFrom(app, '/internal/stats')).toMatchObject(heldOnce)
+
+    expect(await call(app, '/v1/check', views('document:pair', 'user:dan'))).toMatchObject({ status: 200, body: { allowed: false } })
+    expect(await getFrom(app, '/internal/stats')).toMatchObject({
+      body: { checks: { occupancy: { sharedReadEntries: 1, sharedReadSubjects: 2, sharedReadWeight: 2, sharedReadEvictions: 1 } } },
+    })
+  })
+
   it('answers 400 for a body that is not JSON', async () => {
     const app = await anAppOnAnEmptyDatabase()
 
