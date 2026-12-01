@@ -1,5 +1,6 @@
-import { createServer, request, type RequestListener, type Server } from 'node:http'
+import { createServer, type OutgoingHttpHeaders, request, type RequestListener, type Server } from 'node:http'
 import { connect } from 'node:net'
+import { text } from 'node:stream/consumers'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Admission } from '../gate/admission.ts'
 import { gateServer } from '../gate/server.ts'
@@ -35,6 +36,25 @@ const echoingHeaders: RequestListener = (request, response) => {
 }
 
 const sent = { 'x-forwarded-for': '10.0.0.1, 203.0.113.9', [visitorHeader]: '198.51.100.7' }
+
+const lookingLikeARequest = `GET /smuggled HTTP/1.1\r\nHost: localhost\r\n${visitorHeader}: 192.0.2.1\r\n\r\n`
+const oneDeletionWithThatBody = [{ method: 'DELETE', url: '/', body: lookingLikeARequest }]
+
+async function requestsTheUpstreamReceives(headers: OutgoingHttpHeaders): Promise<unknown[]> {
+  const received: unknown[] = []
+  const gate = await aGate('proxy', (request, answer) => {
+    void text(request).then((body) => {
+      received.push({ method: request.method, url: request.url, body })
+      answer.end()
+    })
+  })
+  await new Promise((resolve, reject) => {
+    const deletion = request(gate, { method: 'DELETE', headers }, (answer) => answer.resume().once('end', resolve))
+    deletion.on('error', reject)
+    deletion.end(lookingLikeARequest)
+  })
+  return received
+}
 
 describe("the gate's forwarding", () => {
   it('passes an edge request on with the visitor it names in its own header, and returns the answer', async () => {
@@ -76,6 +96,16 @@ describe("the gate's forwarding", () => {
     )
 
     expect([response.status, reached]).toEqual([403, 0])
+  })
+
+  it('passes a chunked body that looks like a request on as the body of one request', async () => {
+    expect(await requestsTheUpstreamReceives({ 'transfer-encoding': 'chunked' })).toEqual(oneDeletionWithThatBody)
+  })
+
+  it('passes a body that looks like a request on as the body of one request when Connection names its Content-Length', async () => {
+    const headers = { 'content-length': Buffer.byteLength(lookingLikeARequest), connection: 'content-length' }
+
+    expect(await requestsTheUpstreamReceives(headers)).toEqual(oneDeletionWithThatBody)
   })
 
   it('answers 502 when the upstream drops the connection before its headers', async () => {

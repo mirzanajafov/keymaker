@@ -44,13 +44,17 @@ describe("the gate in front of the demo's pages", () => {
       te: 'trailers',
       upgrade: 'websocket',
       'proxy-connection': 'keep-alive',
-      'transfer-encoding': 'chunked',
       trailer: 'x-checksum',
       'proxy-authorization': 'Basic a2V5bWFrZXI6c2VjcmV0',
       'proxy-authenticate': 'Basic',
     }
 
     expect(forwardedHeaders(headers, 'local')).toEqual({ host: 'keymaker.najafov.dev', accept: 'text/html' })
+  })
+
+  it('passes a body on chunked when it came chunked and with its length when it came with one, whatever Connection names', () => {
+    expect(forwardedHeaders({ 'transfer-encoding': 'chunked', connection: 'transfer-encoding' }, 'local')).toEqual({ 'transfer-encoding': 'chunked' })
+    expect(forwardedHeaders({ 'content-length': '42', connection: 'content-length' }, 'local')).toEqual({ 'content-length': '42' })
   })
 
   it('names no visitor for an edge request whose rightmost entry is not an address, or that has none', () => {
