@@ -30,6 +30,8 @@ export class SandboxesBusy extends Error {}
 
 export const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
 
+const newSandboxId = (): string => randomBytes(6).toString('base64url')
+
 export class Sandboxes {
   constructor(
     private readonly pool: pg.Pool,
@@ -39,23 +41,27 @@ export class Sandboxes {
 
   async open(): Promise<string> {
     const token = randomBytes(32).toString('base64url')
-    const id = await this.create()
+    const id = newSandboxId()
+    await this.underLock((client) => this.add(client, id))
+    await this.seed(id)
     await this.pool.query('INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2)', [hashOf(token), id])
     return token
   }
 
   async reset(token: string): Promise<void> {
-    const id = await this.create()
+    const id = newSandboxId()
     await this.underLock(async (client) => {
       await client.query(
         'UPDATE demo.sandboxes SET ended_at = now() WHERE ended_at IS NULL AND id = (SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1)',
         [hashOf(token)],
       )
+      await this.add(client, id)
       await client.query(
         'INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET sandbox_id = excluded.sandbox_id',
         [hashOf(token), id],
       )
     })
+    await this.seed(id)
   }
 
   async ofSession(token: string): Promise<Sandbox | undefined> {
@@ -105,31 +111,30 @@ export class Sandboxes {
     return failures
   }
 
-  private async create(): Promise<string> {
-    const id = randomBytes(6).toString('base64url')
-    await this.underLock(async (client) => {
-      const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
-      const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
-      const { rows: ended } = await client.query<{ id: string }>(
-        `UPDATE demo.sandboxes SET ended_at = now()
+  private async add(client: pg.PoolClient, id: string): Promise<void> {
+    const { rows: counted } = await client.query<{ live: number }>('SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')
+    const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
+    const { rows: ended } = await client.query<{ id: string }>(
+      `UPDATE demo.sandboxes SET ended_at = now()
           WHERE id IN (
             SELECT id FROM demo.sandboxes WHERE ended_at IS NULL AND created_at <= now() - make_interval(secs => $4)
              ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
              LIMIT $1)
           RETURNING id`,
-        [overLimit, idleLimitSeconds, lifeLimitSeconds, writesSettleSeconds],
-      )
-      if (ended.length < overLimit)
-        throw new SandboxesBusy(`the demo is full and too few of its sandboxes are older than ${String(writesSettleSeconds)} s to make room`)
-      await client.query('INSERT INTO demo.sandboxes (id) VALUES ($1)', [id])
-      const objects = seedObjects(id)
-      await client.query(
-        'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
-        [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
-      )
-    })
+      [overLimit, idleLimitSeconds, lifeLimitSeconds, writesSettleSeconds],
+    )
+    if (ended.length < overLimit)
+      throw new SandboxesBusy(`the demo is full and too few of its sandboxes are older than ${String(writesSettleSeconds)} s to make room`)
+    await client.query('INSERT INTO demo.sandboxes (id) VALUES ($1)', [id])
+    const objects = seedObjects(id)
+    await client.query(
+      'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
+      [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
+    )
+  }
+
+  private async seed(id: string): Promise<void> {
     await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
-    return id
   }
 
   private async remove(id: string): Promise<void> {

@@ -323,6 +323,22 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, 'SELECT DISTINCT sandbox_id AS id FROM demo.sandbox_objects')).toEqual([{ id: sandbox?.id }])
   })
 
+  it("ends only the session's own sandbox on a reset in a full demo, even a doubled one", async () => {
+    const { sandboxes, url } = await aDemo(2)
+    const resetting = await sandboxes.open()
+    const bystander = await sandboxes.open()
+    const bystanderSandbox = await sandboxes.ofSession(bystander)
+    if (bystanderSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await aMinutePasses(url)
+    await idleFor(url, bystanderSandbox.id, '1 hour')
+
+    await sandboxes.reset(resetting)
+    await Promise.all([sandboxes.reset(resetting), sandboxes.reset(resetting)])
+
+    expect((await sandboxes.ofSession(bystander))?.id).toBe(bystanderSandbox.id)
+    expect(await sandboxes.ofSession(resetting)).toBeDefined()
+  })
+
   it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
     const { sandboxes, url } = await aDemo(1)
     const evicted = await sandboxes.open()
