@@ -5,6 +5,7 @@ interface CommentRule {
 }
 
 const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
+const dataWithoutCommentSyntax = /\.(log|events)$/
 
 const rules: CommentRule[] = [
   { name: /\.sql$/, comment: /--|\/\*/ },
@@ -15,8 +16,9 @@ const rules: CommentRule[] = [
 ]
 
 export function findComments(name: string, text: string): string[] {
-  if (lintedByEslint.test(name)) return []
+  if (lintedByEslint.test(name) || dataWithoutCommentSyntax.test(name)) return []
   if (name.endsWith('.json')) return jsonComments(text)
+  if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))
   if (!rule) return ['no comment rule for this file type']
   return text
@@ -24,6 +26,10 @@ export function findComments(name: string, text: string): string[] {
     .map((line, index) => ({ line, number: index + 1 }))
     .filter(({ line, number }) => !(rule.shebang && number === 1 && /^#![^#]*$/.test(line)) && rule.comment.test(line))
     .map(({ line, number }) => `line ${String(number)}: ${line.trim()}`)
+}
+
+function jsonLinesComments(text: string): string[] {
+  return text.split('\n').flatMap((line, index) => (line === '' ? [] : jsonComments(line).map((problem) => `line ${String(index + 1)}: ${problem}`)))
 }
 
 function jsonComments(text: string): string[] {

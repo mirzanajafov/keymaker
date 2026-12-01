@@ -23,6 +23,7 @@ describe('the comment check', () => {
     ['.dockerignore', '# why'],
     ['tsconfig.json', '{ // why\n}'],
     ['package.json', '{ "//": "why" }'],
+    ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 } // why'],
   ])('finds the comment in %s: %s', (name, text) => {
     expect(findComments(name, text)).not.toEqual([])
   })
@@ -31,8 +32,15 @@ describe('the comment check', () => {
     ['ci.sh', '#!/bin/sh\necho done'],
     ['README.md', '[docs]: https://example.com/#top'],
     ['package.json', '{ "name": "a" }'],
+    ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 }\n'],
+    ['samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
+    ['memory.events', 'low 0\noom_kill 0\n'],
   ])('passes %s without comments: %s', (name, text) => {
     expect(findComments(name, text)).toEqual([])
+  })
+
+  it('names the line of a JSON Lines file that holds a comment key', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\n{ "//": "why" }\n')).toEqual(['line 2: a "//" key, which is a comment written as JSON'])
   })
 
   it('treats every # in a file where # starts comments as one, even inside quotes', () => {
