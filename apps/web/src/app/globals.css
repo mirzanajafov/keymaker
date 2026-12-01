@@ -1,6 +1,10 @@
 :root {
   --background: #ffffff;
   --text: #1a1a1a;
+  --muted: #5c5c5c;
+  --line: #dddddd;
+  --accent: #1f4fd1;
+  --accent-text: #ffffff;
   color-scheme: light dark;
 }
 
@@ -8,6 +12,10 @@
   :root {
     --background: #141414;
     --text: #ededed;
+    --muted: #a3a3a3;
+    --line: #333333;
+    --accent: #7aa2ff;
+    --accent-text: #141414;
   }
 }
 
@@ -36,4 +44,54 @@ h1 {
 
 p {
   margin: 0 0 1rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+button.quiet,
+button[aria-pressed='false'] {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.notice {
+  color: var(--muted);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar .acting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bar .acting button {
+  padding: 0.35rem 0.8rem;
+}
+
+.bar .lasts {
+  flex: 1 1 16rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
