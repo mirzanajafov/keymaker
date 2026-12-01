@@ -14,6 +14,7 @@ out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
 memory="${E8_MEMORY:-3g}"
+cgroup_memory_program=$(cat tools/cgroup-memory.awk)
 process_rss_program=$(cat tools/process-rss.awk)
 
 diagnosis=
@@ -28,9 +29,7 @@ lab_containers="$run-driver"
 if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
 driver_cgroup_memory() {
-  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null |
-    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf " driver_%s_mib=%.0f", $1, $2 / 1048576 }
-      $1 ~ /^(low|high|max|oom|oom_kill|oom_group_kill)$/ { printf " driver_events_%s=%s", $1, $2 }'
+  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null | awk "$cgroup_memory_program"
 }
 
 driver_process_rss() {
