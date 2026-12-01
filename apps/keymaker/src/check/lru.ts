@@ -46,6 +46,10 @@ export class Lru<V> {
   set(key: string, value: V): void {
     const weight = this.weigh(value)
     const existing = this.entries.get(key)
+    if (weight > this.capacity) {
+      if (existing) this.remove(existing)
+      return
+    }
     if (existing) {
       this.total += weight - existing.weight
       this.itemTotal += this.itemsIn(value) - this.itemsIn(existing.value)

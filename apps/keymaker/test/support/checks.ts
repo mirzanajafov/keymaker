@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import type { GroupMode } from '../../src/config.ts'
 import { onTestFinished } from 'vitest'
-import { type CacheCapacities, type CheckQuestion, Checker, cacheCapacities, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
+import { type CacheCapacities, defaultCacheCapacities } from '../../src/check/cache-capacities.ts'
+import { type CheckQuestion, Checker, checkDeadlineMs, type TraceNode } from '../../src/check/checker.ts'
 import { GroupIndex, type IndexedRelation } from '../../src/groups/group-index.ts'
 import { nothingPlanted } from '../../src/planted/planted.ts'
 import { compileSchema } from '../../src/schema/compile.ts'
@@ -21,7 +22,7 @@ export function aCheckerWith(
     groupMode = 'index',
     statementTimeoutMs = checkDeadlineMs,
     dedup = true,
-    capacities = cacheCapacities,
+    capacities = defaultCacheCapacities,
   }: {
     source?: string
     deadlineMs?: number

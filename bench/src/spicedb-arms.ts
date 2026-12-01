@@ -1,4 +1,4 @@
-import { cacheCapacities } from '@keymaker/service/check/checker'
+import { defaultCacheCapacities } from '@keymaker/service/check/cache-capacities'
 import { defaultQuantumMs } from '@keymaker/service/config'
 import type { SpiceDbSettings } from './lab.ts'
 
@@ -12,8 +12,8 @@ export interface SpiceDbArm {
 const measuredEntryBytes = { answer: 368, emptySharedRead: 360, sharedReadSubject: 202 }
 
 export const keymakerCacheBudgetBytes =
-  cacheCapacities.answers * measuredEntryBytes.answer +
-  cacheCapacities.sharedReads * (measuredEntryBytes.emptySharedRead + measuredEntryBytes.sharedReadSubject)
+  defaultCacheCapacities.answers * measuredEntryBytes.answer +
+  defaultCacheCapacities.sharedReads * (measuredEntryBytes.emptySharedRead + measuredEntryBytes.sharedReadSubject)
 
 const matchedReadConnections = 10
 

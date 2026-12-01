@@ -66,6 +66,24 @@ describe('the configuration', () => {
     expect(loadConfig({ ...env, GROUP_MODE: 'cte' })).toMatchObject({ checkCaches: true, groupMode: 'cte' })
   })
 
+  it('holds 100,000 answers and 200,000 shared-read subjects unless told otherwise', () => {
+    expect(loadConfig(env)).toMatchObject({ cacheCapacities: { answers: 100_000, sharedReads: 200_000 } })
+    expect(loadConfig({ ...env, ANSWER_CACHE_ENTRIES: '20000', SHARED_READ_CACHE_SUBJECTS: '5000' })).toMatchObject({
+      cacheCapacities: { answers: 20_000, sharedReads: 5000 },
+    })
+  })
+
+  it.each(['ANSWER_CACHE_ENTRIES', 'SHARED_READ_CACHE_SUBJECTS'].flatMap((name) => ['0', '10000001', '2e4'].map((raw) => [name, raw])))(
+    'rejects %s set to "%s"',
+    (name, raw) => {
+      expect(() => loadConfig({ ...env, [name]: raw })).toThrow(`${name} must be an integer between 1 and 10000000, got "${raw}"`)
+    },
+  )
+
+  it.each(['ANSWER_CACHE_ENTRIES', 'SHARED_READ_CACHE_SUBJECTS'])('refuses %s with the check caches off', (name) => {
+    expect(() => loadConfig({ ...env, CHECK_CACHES: 'off', [name]: '10' })).toThrow(`${name} only applies with the check caches on, and CHECK_CACHES is off`)
+  })
+
   it('refuses CHECK_CACHES and CHECK_DEDUP set to anything but on or off, GROUP_MODE set to anything but index, walk or cte, and the old GROUP_INDEX', () => {
     expect(() => loadConfig({ ...env, CHECK_CACHES: 'false' })).toThrow('CHECK_CACHES must be "on" or "off", got "false"')
     expect(() => loadConfig({ ...env, CHECK_DEDUP: 'no' })).toThrow('CHECK_DEDUP must be "on" or "off", got "no"')

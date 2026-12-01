@@ -15,7 +15,9 @@ class ReferenceLru {
   }
 
   set(key: string, value: string[]): void {
-    this.order = [...this.order.filter((held) => held.key !== key), { key, value }]
+    this.order = this.order.filter((held) => held.key !== key)
+    if (value.length > this.capacity) return
+    this.order.push({ key, value })
     while (this.order.reduce((total, held) => total + held.value.length, 0) > this.capacity) this.order.shift()
   }
 }
@@ -69,6 +71,21 @@ describe('the LRU', () => {
 
     lru.set('d', ['1'])
     expect([lru.count, lru.weight, lru.items]).toEqual([3, 6, 6])
+  })
+
+  it("stores nothing and evicts nothing for a value heavier than its whole capacity, and drops that key's older value", () => {
+    const lru = new Lru<string[]>(3, (list) => list.length)
+    lru.set('a', ['1'])
+    lru.set('b', ['1', '2'])
+    lru.set('wide', ['1', '2', '3', '4'])
+
+    expect([lru.get('a'), lru.get('b'), lru.get('wide')]).toEqual([['1'], ['1', '2'], undefined])
+    expect([lru.count, lru.weight, lru.evictions]).toEqual([2, 3, 0])
+
+    lru.set('a', ['1', '2', '3', '4'])
+
+    expect([lru.get('a'), lru.get('b')]).toEqual([undefined, ['1', '2']])
+    expect([lru.count, lru.weight, lru.evictions]).toEqual([1, 2, 0])
   })
 
   it('keeps a stored false, which is an answer and not a miss', () => {
