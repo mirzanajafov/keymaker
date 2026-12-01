@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import type { Revision } from '@keymaker/service/store/tuples'
 import { tuple as parsed } from '@keymaker/service/test-support/stores'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
-import { type CheckEntry, type ClockReading, type Entry, type RecordedConsistency, replaceBigints, type Version } from '../src/history.ts'
+import { type CheckEntry, type ClockReading, type Entry, type History, type RecordedConsistency, replaceBigints, type Version } from '../src/history.ts'
 import { linesOf, type RecordLine, RecordWriter, reverifyRecord } from '../src/record.ts'
 import { SettledVerifier } from '../src/settled.ts'
 import { verify } from '../src/verify.ts'
@@ -248,16 +248,34 @@ describe('a streamed record', () => {
     await rm(directory, { recursive: true, force: true })
   })
 
-  it('verifies again to the verdict the whole history gets', async () => {
-    const file = join(directory, 'run.jsonl.gz')
-    const history = {
-      ...aHistoryOf([aWrite(1n, 10, 11), bobsCheck({ snapshot: 2n, sentAt: 30, ackAt: 31, allowed: true }), aWrite(2n, 20, 40, 'delete')]),
-      pauses: [{ write: 7, startedAt: 15, endedAt: 25 }],
-    }
+  async function written(history: History, name = 'run'): Promise<string> {
+    const file = join(directory, `${name}.jsonl.gz`)
     const writer = new RecordWriter(file, history.quantumMs)
     replayInto(writer, history)
     writer.end(history)
     await writer.close()
+    return file
+  }
+
+  async function linesIn(file: string): Promise<string[]> {
+    return gunzipSync(await readFile(file))
+      .toString('utf8')
+      .trimEnd()
+      .split('\n')
+  }
+
+  async function rewritten(file: string, lines: readonly string[]): Promise<void> {
+    await writeFile(file, gzipSync(`${lines.join('\n')}\n`))
+  }
+
+  const bobsReadAfterHisRevoke = (allowed: boolean): History => ({
+    ...aHistoryOf([aWrite(1n, 10, 11), bobsCheck({ snapshot: 2n, sentAt: 30, ackAt: 31, allowed }), aWrite(2n, 20, 40, 'delete')]),
+    pauses: [{ write: 7, startedAt: 15, endedAt: 25 }],
+  })
+
+  it('verifies again to the verdict the whole history gets', async () => {
+    const history = bobsReadAfterHisRevoke(true)
+    const file = await written(history)
 
     const { violations, coverage } = await reverifyRecord(schema, file)
 
@@ -267,16 +285,12 @@ describe('a streamed record', () => {
   })
 
   it("rebuilds the clock readings from the record's own clock lines, so its end line carries none", async () => {
-    const file = join(directory, 'run.jsonl.gz')
     const clockReadings: ClockReading[] = [
       { at: 0, offsetMs: 0, roundTripMs: 1 },
       { at: 500, failure: 'connection terminated' },
     ]
     const history = aHistoryOf([aWrite(1n, 10, 11)], { clockReadings })
-    const writer = new RecordWriter(file, history.quantumMs)
-    replayInto(writer, history)
-    writer.end(history)
-    await writer.close()
+    const file = await written(history)
 
     const { violations, coverage } = await reverifyRecord(schema, file)
     const lines: RecordLine[] = []
@@ -301,6 +315,22 @@ describe('a streamed record', () => {
     await writeFile(file, gzipSync(`${lines.join('\n')}\n`))
 
     await expect(reverifyRecord(schema, file)).rejects.toThrow(`${file} holds no clock line`)
+  })
+
+  it('refuses a record with a second start line, as two records run together have, rather than judge only the second', async () => {
+    const file = await written(aHistoryOf([aWrite(1n, 10, 11)]))
+    const [start = '', ...rest] = await linesIn(file)
+    await rewritten(file, [start, ...rest.slice(0, 1), start, ...rest.slice(1)])
+
+    await expect(reverifyRecord(schema, file)).rejects.toThrow(`${file} is not one record: it has a second start line`)
+  })
+
+  it('refuses a record that goes on after its end line, rather than judge only the part before it', async () => {
+    const file = await written(aHistoryOf([aWrite(1n, 10, 11)]))
+    const lines = await linesIn(file)
+    await rewritten(file, [...lines, ...lines])
+
+    await expect(reverifyRecord(schema, file)).rejects.toThrow(`${file} is not one record: it goes on after its end line`)
   })
 
   it('lets every client waiting for the drain share one wait, so twenty of them warn of no listener leak', async () => {
