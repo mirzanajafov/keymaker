@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type TupleUpdate } from '../src/server/keymaker.ts'
 import { migrateDemo } from '../src/server/migrations.ts'
 import { hashOf, Sandboxes } from '../src/server/sandboxes.ts'
-import { sandboxObjects, seedTuples } from '../src/server/seed.ts'
+import { seedObjects, seedTuples } from '../src/server/seed.ts'
 
 const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
 
@@ -33,7 +33,7 @@ class LosingTheAnswer extends Keymaker {
 }
 
 async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
-  return (await Promise.all(sandboxObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
+  return (await Promise.all(seedObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
 }
 
 async function idleFor(url: string, sandbox: string, interval: string): Promise<void> {

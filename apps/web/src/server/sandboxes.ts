@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type pg from 'pg'
 import { type Keymaker, largestWrite } from './keymaker.ts'
-import { isPerson, type Person, sandboxObjects, seedTuples } from './seed.ts'
+import { isPerson, type Person, seedObjects, seedTuples } from './seed.ts'
 
 export interface Sandbox {
   id: string
@@ -81,7 +81,7 @@ export class Sandboxes {
   }
 
   private async remove(client: pg.PoolClient, id: string): Promise<void> {
-    const tuples = (await Promise.all(sandboxObjects(id).map((object) => this.keymaker.tuplesOn(object)))).flat()
+    const tuples = (await Promise.all(seedObjects(id).map((object) => this.keymaker.tuplesOn(object)))).flat()
     for (let start = 0; start < tuples.length; start += largestWrite) {
       await this.keymaker.write(tuples.slice(start, start + largestWrite).map((tuple) => ({ op: 'delete', tuple })))
     }
