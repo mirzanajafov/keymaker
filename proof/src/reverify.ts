@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { compileSchema } from '@keymaker/service/schema/compile'
 import { documentsSchemaFile } from '@keymaker/service/schema/documents'
 import { deserialize } from './history.ts'
-import { reverifyRecord } from './long-run.ts'
+import { reverifyRecord } from './settled.ts'
 import { verify } from './verify.ts'
 
 const [file] = process.argv.slice(2)
