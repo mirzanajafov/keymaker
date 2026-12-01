@@ -73,7 +73,7 @@ export function versionBodyOf(value: unknown): string | undefined {
   return fits ? body : undefined
 }
 
-const readerSubject = (reader: Reader): string => personIn(reader.id, reader.actingAs)
+export const readerSubject = (reader: Reader): string => personIn(reader.id, reader.actingAs)
 
 export function documentQuestion(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
   return { resource: objectIn(reader.id, 'document', document), permission, subject: readerSubject(reader) }

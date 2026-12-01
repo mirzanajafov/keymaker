@@ -169,6 +169,15 @@ describe("the demo's sharing", () => {
     expect(await folderOf(demo, sandbox.id, 'budget')).toEqual({ label: 'plans', tuples: [`folder:${sandbox.id}/plans`] })
   })
 
+  it('lets an editor press Move on the folder the document is already in, checking no folder and writing nothing', async () => {
+    const demo = await aDemo()
+    const { token, sandbox } = await aSandbox(demo)
+
+    expect(await demo.sharing.move(acting(sandbox, 'charlie'), 'budget', 'plans')).toBe('changed')
+    expect(await folderOf(demo, sandbox.id, 'budget')).toEqual({ label: 'plans', tuples: [`folder:${sandbox.id}/plans`] })
+    expect((await afterItsWrites(demo, token)).writtenAt).toBe(sandbox.writtenAt)
+  })
+
   it('leaves the folder label as it was when the Write fails', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)

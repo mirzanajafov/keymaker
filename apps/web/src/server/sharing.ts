@@ -1,7 +1,7 @@
 import type pg from 'pg'
-import { asEditor, type Barred, documentQuestion, type Reader } from './documents.ts'
+import { asEditor, type Barred, documentQuestion, type Reader, readerSubject } from './documents.ts'
 import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymaker.ts'
-import { idIn, objectIn, outOfSandbox, partsOf, personIn, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
+import { idIn, objectIn, outOfSandbox, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
 import { isKnown, isRegistered, namesOf } from './objects.ts'
 import { type Access, accessOf } from './reasons.ts'
 import { noteWrite } from './written.ts'
@@ -84,14 +84,15 @@ export class Sharing {
     const object = documentObject(reader.id, name)
     const wanted = folder === null ? [] : [tupleIn(reader.id, 'document', name, 'folder', objectIn(reader.id, 'folder', folder))]
     return this.writeAsEditor(reader, name, async (client) => {
-      if (folder !== null) {
-        const intoFolder = { resource: objectIn(reader.id, 'folder', folder), permission: 'edit', subject: personIn(reader.id, reader.actingAs) }
+      const held = (await this.keymaker.tuplesOn(object)).tuples.filter((tuple) => partsOf(tuple).relation === 'folder')
+      const entering = wanted.filter((tuple) => !held.includes(tuple))
+      if (folder !== null && entering.length > 0) {
+        const intoFolder = { resource: objectIn(reader.id, 'folder', folder), permission: 'edit', subject: readerSubject(reader) }
         if (!(await this.keymaker.check(intoFolder, { mode: 'fully_consistent' })).allowed) return 'folder-refused'
       }
-      const held = (await this.keymaker.tuplesOn(object)).tuples.filter((tuple) => partsOf(tuple).relation === 'folder')
       const updates = [
         ...held.filter((tuple) => !wanted.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'delete', tuple })),
-        ...wanted.filter((tuple) => !held.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'touch', tuple })),
+        ...entering.map((tuple): TupleUpdate => ({ op: 'touch', tuple })),
       ]
       const writtenAt = updates.length === 0 ? undefined : await this.keymaker.write(updates)
       await client.query('UPDATE demo.documents SET folder = $3 WHERE sandbox_id = $1 AND name = $2', [reader.id, name, folder])
