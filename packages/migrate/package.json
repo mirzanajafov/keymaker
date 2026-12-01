@@ -20,8 +20,10 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@keymaker/test-support": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.1",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

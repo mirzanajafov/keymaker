@@ -169,6 +169,9 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
+      '@keymaker/test-support':
+        specifier: workspace:*
+        version: link:../test-support
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -178,6 +181,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0))
 
   packages/test-support:
     dependencies:
