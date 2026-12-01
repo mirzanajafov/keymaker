@@ -4,10 +4,16 @@ import { type EdgeProxy, forwardedHeaders } from './admission.ts'
 
 export function gateServer(edge: Pick<EdgeProxy, 'admit'>, upstreamPort: number): Server {
   return createServer((incoming, outgoing) => {
-    void edge.admit(incoming.socket.remoteAddress).then((admission) => {
-      if (admission === 'refused') outgoing.writeHead(403).end()
-      else forward(incoming, outgoing, upstreamPort, forwardedHeaders(incoming.headers, admission))
-    })
+    edge
+      .admit(incoming.socket.remoteAddress)
+      .then((admission) => {
+        if (admission === 'refused') outgoing.writeHead(403).end()
+        else forward(incoming, outgoing, upstreamPort, forwardedHeaders(incoming.headers, admission))
+      })
+      .catch(() => {
+        if (outgoing.headersSent) outgoing.destroy()
+        else outgoing.writeHead(502).end()
+      })
   })
 }
 

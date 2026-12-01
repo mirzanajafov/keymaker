@@ -1,4 +1,5 @@
 import { createServer, request, type RequestListener, type Server } from 'node:http'
+import { connect } from 'node:net'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { type Admission, visitorHeader } from '../gate/admission.ts'
 import { gateServer } from '../gate/server.ts'
@@ -83,6 +84,29 @@ describe("the gate's forwarding", () => {
     })
 
     expect(status).toBe(502)
+  })
+
+  it('answers 400 to a path with a TAB, which the upstream request would refuse, and keeps serving', async () => {
+    const gate = new URL(await aGate('local', echoingHeaders))
+    const statusLine = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(gate.port), gate.hostname, () => socket.write('GET /a\tb HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'))
+      socket.setEncoding('utf8')
+      socket.once('data', (data: string) => {
+        resolve(data.split('\r\n')[0] ?? '')
+        socket.destroy()
+      })
+      socket.on('error', reject)
+    })
+
+    expect(statusLine).toBe('HTTP/1.1 400 Bad Request')
+    expect((await fetch(gate)).status).toBe(200)
+  })
+
+  it('answers 502 when forwarding throws, and keeps serving', async () => {
+    const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, 70_000))
+    const gate = `http://127.0.0.1:${String(gatePort)}/`
+
+    expect([(await fetch(gate)).status, (await fetch(gate)).status]).toEqual([502, 502])
   })
 
   it('cuts the response short instead of finishing it when the upstream resets after its headers', async () => {
