@@ -24,6 +24,8 @@ export interface Played {
 
 export type RaceNotice = Barred | 'keymaker-unavailable'
 
+export type RaceState = { played: Played } | { notice: RaceNotice }
+
 const revisionOf = (zookie: string): string => String(decodeZookie(zookie).revision)
 
 export class Race {

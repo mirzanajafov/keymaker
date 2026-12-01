@@ -272,3 +272,30 @@ input {
 .inline button {
   padding: 0.25rem 0.7rem;
 }
+
+main.race {
+  max-width: 64rem;
+}
+
+.lanes {
+  display: grid;
+  gap: 1.5rem;
+  margin: 1rem 0 2rem;
+}
+
+@media (min-width: 48rem) {
+  .lanes {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.lane {
+  min-width: 0;
+  padding: 0 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.verdict {
+  font-weight: 600;
+}
