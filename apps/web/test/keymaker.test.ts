@@ -103,9 +103,9 @@ describe("the demo's keymaker client", () => {
     const tree = { kind: 'permission', object: 'document:k7f2q9/roadmap', permission: 'view', rewrite }
     const keymaker = await aKeymakerAnswering(answeringInTurn([{ tree, truncated: true, expandedAt: 'AQ' }], received))
 
-    const expansion = await keymaker.expand('document:k7f2q9/roadmap', 'view', { mode: 'minimize_latency' })
+    const expanded = await keymaker.expand('document:k7f2q9/roadmap', 'view', { mode: 'minimize_latency' })
 
-    expect(expansion).toEqual({ tree, truncated: true })
+    expect(expanded).toEqual(tree)
     expect(received).toEqual([{ resource: 'document:k7f2q9/roadmap', permission: 'view', consistency: { mode: 'minimize_latency' } }])
   })
 
@@ -124,7 +124,10 @@ describe("the demo's keymaker client", () => {
     const keymaker = await aKeymakerAnswering(answeringInTurn(pages, received))
     const question = { resourceType: 'document', permission: 'view', subject: 'user:k7f2q9/bob' }
 
-    expect(await keymaker.lookupResources('document', 'view', 'user:k7f2q9/bob', { mode: 'minimize_latency' })).toEqual(['k7f2q9/budget', 'k7f2q9/roadmap'])
+    expect(await keymaker.lookupResources('document', 'view', 'user:k7f2q9/bob', { mode: 'minimize_latency' })).toEqual({
+      resourceIds: ['k7f2q9/budget', 'k7f2q9/roadmap'],
+      lookedUpAt: 'AQ',
+    })
     expect(received).toEqual([
       { ...question, consistency: { mode: 'minimize_latency' }, limit: 1000 },
       { ...question, cursor: 'next', limit: 1000 },

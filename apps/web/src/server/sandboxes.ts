@@ -191,7 +191,7 @@ export class Sandboxes {
       'SELECT object_type AS "objectType", object_id AS "objectId" FROM demo.sandbox_objects WHERE sandbox_id = $1',
       [id],
     )
-    const tuples = (await Promise.all(objects.map((object) => this.keymaker.tuplesOn(object)))).flat()
+    const tuples = (await Promise.all(objects.map(async (object) => (await this.keymaker.tuplesOn(object)).tuples))).flat()
     for (let start = 0; start < tuples.length; start += largestWrite) {
       await this.keymaker.write(tuples.slice(start, start + largestWrite).map((tuple) => ({ op: 'delete', tuple })))
     }

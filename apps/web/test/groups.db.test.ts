@@ -67,7 +67,7 @@ describe("the demo's groups", () => {
       await demo.groups.create(sandbox, 'designers')
       await demo.groups.change(sandbox, 'designers', 'touch', { type: 'user', person: 'dana' })
       await demo.groups.change(sandbox, 'eng', 'touch', { type: 'group', group: 'designers' })
-      expect(await demo.keymaker.tuplesOn(designersOf(sandbox.id))).toHaveLength(1)
+      expect((await demo.keymaker.tuplesOn(designersOf(sandbox.id))).tuples).toHaveLength(1)
     }
 
     await demo.sandboxes.reset(token)
@@ -75,7 +75,7 @@ describe("the demo's groups", () => {
 
     expect(await sweepOverTwoMinutes(demo.sandboxes, demo.url)).toEqual([])
     for (const gone of [reset.id, expired.id]) {
-      expect(await demo.keymaker.tuplesOn(designersOf(gone))).toEqual([])
+      expect((await demo.keymaker.tuplesOn(designersOf(gone))).tuples).toEqual([])
       expect(await tuplesOf(demo.keymaker, gone)).toEqual([])
     }
   })

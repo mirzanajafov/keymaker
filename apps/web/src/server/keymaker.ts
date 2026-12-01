@@ -8,7 +8,7 @@ export interface ObjectFilter {
   objectId: string
 }
 
-export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh'; zookie: string }
+export type Consistency = { mode: 'minimize_latency' | 'fully_consistent' } | { mode: 'at_least_as_fresh' | 'at_exact_snapshot'; zookie: string }
 
 export interface CheckQuestion {
   resource: string
@@ -49,15 +49,29 @@ export type ExpandNode =
   | { kind: 'arrow'; tupleset: string; target: string; through: ExpandNode[]; truncated: boolean }
   | { kind: 'cycle' | 'truncated'; object: string; relation: string }
 
-export interface Expansion {
-  tree: ExpandNode
-  truncated: boolean
+export interface Read {
+  tuples: string[]
+  readAt: string
+}
+
+export interface Lookup {
+  resourceIds: string[]
+  lookedUpAt: string
+}
+
+interface Paging {
+  items: 'tuples' | 'resourceIds'
+  at: 'readAt' | 'lookedUpAt'
 }
 
 interface Page {
   items: string[]
+  at: string
   cursor: string | null
 }
+
+const readPaging: Paging = { items: 'tuples', at: 'readAt' }
+const lookupPaging: Paging = { items: 'resourceIds', at: 'lookedUpAt' }
 
 export const largestWrite = 1000
 const largestPage = 1000
@@ -78,18 +92,20 @@ export class Keymaker {
     throw new Error('keymaker answered a write without writtenAt')
   }
 
-  tuplesOn(filter: ObjectFilter, consistency: Consistency = { mode: 'fully_consistent' }): Promise<string[]> {
-    return this.everyPage('/v1/read', { filter }, consistency, 'tuples')
+  async tuplesOn(filter: ObjectFilter, consistency: Consistency = { mode: 'fully_consistent' }): Promise<Read> {
+    const { items, at } = await this.everyPage('/v1/read', { filter }, consistency, readPaging)
+    return { tuples: items, readAt: at }
   }
 
-  async expand(resource: string, permission: string, consistency: Consistency): Promise<Expansion> {
+  async expand(resource: string, permission: string, consistency: Consistency): Promise<ExpandNode> {
     const answer = await this.call('/v1/expand', { resource, permission, consistency })
-    if (isRecord(answer) && typeof answer.truncated === 'boolean') return { tree: expandNode(answer.tree), truncated: answer.truncated }
+    if (isRecord(answer)) return expandNode(answer.tree)
     throw new Error('keymaker answered an expand without its tree')
   }
 
-  lookupResources(resourceType: string, permission: string, subject: string, consistency: Consistency): Promise<string[]> {
-    return this.everyPage('/v1/lookup-resources', { resourceType, permission, subject }, consistency, 'resourceIds')
+  async lookupResources(resourceType: string, permission: string, subject: string, consistency: Consistency): Promise<Lookup> {
+    const { items, at } = await this.everyPage('/v1/lookup-resources', { resourceType, permission, subject }, consistency, lookupPaging)
+    return { resourceIds: items, lookedUpAt: at }
   }
 
   async check(question: CheckQuestion, consistency: Consistency, { trace = false }: { trace?: boolean } = {}): Promise<CheckAnswer> {
@@ -100,15 +116,15 @@ export class Keymaker {
     throw new Error('keymaker answered a check without allowed and checkedAt')
   }
 
-  private async everyPage(path: string, question: Record<string, unknown>, consistency: Consistency, field: 'tuples' | 'resourceIds'): Promise<string[]> {
-    const items: string[] = []
-    let page = pageOf(await this.call(path, { ...question, consistency, limit: largestPage }), path, field)
-    items.push(...page.items)
+  private async everyPage(path: string, question: Record<string, unknown>, consistency: Consistency, paging: Paging): Promise<Omit<Page, 'cursor'>> {
+    const first = pageOf(await this.call(path, { ...question, consistency, limit: largestPage }), path, paging)
+    const items = [...first.items]
+    let page = first
     while (page.cursor !== null) {
-      page = pageOf(await this.call(path, { ...question, cursor: page.cursor, limit: largestPage }), path, field)
+      page = pageOf(await this.call(path, { ...question, cursor: page.cursor, limit: largestPage }), path, paging)
       items.push(...page.items)
     }
-    return items
+    return { items, at: first.at }
   }
 
   private async call(path: string, body: unknown): Promise<unknown> {
@@ -150,13 +166,14 @@ function parsed(text: string): unknown {
   }
 }
 
-function pageOf(answer: unknown, path: string, field: 'tuples' | 'resourceIds'): Page {
+function pageOf(answer: unknown, path: string, paging: Paging): Page {
   if (isRecord(answer)) {
-    const items = answer[field]
+    const items = answer[paging.items]
+    const at = answer[paging.at]
     const cursor = answer.cursor
-    if (isStrings(items) && (cursor === null || typeof cursor === 'string')) return { items, cursor }
+    if (isStrings(items) && typeof at === 'string' && (cursor === null || typeof cursor === 'string')) return { items, at, cursor }
   }
-  throw new Error(`keymaker answered ${path} without its ${field} and cursor`)
+  throw new Error(`keymaker answered ${path} without its ${paging.items}, ${paging.at} and cursor`)
 }
 
 function traceNode(value: unknown): TraceNode {

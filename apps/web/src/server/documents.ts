@@ -116,7 +116,7 @@ export class Documents {
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
     const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
     const lookUp = async (permission: 'view' | 'edit'): Promise<string[]> =>
-      namesIn(reader, await this.keymaker.lookupResources('document', permission, readerSubject(reader), asFreshAsItsWrites))
+      namesIn(reader, (await this.keymaker.lookupResources('document', permission, readerSubject(reader), asFreshAsItsWrites)).resourceIds)
     const [viewable, editable] = await Promise.all([lookUp('view'), lookUp('edit')])
     const { rows } = await this.pool.query<DocumentRow>(
       'SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = ANY($2) ORDER BY folder NULLS LAST, title',

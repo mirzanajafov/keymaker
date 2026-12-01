@@ -33,7 +33,7 @@ export class Groups {
     const names = await namesOf(this.pool, sandbox.id, 'group')
     return Promise.all(
       names.map(async (name) => {
-        const tuples = await this.keymaker.tuplesOn({ objectType: 'group', objectId: idIn(sandbox.id, name) }, asFreshAsItsWrites)
+        const { tuples } = await this.keymaker.tuplesOn({ objectType: 'group', objectId: idIn(sandbox.id, name) }, asFreshAsItsWrites)
         return { name, members: tuples.map((tuple) => memberOf(sandbox.id, tuple)) }
       }),
     )

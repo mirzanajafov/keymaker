@@ -2,7 +2,7 @@ import { serviceToken } from '@keymaker/service/test-support/apps'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
+import { Keymaker, type ObjectFilter, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { noteWrite } from '../src/server/written.ts'
@@ -19,7 +19,7 @@ class HeldReads extends Keymaker {
   readonly reading = Promise.withResolvers<undefined>()
   readonly held = Promise.withResolvers<undefined>()
 
-  override async tuplesOn(filter: ObjectFilter): Promise<string[]> {
+  override async tuplesOn(filter: ObjectFilter): Promise<Read> {
     this.reading.resolve(undefined)
     await this.held.promise
     return super.tuplesOn(filter)
@@ -301,7 +301,7 @@ describe("the demo's sandboxes", () => {
     await sandboxes.reset(token)
 
     expect(await sweepOverTwoMinutes(sandboxes, url)).toEqual([])
-    expect(await keymaker.tuplesOn(added)).toEqual([])
+    expect((await keymaker.tuplesOn(added)).tuples).toEqual([])
     expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
   })
 

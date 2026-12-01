@@ -36,7 +36,7 @@ async function folderOf(demo: Demo, sandbox: string, document: string): Promise<
     sandbox,
     document,
   ])
-  const tuples = await demo.keymaker.tuplesOn({ objectType: 'document', objectId: `${sandbox}/${document}` })
+  const { tuples } = await demo.keymaker.tuplesOn({ objectType: 'document', objectId: `${sandbox}/${document}` })
   return { label: rows[0]?.folder, tuples: tuples.filter((tuple) => tuple.includes('#folder@')).map((tuple) => tuple.slice(tuple.indexOf('@') + 1)) }
 }
 

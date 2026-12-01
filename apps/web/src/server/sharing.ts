@@ -60,13 +60,13 @@ export class Sharing {
     const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsItsWrites)
     if (!edit.allowed) return 'refused'
     const object = documentObject(reader.id, name)
-    const [expansion, tuples, folders, groups] = await Promise.all([
+    const [tree, { tuples }, folders, groups] = await Promise.all([
       this.keymaker.expand(objectIn(reader.id, 'document', name), 'view', asFreshAsItsWrites),
       this.keymaker.tuplesOn(object, asFreshAsItsWrites),
       namesOf(this.pool, reader.id, 'folder'),
       namesOf(this.pool, reader.id, 'group'),
     ])
-    const access = accessOf(expansion.tree, reader.id)
+    const access = accessOf(tree, reader.id)
     return { ...document, folders, groups, access, tuples: tuples.map((tuple) => shownTuple(reader.id, tuple)) }
   }
 
@@ -81,7 +81,7 @@ export class Sharing {
     const object = documentObject(reader.id, name)
     const wanted = folder === null ? [] : [tupleIn(reader.id, 'document', name, 'folder', objectIn(reader.id, 'folder', folder))]
     return this.writeAsEditor(reader, name, async (client) => {
-      const held = (await this.keymaker.tuplesOn(object)).filter((tuple) => partsOf(tuple).relation === 'folder')
+      const held = (await this.keymaker.tuplesOn(object)).tuples.filter((tuple) => partsOf(tuple).relation === 'folder')
       const updates = [
         ...held.filter((tuple) => !wanted.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'delete', tuple })),
         ...wanted.filter((tuple) => !held.includes(tuple)).map((tuple): TupleUpdate => ({ op: 'touch', tuple })),

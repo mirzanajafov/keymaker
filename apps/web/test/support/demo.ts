@@ -94,7 +94,7 @@ export async function sweepOverTwoMinutes(sandboxes: Sandboxes, url: string): Pr
 }
 
 export async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
-  return (await Promise.all(seedObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
+  return (await Promise.all(seedObjects(sandbox).map(async (object) => (await keymaker.tuplesOn(object)).tuples))).flat().sort()
 }
 
 export async function idleFor(url: string, sandbox: string, interval: string): Promise<void> {
