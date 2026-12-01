@@ -19,10 +19,12 @@ describe("the demo's migrations", () => {
       ),
     ).toEqual([])
     expect(await queryRows(url, "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'demo' ORDER BY table_name")).toEqual([
+      { name: 'documents' },
       { name: 'sandbox_objects' },
       { name: 'sandboxes' },
       { name: 'schema_migrations' },
       { name: 'sessions' },
+      { name: 'versions' },
     ])
   })
 })

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
-import { isPerson, type Person, seedObjects, seedTuples } from './seed.ts'
+import { isPerson, type Person, seedDocuments, seedObjects, seedTuples } from './seed.ts'
 
 export interface Sandbox {
   id: string
@@ -146,6 +146,12 @@ export class Sandboxes {
       'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
       [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
     )
+    const documents = seedDocuments()
+    await client.query(
+      `INSERT INTO demo.documents (sandbox_id, name, title, folder)
+       SELECT $1, name, title, folder FROM unnest($2::text[], $3::text[], $4::text[]) AS document (name, title, folder)`,
+      [id, documents.map((document) => document.name), documents.map((document) => document.title), documents.map((document) => document.folder)],
+    )
   }
 
   private async handingOver<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -166,7 +172,13 @@ export class Sandboxes {
   }
 
   private async seed(id: string): Promise<void> {
-    await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
+    const writtenAt = await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
+    const documents = seedDocuments()
+    await this.pool.query(
+      `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+       SELECT $1, name, 1, body, author, $2 FROM unnest($3::text[], $4::text[], $5::text[]) AS seeded (name, body, author)`,
+      [id, writtenAt, documents.map((document) => document.name), documents.map((document) => document.body), documents.map((document) => document.author)],
+    )
   }
 
   private async remove(id: string): Promise<void> {

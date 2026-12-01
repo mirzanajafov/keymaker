@@ -100,6 +100,29 @@ describe("the demo's sandboxes", () => {
     expect(await sandboxes.ofSession('a-token-nobody-was-given')).toBeUndefined()
   })
 
+  it("seeds the company's documents with a first version each, all carrying the zookie of the seed's one write", async () => {
+    const { sandboxes, pool } = await aDemo()
+    const sandbox = await sandboxes.ofSession(await sandboxes.open())
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const documents = await pool.query('SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 ORDER BY name', [sandbox.id])
+    const versions = await pool.query<{ document: string; number: number; author: string; zookie: string }>(
+      'SELECT document, number, author, zookie FROM demo.versions WHERE sandbox_id = $1 ORDER BY document',
+      [sandbox.id],
+    )
+
+    expect(documents.rows).toEqual([
+      { name: 'budget', title: 'Budget', folder: 'plans' },
+      { name: 'notes', title: 'Notes', folder: null },
+      { name: 'roadmap', title: 'Roadmap', folder: 'plans-2027' },
+    ])
+    expect(versions.rows.map(({ document, number, author }) => ({ document, number, author }))).toEqual([
+      { document: 'budget', number: 1, author: 'charlie' },
+      { document: 'notes', number: 1, author: 'dana' },
+      { document: 'roadmap', number: 1, author: 'alice' },
+    ])
+    expect(new Set(versions.rows.map((version) => version.zookie)).size).toBe(1)
+  })
+
   it("keeps only the session token's SHA-256", async () => {
     const { sandboxes, url } = await aDemo()
     const token = await sandboxes.open()
