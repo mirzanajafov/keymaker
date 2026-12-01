@@ -37,7 +37,9 @@ describe('the walk as the pages tell it', () => {
   })
 
   it('names where each step got its answer', () => {
-    expect(walkOf(aStep({ direct: ['k7f2q9/eng'], index: 'covered', cut: ['k7f2q9/eng'] })).root?.where).toBe('from a tuple, the group index, a cut cycle, 0.25 ms')
+    expect(walkOf(aStep({ direct: ['k7f2q9/eng'], index: 'covered', cut: ['k7f2q9/eng'] })).root?.where).toBe(
+      'from a tuple, the group index, a cut cycle, 0.25 ms',
+    )
     expect(walkOf(aStep({ joined: ['k7f2q9/eng'], readJoined: ['k7f2q9/eng'], index: 'behind', cte: true })).root?.where).toBe(
       'from a check in flight, a read in flight, a walk while the group index catches up, the group query, 0.25 ms',
     )

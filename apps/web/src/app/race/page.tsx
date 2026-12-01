@@ -17,7 +17,9 @@ export default async function RacePage() {
         <p>
           Alice removes Bob from the race document and then saves a secret in it. A moment later Bob opens it, once with the version's zookie and once without.
         </p>
-        <p className="notice">Each play first gives Bob his view back and removes every version after the first, saves of your own included, so every play starts the same way.</p>
+        <p className="notice">
+          Each play first gives Bob his view back and removes every version after the first, saves of your own included, so every play starts the same way.
+        </p>
         <RacePlayer />
         <h2>What changed between the lanes</h2>
         <p>The engine is the same in both. What changes is whether the app checks with the version's zookie, which is how this goes wrong in real apps.</p>

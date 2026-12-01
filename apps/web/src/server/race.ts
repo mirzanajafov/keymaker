@@ -56,9 +56,7 @@ export class Race {
 
   private async write(client: pg.PoolClient, sandbox: Reader): Promise<Written | 'refused'> {
     const before = await this.restore(client, sandbox.id)
-    const revoked = await this.keymaker.write([
-      { op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) },
-    ])
+    const revoked = await this.keymaker.write([{ op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) }])
     const saved = await saveOn(client, this.keymaker, { ...sandbox, actingAs: 'alice' }, raceDocument, raceSecret)
     return saved === 'refused' ? saved : { before, revoked, version: saved.zookie }
   }
