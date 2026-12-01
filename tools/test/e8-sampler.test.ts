@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const repo = fileURLToPath(new URL('../..', import.meta.url))
-const vitest = '/work/node_modules/.pnpm/vitest@4.1.12_@types+node@2_e6573d1f075a57b62aacfe67a0940089/node_modules/vitest'
+const vitest = '/work/node_modules/vitest'
 
 function awkOn(program: string, lines: string[]): string {
   const input = lines.map((line) => `${line}\n`).join('')
