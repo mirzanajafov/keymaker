@@ -51,16 +51,19 @@ export class Sandboxes {
   async reset(token: string): Promise<boolean> {
     const id = newSandboxId()
     const known = await this.underLock(async (client) => {
-      const { rows } = await client.query<{ sandbox_id: string }>('SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1', [hashOf(token)])
-      const [session] = rows
-      if (session === undefined) return false
-      await client.query('UPDATE demo.sandboxes SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [session.sandbox_id])
+      if ((await this.sandboxOfSession(client, token)) === undefined) return false
       await this.add(client, id)
+      return true
+    })
+    if (!known) return false
+    await this.seed(id)
+    return this.underLock(async (client) => {
+      const replaced = await this.sandboxOfSession(client, token)
+      if (replaced === undefined) return false
+      await client.query('UPDATE demo.sandboxes SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [replaced])
       await client.query('UPDATE demo.sessions SET sandbox_id = $2 WHERE token_hash = $1', [hashOf(token), id])
       return true
     })
-    if (known) await this.seed(id)
-    return known
   }
 
   async ofSession(token: string): Promise<Sandbox | undefined> {
@@ -132,6 +135,11 @@ export class Sandboxes {
       'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
       [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
     )
+  }
+
+  private async sandboxOfSession(client: pg.PoolClient, token: string): Promise<string | undefined> {
+    const { rows } = await client.query<{ sandbox_id: string }>('SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1 FOR UPDATE', [hashOf(token)])
+    return rows[0]?.sandbox_id
   }
 
   private async seed(id: string): Promise<void> {

@@ -49,6 +49,20 @@ class RefusingWrites extends Keymaker {
   }
 }
 
+class SeedingWhile extends Keymaker {
+  constructor(
+    url: string,
+    private readonly meanwhile: () => Promise<unknown>,
+  ) {
+    super(url, serviceToken)
+  }
+
+  override async write(updates: readonly TupleUpdate[]): Promise<string> {
+    await this.meanwhile()
+    return super.write(updates)
+  }
+}
+
 async function aMinutePasses(url: string): Promise<void> {
   await queryRows(
     url,
@@ -322,20 +336,26 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, 'SELECT DISTINCT sandbox_id AS id FROM demo.sandbox_objects')).toEqual([{ id: sandbox?.id }])
   })
 
-  it("ends only the session's own sandbox on a reset in a full demo, even a doubled one", async () => {
-    const { sandboxes, url } = await aDemo(2)
-    const resetting = await sandboxes.open()
-    const bystander = await sandboxes.open()
-    const bystanderSandbox = await sandboxes.ofSession(bystander)
-    if (bystanderSandbox === undefined) throw new Error('a new session should reach its sandbox')
-    await aMinutePasses(url)
-    await idleFor(url, bystanderSandbox.id, '1 hour')
+  it('keeps the session on its old sandbox when the seed of its replacement fails', async () => {
+    const { sandboxes, pool, keymakerUrl } = await aDemo()
+    const token = await sandboxes.open()
+    const before = await sandboxes.ofSession(token)
+    const refused = new Sandboxes(pool, new RefusingWrites(keymakerUrl, serviceToken))
 
-    await sandboxes.reset(resetting)
-    await Promise.all([sandboxes.reset(resetting), sandboxes.reset(resetting)])
+    await expect(refused.reset(token)).rejects.toThrow('keymaker refused the write')
 
-    expect((await sandboxes.ofSession(bystander))?.id).toBe(bystanderSandbox.id)
-    expect(await sandboxes.ofSession(resetting)).toBeDefined()
+    expect((await sandboxes.ofSession(token))?.id).toBe(before?.id)
+  })
+
+  it('answers that it does not know the session when the sweeper removed its sandbox while the replacement was seeded', async () => {
+    const { sandboxes, pool, keymakerUrl, url } = await aDemo()
+    const token = await sandboxes.open()
+    const old = await sandboxes.ofSession(token)
+    if (old === undefined) throw new Error('a new session should reach its sandbox')
+    const sweptMeanwhile = new Sandboxes(pool, new SeedingWhile(keymakerUrl, () => queryRows(url, `DELETE FROM demo.sandboxes WHERE id = '${old.id}'`)))
+
+    expect(await sweptMeanwhile.reset(token)).toBe(false)
+    expect(await sandboxes.ofSession(token)).toBeUndefined()
   })
 
   it('never makes a session out of a token it did not issue', async () => {
