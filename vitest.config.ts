@@ -1,6 +1,10 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 
+const conditions = ['source', 'node', 'development|production']
+
 export default defineConfig({
+  resolve: { conditions },
+  ssr: { resolve: { conditions } },
   test: {
     projects: [
       {

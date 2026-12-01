@@ -5,8 +5,8 @@
   "type": "module",
   "exports": {
     ".": {
-      "built": "./dist/migrate.js",
-      "default": "./src/migrate.ts"
+      "source": "./src/migrate.ts",
+      "default": "./dist/migrate.js"
     }
   },
   "files": [

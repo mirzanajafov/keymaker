@@ -15,4 +15,4 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out /app
 USER node
-CMD ["node", "--conditions=built", "dist/main.js"]
+CMD ["node", "dist/main.js"]
