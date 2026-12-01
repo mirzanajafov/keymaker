@@ -15,6 +15,7 @@ describe('the comment check', () => {
     ['ci.sh', 'pnpm test&&# why'],
     ['docker-compose.yml', 'image: postgres # why'],
     ['pnpm-workspace.yaml', '# why'],
+    ['process-rss.awk', 'NR > 1 { print } # why'],
     ['Dockerfile', 'RUN a &&# why'],
     ['prod.Dockerfile', '# why'],
     ['.env', '# why'],

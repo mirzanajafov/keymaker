@@ -15,7 +15,7 @@ const rules: CommentRule[] = [
   { name: /\.zed$/, comment: /\/\/|\/\*/ },
   { name: /\.md$/, comment: /<!--|^ {0,3}\[[^\]]*\]:\s*(#|<>)/ },
   { name: /\.sh$/, comment: /#/, shebang: true },
-  { name: /\.ya?ml$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },
+  { name: /\.ya?ml$|\.awk$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },
 ]
 
 export function findComments(path: string, text: string): string[] {

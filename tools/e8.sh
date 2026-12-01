@@ -33,20 +33,7 @@ driver_cgroup_memory() {
 }
 
 driver_process_rss() {
-  docker top "$run-driver" -o pid,rss,args 2> /dev/null |
-    awk 'NR > 1 {
-      label = $3
-      if (label ~ /(^|\/)node$/) {
-        for (field = 4; field <= NF; field++) {
-          if ($field == "--require" || $field == "-r") field++
-          else if ($field !~ /^-/) { label = $field; break }
-        }
-      }
-      sub(/.*\//, "", label)
-      gsub(/[^A-Za-z0-9.-]+/, "_", label)
-      gsub(/^_+|_+$/, "", label)
-      printf " process_%s_%s_rss_mib=%.0f", $1, label, $2 / 1024
-    }'
+  docker top "$run-driver" -o pid,rss,args 2> /dev/null | awk -f tools/process-rss.awk
 }
 
 (
