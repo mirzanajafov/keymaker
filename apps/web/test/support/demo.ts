@@ -53,6 +53,16 @@ export async function aDemo({ liveLimit, service = {} }: { liveLimit?: number; s
   }
 }
 
+export const teams = Array.from({ length: 27 }, (_, place) => `team-${String(place + 1)}`)
+
+export async function aSandboxOfThirtyGroups(demo: Demo): Promise<Sandbox> {
+  const { sandbox } = await aSandbox(demo)
+  for (const team of teams) await demo.groups.create(sandbox, team)
+  return sandbox
+}
+
+export const nesting = (sandbox: string, outer: string, inner: string): string => `group:${sandbox}/${outer}#member@group:${sandbox}/${inner}#member`
+
 export class HoldingItsFirstWrite extends Keymaker {
   readonly writing = Promise.withResolvers<undefined>()
   readonly released = Promise.withResolvers<undefined>()

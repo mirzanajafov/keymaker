@@ -245,4 +245,17 @@ describe("the demo's documents", () => {
       expect(await rowsLeft(demo, gone)).toEqual([])
     }
   })
+
+  it('refuses a 21st version of a document, even when two saves race for the 20th', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const alice = acting(sandbox, 'alice')
+    for (let number = 2; number <= 19; number += 1) expect(await demo.documents.save(alice, 'roadmap', `Version ${String(number)}.`)).toBe('saved')
+
+    const racing = await Promise.all([demo.documents.save(alice, 'roadmap', 'The twentieth.'), demo.documents.save(alice, 'roadmap', 'Also the twentieth.')])
+
+    expect(racing.sort()).toEqual(['saved', 'versions-full'])
+    expect(await demo.documents.save(alice, 'roadmap', 'The twenty-first.')).toBe('versions-full')
+    expect(await versionsOf(demo, sandbox.id, 'roadmap')).toHaveLength(20)
+  })
 })

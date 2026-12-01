@@ -3,13 +3,14 @@
 import { useActionState } from 'react'
 import type { Lane, Played } from '../server/race.ts'
 import { playRace } from './actions.ts'
-import { keymakerUnavailable, type RaceNotice, type RaceState } from './notices.ts'
+import { keymakerUnavailable, type RaceNotice, type RaceState, versionsFull } from './notices.ts'
 import { Walk } from './walk.tsx'
 
 const notices: Record<RaceNotice, string> = {
   unknown: 'This sandbox has no race document, since it is older than the race. Reset it to get one.',
   refused: 'Alice can no longer edit the race document, so the secret was not saved.',
   busy: 'Another play, or a change to the race document from another tab, is still running. Try again in a moment.',
+  'versions-full': versionsFull,
   'keymaker-unavailable': keymakerUnavailable,
 }
 
