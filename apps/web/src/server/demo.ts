@@ -4,15 +4,18 @@ import { Keymaker } from './keymaker.ts'
 import { Sandboxes } from './sandboxes.ts'
 
 declare global {
-  var keymakerDemoSandboxes: Sandboxes | undefined
+  var keymakerDemoPool: pg.Pool | undefined
 }
 
+let sandboxes: Sandboxes | undefined
+
 export function demoSandboxes(): Sandboxes {
-  if (globalThis.keymakerDemoSandboxes === undefined) {
+  if (sandboxes === undefined) {
     const config = loadWebConfig(process.env)
-    globalThis.keymakerDemoSandboxes = new Sandboxes(demoPool(config.databaseUrl), new Keymaker(config.keymakerUrl, config.serviceToken))
+    globalThis.keymakerDemoPool ??= demoPool(config.databaseUrl)
+    sandboxes = new Sandboxes(globalThis.keymakerDemoPool, new Keymaker(config.keymakerUrl, config.serviceToken))
   }
-  return globalThis.keymakerDemoSandboxes
+  return sandboxes
 }
 
 export function demoPool(databaseUrl: string): pg.Pool {
