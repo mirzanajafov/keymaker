@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Group } from '../src/server/groups.ts'
 import { shown } from '../src/server/names.ts'
-import type { Sandbox } from '../src/server/sandboxes.ts'
-import { acting, aDemo, aSandbox, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 const listed = (groups: Group[]): string[] => groups.map(({ name, members }) => `${name}: ${members.map(shown).sort().join(', ')}`)
-
-async function afterItsWrites(demo: Demo, token: string): Promise<Sandbox> {
-  const sandbox = await demo.sandboxes.ofSession(token)
-  if (sandbox === undefined) throw new Error('the session should still reach its sandbox')
-  return sandbox
-}
 
 describe("the demo's groups", () => {
   it("lists the sandbox's groups with their members, people and groups alike", async () => {

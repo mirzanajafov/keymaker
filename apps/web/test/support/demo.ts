@@ -11,6 +11,7 @@ import { Keymaker } from '../../src/server/keymaker.ts'
 import { migrateDemo } from '../../src/server/migrations.ts'
 import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
 import { type Person, seedObjects } from '../../src/server/seed.ts'
+import { Sharing } from '../../src/server/sharing.ts'
 
 const demoMigrations = fileURLToPath(new URL('../../migrations/', import.meta.url))
 
@@ -18,6 +19,7 @@ export interface Demo {
   sandboxes: Sandboxes
   documents: Documents
   groups: Groups
+  sharing: Sharing
   keymaker: Keymaker
   url: string
   pool: pg.Pool
@@ -38,6 +40,7 @@ export async function aDemo(liveLimit?: number): Promise<Demo> {
     sandboxes: new Sandboxes(pool, keymaker, liveLimit),
     documents: new Documents(pool, keymaker),
     groups: new Groups(pool, keymaker),
+    sharing: new Sharing(pool, keymaker),
     keymaker,
     url,
     pool,
@@ -53,6 +56,27 @@ export async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sa
 }
 
 export const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
+
+export async function afterItsWrites(demo: Demo, token: string): Promise<Sandbox> {
+  const sandbox = await demo.sandboxes.ofSession(token)
+  if (sandbox === undefined) throw new Error('the session should still reach its sandbox')
+  return sandbox
+}
+
+export async function untilOneWaitsOnALockOr(demo: Demo, done: Promise<unknown>): Promise<void> {
+  const second = { settled: false }
+  const stop = () => {
+    second.settled = true
+  }
+  done.then(stop, stop)
+  while (!second.settled) {
+    const { rows } = await demo.pool.query<{ waiting: number }>(
+      "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    if ((rows[0]?.waiting ?? 0) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+}
 
 export async function aMinutePasses(url: string): Promise<void> {
   await queryRows(

@@ -6,7 +6,7 @@ import { Documents } from '../src/server/documents.ts'
 import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
 import { type Person, seedDocuments } from '../src/server/seed.ts'
 import { noteWrite } from '../src/server/written.ts'
-import { acting, aDemo, aSandbox, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
 
@@ -24,21 +24,6 @@ class HoldingItsFirstCheck extends Keymaker {
       this.checked.resolve(undefined)
       await this.released.promise
     }
-  }
-}
-
-async function untilASaveWaitsOnTheRowOr(demo: Demo, done: Promise<unknown>): Promise<void> {
-  const second = { settled: false }
-  const stop = () => {
-    second.settled = true
-  }
-  done.then(stop, stop)
-  while (!second.settled) {
-    const { rows } = await demo.pool.query<{ waiting: number }>(
-      "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-    )
-    if ((rows[0]?.waiting ?? 0) > 0) return
-    await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
 
@@ -100,8 +85,7 @@ describe("the demo's documents", () => {
     const { token, sandbox: beforeTheShare } = await aSandbox(demo)
     const writtenAt = await demo.keymaker.write([{ op: 'touch', tuple: `document:${beforeTheShare.id}/notes#viewer@user:${beforeTheShare.id}/charlie` }])
     await noteWrite(demo.pool, beforeTheShare.id, writtenAt)
-    const afterTheShare = await demo.sandboxes.ofSession(token)
-    if (afterTheShare === undefined) throw new Error('the session should still reach its sandbox')
+    const afterTheShare = await afterItsWrites(demo, token)
 
     expect((await demo.documents.open(acting(afterTheShare, 'charlie'), 'notes'))?.readable?.title).toBe('Notes')
     expect((await demo.documents.open(acting(beforeTheShare, 'charlie'), 'notes'))?.view.allowed).toBe(false)
@@ -140,7 +124,7 @@ describe("the demo's documents", () => {
     await holding.checked.promise
     await demo.keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
     const second = demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Checked second.')
-    await untilASaveWaitsOnTheRowOr(demo, second)
+    await untilOneWaitsOnALockOr(demo, second)
     holding.released.resolve(undefined)
 
     expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])
