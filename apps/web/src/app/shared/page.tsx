@@ -19,7 +19,7 @@ export default async function SharedPage() {
       <main>
         <h1>Shared with me</h1>
         <p className="notice">
-          What {personNames[sandbox.actingAs]} can view, from one LookupResources call, and where a check says {personNames[sandbox.actingAs]} can edit too.
+          What {personNames[sandbox.actingAs]} can view and can edit, from two LookupResources calls at least as fresh as this sandbox's newest write.
         </p>
         {shared.length === 0 && <p>Nothing is shared with {personNames[sandbox.actingAs]}.</p>}
         {[...folders].map(([folder, documents]) => (

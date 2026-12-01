@@ -93,7 +93,7 @@ describe("the demo's documents", () => {
     expect(revisionOf(opened?.view.checkedAt ?? '')).toBeGreaterThanOrEqual(revisionOf(first.zookie))
   })
 
-  it('answers no access with only the walk that denied it, not even the title or the folder', async () => {
+  it('answers no access with the walk that denied it, and returns no title, body or versions', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
 
