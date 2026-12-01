@@ -128,6 +128,20 @@ describe("the demo's documents", () => {
     expect(revisionOf(checkedSecond.zookie)).toBeGreaterThan(revisionOf(checkedFirst.zookie))
   })
 
+  it('keeps a version saved after Bob lost access from Bob, through the zookie of the check that allowed the save', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    expect((await demo.documents.open(acting(sandbox, 'bob'), 'roadmap'))?.view.allowed).toBe(true)
+
+    await demo.keymaker.write([{ op: 'delete', tuple: `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/bob` }])
+    expect(await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Bob must not read this.')).toBe('saved')
+    const opened = await demo.documents.open(acting(sandbox, 'bob'), 'roadmap')
+
+    expect(opened?.view.allowed).toBe(false)
+    expect(opened?.readable).toBeUndefined()
+    expect(JSON.stringify(opened)).not.toContain('Bob must not read this.')
+  })
+
   it('refuses a version from someone who cannot edit the document', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
