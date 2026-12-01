@@ -43,6 +43,20 @@ describe('the comment check', () => {
     expect(findComments('samples.jsonl', '{ "minute": 1 }\n{ "//": "why" }\n')).toEqual(['line 2: a "//" key, which is a comment written as JSON'])
   })
 
+  it('names the line of a JSON Lines file that is not strict JSON', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\n\n{ "minute": 2 } // why\n')).toEqual(['line 3: not strict JSON, so it may hold comments'])
+  })
+
+  it('skips the blank and whitespace-only lines of a JSON Lines file', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\r\n\r\n  \t\n{ "minute": 2 }\r\n')).toEqual([])
+  })
+
+  it('takes .log and .events files as data only under bench/results', () => {
+    expect(findComments('bench/results/e8/2026-11-30/long-run-samples.log', 'driver_memory=408.4MiB # not a comment')).toEqual([])
+    expect(findComments('apps/keymaker/server.log', 'driver_memory=408.4MiB')).toEqual(['no comment rule for this file type'])
+    expect(findComments('memory.events', 'low 0')).toEqual(['no comment rule for this file type'])
+  })
+
   it('treats every # in a file where # starts comments as one, even inside quotes', () => {
     expect(findComments('docker-compose.yml', 'color: "#fff"')).not.toEqual([])
   })
