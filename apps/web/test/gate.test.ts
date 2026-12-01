@@ -33,6 +33,22 @@ describe("the gate in front of the demo's pages", () => {
     expect(forwardedHeaders(headers, 'local')).toEqual({ host: 'keymaker.najafov.dev' })
   })
 
+  it('drops the hop-by-hop headers and any header Connection names before passing a request on', () => {
+    const headers = {
+      host: 'keymaker.najafov.dev',
+      accept: 'text/html',
+      connection: 'keep-alive, X-Trace',
+      'keep-alive': 'timeout=5',
+      'x-trace': '1',
+      te: 'trailers',
+      upgrade: 'websocket',
+      'proxy-connection': 'keep-alive',
+      'transfer-encoding': 'chunked',
+    }
+
+    expect(forwardedHeaders(headers, 'local')).toEqual({ host: 'keymaker.najafov.dev', accept: 'text/html' })
+  })
+
   it('names no visitor for an edge request whose rightmost entry is not an address, or that has none', () => {
     expect(forwardedHeaders({ 'x-forwarded-for': '203.0.113.9, unknown' }, 'proxy')).toEqual({})
     expect(forwardedHeaders({ 'x-forwarded-for': '203.0.113.9:443' }, 'proxy')).toEqual({})

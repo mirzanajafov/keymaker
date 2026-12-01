@@ -45,6 +45,17 @@ describe("the gate's forwarding", () => {
     expect(received).not.toHaveProperty('x-forwarded-for')
   })
 
+  it('drops the hop-by-hop headers and any header Connection names from the answer', async () => {
+    const response = await fetch(
+      await aGate('local', (_request, answer) => {
+        answer.writeHead(200, { 'x-kept': '1', 'x-trace': '1', connection: 'x-trace', 'proxy-connection': 'keep-alive' }).end('fine')
+      }),
+    )
+
+    expect([response.headers.get('x-kept'), response.headers.get('x-trace'), response.headers.get('proxy-connection')]).toEqual(['1', null, null])
+    expect(await response.text()).toBe('fine')
+  })
+
   it("passes the container's own request on with neither header", async () => {
     const received: unknown = await (await fetch(await aGate('local', echoingHeaders), { headers: sent })).json()
 

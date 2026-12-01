@@ -7,6 +7,7 @@ export type Admission = 'proxy' | 'local' | 'refused'
 export const visitorHeader = 'x-keymaker-visitor'
 
 const loopback = new Set(['127.0.0.1', '::1'])
+const hopByHop = ['connection', 'keep-alive', 'upgrade', 'te', 'proxy-connection', 'transfer-encoding']
 
 const plain = (address: string) => address.replace(/^::ffff:/, '')
 
@@ -18,9 +19,15 @@ export function admissionOf(peer: string | undefined, proxies: ReadonlySet<strin
 }
 
 export function forwardedHeaders(headers: IncomingHttpHeaders, admission: Exclude<Admission, 'refused'>): IncomingHttpHeaders {
-  const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'x-forwarded-for' && name !== visitorHeader))
+  const kept = Object.fromEntries(Object.entries(endToEnd(headers)).filter(([name]) => name !== 'x-forwarded-for' && name !== visitorHeader))
   const visitor = admission === 'proxy' ? addressTheEdgeSaw(headers['x-forwarded-for']) : undefined
   return visitor === undefined ? kept : { ...kept, [visitorHeader]: visitor }
+}
+
+export function endToEnd(headers: IncomingHttpHeaders): IncomingHttpHeaders {
+  const named = typeof headers.connection === 'string' ? headers.connection.split(',').map((name) => name.trim().toLowerCase()) : []
+  const dropped = new Set([...hopByHop, ...named])
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !dropped.has(name)))
 }
 
 function addressTheEdgeSaw(forwardedFor: string | string[] | undefined): string | undefined {
