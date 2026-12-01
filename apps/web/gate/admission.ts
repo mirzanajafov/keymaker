@@ -30,7 +30,28 @@ function addressTheEdgeSaw(forwardedFor: string | string[] | undefined): string 
 
 const resolved = async (host: string) => (await lookup(host, { all: true })).map((entry) => entry.address)
 
-export async function proxiesOf(host: string, resolve: (host: string) => Promise<string[]> = resolved): Promise<ReadonlySet<string>> {
-  const addresses = await resolve(host).catch(() => [])
-  return new Set(addresses.map(plain))
+export class EdgeProxy {
+  private addresses: ReadonlySet<string> = new Set()
+  private readonly host: string
+  private readonly resolve: (host: string) => Promise<string[]>
+
+  constructor(host: string, resolve: (host: string) => Promise<string[]> = resolved) {
+    this.host = host
+    this.resolve = resolve
+  }
+
+  async lookUp(): Promise<void> {
+    const found = await this.resolve(this.host).then(
+      (addresses) => addresses.map(plain),
+      () => undefined,
+    )
+    if (found !== undefined) this.addresses = new Set(found)
+  }
+
+  async admit(peer: string | undefined): Promise<Admission> {
+    const admission = admissionOf(peer, this.addresses)
+    if (admission !== 'refused' || peer === undefined) return admission
+    await this.lookUp()
+    return admissionOf(peer, this.addresses)
+  }
 }

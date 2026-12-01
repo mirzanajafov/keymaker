@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { admissionOf, forwardedHeaders, proxiesOf, visitorHeader } from '../gate/admission.ts'
+import { admissionOf, EdgeProxy, forwardedHeaders, visitorHeader } from '../gate/admission.ts'
 
 const caddy = new Set(['172.21.0.4'])
+
+function resolving(...answers: (string[] | Error)[]): () => Promise<string[]> {
+  let next = 0
+  return () => {
+    const answer = answers[Math.min(next, answers.length - 1)] ?? []
+    next += 1
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer)
+  }
+}
 
 describe("the gate in front of the demo's pages", () => {
   it('lets the edge proxy through with its X-Forwarded-For, the container itself through without one, and refuses anyone else', () => {
@@ -27,8 +36,26 @@ describe("the gate in front of the demo's pages", () => {
     expect(forwardedHeaders({ [visitorHeader]: '198.51.100.7' }, 'proxy')).toEqual({})
   })
 
-  it("reads the proxy's addresses by its name, and trusts nobody when the name doesn't resolve", async () => {
-    expect(await proxiesOf('edge-caddy', () => Promise.resolve(['::ffff:172.21.0.4']))).toEqual(new Set(['172.21.0.4']))
-    expect(await proxiesOf('edge-caddy', () => Promise.reject(new Error('no such host')))).toEqual(new Set())
+  it("trusts nobody until the proxy's name resolves, and loopback all along", async () => {
+    const edge = new EdgeProxy('edge-caddy', resolving(new Error('no such host')))
+
+    expect(await edge.admit('172.21.0.4')).toBe('refused')
+    expect(await edge.admit('127.0.0.1')).toBe('local')
+  })
+
+  it('keeps the addresses it last resolved when a lookup fails, so one failed lookup refuses no one', async () => {
+    const edge = new EdgeProxy('edge-caddy', resolving(['::ffff:172.21.0.4'], new Error('timed out')))
+    await edge.lookUp()
+    await edge.lookUp()
+
+    expect(await edge.admit('172.21.0.4')).toBe('proxy')
+  })
+
+  it('looks the name up again before refusing a peer it does not know, so a recreated proxy is let in at once', async () => {
+    const edge = new EdgeProxy('edge-caddy', resolving(['172.21.0.4'], ['172.21.0.5']))
+    await edge.lookUp()
+
+    expect(await edge.admit('172.21.0.5')).toBe('proxy')
+    expect(await edge.admit('172.21.0.9')).toBe('refused')
   })
 })
