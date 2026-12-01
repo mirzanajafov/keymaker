@@ -100,7 +100,7 @@ function Panel({ document, sharing }: { document: string; sharing: DocumentShari
         <h2>Folder</h2>
         <ActionForm action={moveDocument} notices={notices} className="change">
           <input type="hidden" name="document" value={document} />
-          <select name="folder" aria-label="Folder" defaultValue={sharing.folder ?? ''}>
+          <select key={sharing.folder ?? ''} name="folder" aria-label="Folder" defaultValue={sharing.folder ?? ''}>
             <option value="">No folder</option>
             {sharing.folders.map((folder) => (
               <option key={folder} value={folder}>
