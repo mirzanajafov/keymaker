@@ -6,23 +6,22 @@ import { SandboxesBusy } from '../server/sandboxes.ts'
 import { isPerson } from '../server/seed.ts'
 import { sessionToken, startSession } from '../server/session.ts'
 
-async function unlessBusy(work: () => Promise<void>): Promise<void> {
+async function busyOrHome(work: () => Promise<void>): Promise<boolean> {
   try {
     await work()
   } catch (error) {
-    if (error instanceof SandboxesBusy) redirect('/?busy')
+    if (error instanceof SandboxesBusy) return true
     throw error
   }
+  redirect('/')
 }
 
-export async function openSandbox(): Promise<void> {
+export async function openSandbox(): Promise<boolean> {
   const token = await sessionToken()
-  if (token === undefined || (await demoSandboxes().ofSession(token)) === undefined) {
-    await unlessBusy(async () => {
-      await startSession(await demoSandboxes().open())
-    })
-  }
-  redirect('/')
+  if (token !== undefined && (await demoSandboxes().ofSession(token)) !== undefined) redirect('/')
+  return busyOrHome(async () => {
+    await startSession(await demoSandboxes().open())
+  })
 }
 
 export async function actAs(form: FormData): Promise<void> {
@@ -37,10 +36,9 @@ async function sessionAfterReset(token: string | undefined): Promise<string> {
   return demoSandboxes().open()
 }
 
-export async function resetSandbox(): Promise<void> {
+export async function resetSandbox(): Promise<boolean> {
   const token = await sessionToken()
-  await unlessBusy(async () => {
+  return busyOrHome(async () => {
     await startSession(await sessionAfterReset(token))
   })
-  redirect('/')
 }

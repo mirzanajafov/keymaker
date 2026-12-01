@@ -3,13 +3,11 @@ import { idleLimitSeconds, lifeLimitSeconds } from '../server/sandboxes.ts'
 import { sessionToken } from '../server/session.ts'
 import { openSandbox } from './actions.ts'
 import { Bar } from './bar.tsx'
+import { SandboxForm } from './sandbox-form.tsx'
 
 export const dynamic = 'force-dynamic'
 
-const busyNotice = <p className="notice">The demo is busy right now. Try again in a moment.</p>
-
-export default async function FrontPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const busy = (await searchParams).busy !== undefined
+export default async function FrontPage() {
   const token = await sessionToken()
   const sandbox = token === undefined ? undefined : await demoSandboxes().ofSession(token)
 
@@ -25,16 +23,13 @@ export default async function FrontPage({ searchParams }: { searchParams: Promis
           In a sandbox of your own you share and revoke documents in a small company, see the walk behind every answer, and replay the race that an app loses
           when it skips the consistency token.
         </p>
-        {busy && busyNotice}
         {token !== undefined && (
           <p className="notice">
             Your last sandbox has ended. It went quiet for {String(idleLimitSeconds / 3600)} hours, reached {String(lifeLimitSeconds / 3600)} hours, or made
             room for another visitor.
           </p>
         )}
-        <form action={openSandbox}>
-          <button type="submit">Open a sandbox</button>
-        </form>
+        <SandboxForm action={openSandbox} label="Open a sandbox" />
       </main>
     )
   }
@@ -43,7 +38,6 @@ export default async function FrontPage({ searchParams }: { searchParams: Promis
     <>
       <Bar sandbox={sandbox} now={new Date()} />
       <main>
-        {busy && busyNotice}
         <h1>Your company</h1>
         <p>
           Four people work here. Alice owns the plans folder, and plans-2027 sits inside it. Bob is in eng-backend, a group inside eng, and Charlie is in eng.

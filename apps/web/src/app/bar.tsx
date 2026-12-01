@@ -1,6 +1,7 @@
 import { idleLimitSeconds, lifeLimitSeconds, type Sandbox } from '../server/sandboxes.ts'
 import { type Person, people } from '../server/seed.ts'
 import { actAs, resetSandbox } from './actions.ts'
+import { SandboxForm } from './sandbox-form.tsx'
 
 const names: Record<Person, string> = { alice: 'Alice', bob: 'Bob', charlie: 'Charlie', dana: 'Dana' }
 
@@ -24,11 +25,7 @@ export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
       <p className="lasts">
         This sandbox ends after {String(idleLimitSeconds / 3600)} hours without a request, and in {hoursAndMinutes(lifeLeft)} at the latest.
       </p>
-      <form action={resetSandbox}>
-        <button type="submit" className="quiet">
-          Reset sandbox
-        </button>
-      </form>
+      <SandboxForm action={resetSandbox} label="Reset sandbox" className="quiet" />
     </header>
   )
 }
