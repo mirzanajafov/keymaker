@@ -20,7 +20,8 @@ function Versions({ versions }: { versions: Version[] }) {
       <ol reversed>
         {versions.map((version) => (
           <li key={version.number}>
-            Version {version.number} by {personNames[version.author]}, at revision {String(decodeZookie(version.zookie).revision)}, zookie <code>{version.zookie}</code>
+            Version {version.number} by {personNames[version.author]}, at revision {String(decodeZookie(version.zookie).revision)}, zookie{' '}
+            <code>{version.zookie}</code>
           </li>
         ))}
       </ol>
