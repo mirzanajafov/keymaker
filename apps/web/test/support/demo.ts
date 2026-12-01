@@ -6,16 +6,18 @@ import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { onTestFinished } from 'vitest'
 import { Documents } from '../../src/server/documents.ts'
+import { Groups } from '../../src/server/groups.ts'
 import { Keymaker } from '../../src/server/keymaker.ts'
 import { migrateDemo } from '../../src/server/migrations.ts'
-import { Sandboxes } from '../../src/server/sandboxes.ts'
-import { seedObjects } from '../../src/server/seed.ts'
+import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
+import { type Person, seedObjects } from '../../src/server/seed.ts'
 
 const demoMigrations = fileURLToPath(new URL('../../migrations/', import.meta.url))
 
 export interface Demo {
   sandboxes: Sandboxes
   documents: Documents
+  groups: Groups
   keymaker: Keymaker
   url: string
   pool: pg.Pool
@@ -32,8 +34,25 @@ export async function aDemo(liveLimit?: number): Promise<Demo> {
   const keymaker = new Keymaker(keymakerUrl, serviceToken)
   const pool = new pg.Pool({ connectionString: url })
   onTestFinished(() => pool.end())
-  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), documents: new Documents(pool, keymaker), keymaker, url, pool, keymakerUrl }
+  return {
+    sandboxes: new Sandboxes(pool, keymaker, liveLimit),
+    documents: new Documents(pool, keymaker),
+    groups: new Groups(pool, keymaker),
+    keymaker,
+    url,
+    pool,
+    keymakerUrl,
+  }
 }
+
+export async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
+  const token = await demo.sandboxes.open()
+  const sandbox = await demo.sandboxes.ofSession(token)
+  if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+  return { token, sandbox }
+}
+
+export const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
 
 export async function aMinutePasses(url: string): Promise<void> {
   await queryRows(

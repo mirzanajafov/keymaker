@@ -4,19 +4,9 @@ import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Documents } from '../src/server/documents.ts'
 import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
-import type { Sandbox } from '../src/server/sandboxes.ts'
 import { type Person, seedDocuments } from '../src/server/seed.ts'
 import { noteWrite } from '../src/server/written.ts'
-import { aDemo, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
-
-async function aSandbox(demo: Demo): Promise<{ token: string; sandbox: Sandbox }> {
-  const token = await demo.sandboxes.open()
-  const sandbox = await demo.sandboxes.ofSession(token)
-  if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
-  return { token, sandbox }
-}
-
-const acting = (sandbox: Sandbox, actingAs: Person): Sandbox => ({ ...sandbox, actingAs })
+import { acting, aDemo, aSandbox, type Demo, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
 
