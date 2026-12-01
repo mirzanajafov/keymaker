@@ -32,11 +32,15 @@ export async function actAs(form: FormData): Promise<void> {
   redirect('/')
 }
 
+async function sessionAfterReset(token: string | undefined): Promise<string> {
+  if (token !== undefined && (await demoSandboxes().reset(token))) return token
+  return demoSandboxes().open()
+}
+
 export async function resetSandbox(): Promise<void> {
   const token = await sessionToken()
   await unlessBusy(async () => {
-    if (token !== undefined) await demoSandboxes().reset(token)
-    await startSession(token ?? (await demoSandboxes().open()))
+    await startSession(await sessionAfterReset(token))
   })
   redirect('/')
 }

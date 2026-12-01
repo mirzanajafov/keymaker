@@ -339,6 +339,14 @@ describe("the demo's sandboxes", () => {
     expect(await sandboxes.ofSession(resetting)).toBeDefined()
   })
 
+  it('never makes a session out of a token it did not issue', async () => {
+    const { sandboxes, url } = await aDemo()
+
+    expect(await sandboxes.reset('a-token-an-attacker-planted')).toBe(false)
+    expect(await sandboxes.ofSession('a-token-an-attacker-planted')).toBeUndefined()
+    expect(await queryRows(url, 'SELECT count(*)::int AS made FROM demo.sandboxes')).toEqual([{ made: 0 }])
+  })
+
   it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
     const { sandboxes, url } = await aDemo(1)
     const evicted = await sandboxes.open()

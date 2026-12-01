@@ -48,20 +48,19 @@ export class Sandboxes {
     return token
   }
 
-  async reset(token: string): Promise<void> {
+  async reset(token: string): Promise<boolean> {
     const id = newSandboxId()
-    await this.underLock(async (client) => {
-      await client.query(
-        'UPDATE demo.sandboxes SET ended_at = now() WHERE ended_at IS NULL AND id = (SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1)',
-        [hashOf(token)],
-      )
+    const known = await this.underLock(async (client) => {
+      const { rows } = await client.query<{ sandbox_id: string }>('SELECT sandbox_id FROM demo.sessions WHERE token_hash = $1', [hashOf(token)])
+      const [session] = rows
+      if (session === undefined) return false
+      await client.query('UPDATE demo.sandboxes SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [session.sandbox_id])
       await this.add(client, id)
-      await client.query(
-        'INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET sandbox_id = excluded.sandbox_id',
-        [hashOf(token), id],
-      )
+      await client.query('UPDATE demo.sessions SET sandbox_id = $2 WHERE token_hash = $1', [hashOf(token), id])
+      return true
     })
-    await this.seed(id)
+    if (known) await this.seed(id)
+    return known
   }
 
   async ofSession(token: string): Promise<Sandbox | undefined> {

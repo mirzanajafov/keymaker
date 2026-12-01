@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { lifeLimitSeconds } from './sandboxes.ts'
 
-const sessionCookie = 'keymaker_session'
+export const sessionCookie = '__Host-keymaker_session'
 
 export const sessionCookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: lifeLimitSeconds } as const
 
