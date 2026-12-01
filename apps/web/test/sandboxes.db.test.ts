@@ -1,29 +1,11 @@
-import { fileURLToPath } from 'node:url'
-import { createApp } from '@keymaker/service/bootstrap'
-import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
-import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
+import { serviceToken } from '@keymaker/service/test-support/apps'
 import { queryRows } from '@keymaker/test-support/databases'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
-import { migrateDemo } from '../src/server/migrations.ts'
 import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
-import { seedObjects, seedTuples } from '../src/server/seed.ts'
-
-const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
-
-async function aDemo(liveLimit?: number): Promise<{ sandboxes: Sandboxes; keymaker: Keymaker; url: string; pool: pg.Pool; keymakerUrl: string }> {
-  const url = await aMigratedDatabase()
-  await migrateDemo(url, demoMigrations)
-  const app = await createApp(aConfig(url))
-  onTestFinished(() => app.close())
-  await app.listen({ port: 0, host: '127.0.0.1' })
-  const keymakerUrl = await app.getUrl()
-  const keymaker = new Keymaker(keymakerUrl, serviceToken)
-  const pool = new pg.Pool({ connectionString: url })
-  onTestFinished(() => pool.end())
-  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), keymaker, url, pool, keymakerUrl }
-}
+import { seedTuples } from '../src/server/seed.ts'
+import { aDemo, aMinutePasses, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
 
 class LosingTheAnswer extends Keymaker {
   override async write(updates: readonly TupleUpdate[]): Promise<string> {
@@ -61,28 +43,6 @@ class SeedingWhile extends Keymaker {
     await this.meanwhile()
     return super.write(updates)
   }
-}
-
-async function aMinutePasses(url: string): Promise<void> {
-  await queryRows(
-    url,
-    "UPDATE demo.sandboxes SET created_at = created_at - interval '61 seconds', last_request_at = last_request_at - interval '61 seconds', ended_at = ended_at - interval '61 seconds'",
-  )
-}
-
-async function sweepOverTwoMinutes(sandboxes: Sandboxes, url: string): Promise<Error[]> {
-  await aMinutePasses(url)
-  const marking = await sandboxes.sweep()
-  await aMinutePasses(url)
-  return [...marking, ...(await sandboxes.sweep())]
-}
-
-async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
-  return (await Promise.all(seedObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
-}
-
-async function idleFor(url: string, sandbox: string, interval: string): Promise<void> {
-  await queryRows(url, `UPDATE demo.sandboxes SET last_request_at = now() - interval '${interval}' WHERE id = '${sandbox}'`)
 }
 
 describe("the demo's sandboxes", () => {
