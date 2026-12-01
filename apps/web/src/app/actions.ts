@@ -6,8 +6,9 @@ import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoDocuments, demoSandboxes } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
-import { documentNameOf, type Saved, type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
+import { type Saved, type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
+import { nameOf } from '../server/names.ts'
 import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/seed.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
@@ -47,7 +48,7 @@ export async function saveVersion(_refusal: SaveRefusal | undefined, form: FormD
   if (sandbox === undefined) redirect('/')
   const submitted = form.get('body')
   const refuse = (notice: SaveNotice): SaveRefusal => ({ notice, body: typeof submitted === 'string' ? submitted : '' })
-  const name = documentNameOf(form.get('document'))
+  const name = nameOf(form.get('document'))
   const body = versionBodyOf(submitted)
   if (name === undefined || body === undefined) return refuse('invalid')
   let saved: Saved

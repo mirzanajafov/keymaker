@@ -1,5 +1,6 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
+import { subjectIn } from './names.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { isPerson, type Person } from './seed.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
@@ -60,11 +61,6 @@ interface OpenedRow extends VersionRow {
 }
 
 export const longestBody = 4000
-const documentName = /^[a-z0-9-]{1,40}$/
-
-export function documentNameOf(value: unknown): string | undefined {
-  return typeof value === 'string' && documentName.test(value) ? value : undefined
-}
 
 export function versionBodyOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -74,10 +70,10 @@ export function versionBodyOf(value: unknown): string | undefined {
   return fits ? body : undefined
 }
 
-const subjectOf = (reader: Reader): string => `user:${reader.id}/${reader.actingAs}`
+const readerSubject = (reader: Reader): string => subjectIn(reader.id, { type: 'user', person: reader.actingAs })
 
 function question(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
-  return { resource: `document:${reader.id}/${document}`, permission, subject: subjectOf(reader) }
+  return { resource: `document:${reader.id}/${document}`, permission, subject: readerSubject(reader) }
 }
 
 function namesIn(reader: Reader, ids: readonly string[]): string[] {
@@ -99,7 +95,7 @@ export class Documents {
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
     const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
     const lookUp = async (permission: 'view' | 'edit'): Promise<string[]> =>
-      namesIn(reader, await this.keymaker.lookupResources('document', permission, subjectOf(reader), asFreshAsItsWrites))
+      namesIn(reader, await this.keymaker.lookupResources('document', permission, readerSubject(reader), asFreshAsItsWrites))
     const [viewable, editable] = await Promise.all([lookUp('view'), lookUp('edit')])
     const { rows } = await this.pool.query<DocumentRow>(
       'SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = ANY($2) ORDER BY folder NULLS LAST, title',
