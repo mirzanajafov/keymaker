@@ -68,8 +68,8 @@ describe("the demo's documents", () => {
     const listed = async (person: Person) =>
       (await demo.documents.sharedWith(acting(sandbox, person))).map(({ name, folder, canEdit }) => `${folder ?? '-'}/${name}${canEdit ? ' (can edit)' : ''}`)
 
-    expect(await listed('alice')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap (can edit)'])
-    expect(await listed('bob')).toEqual(['plans/budget', 'plans-2027/roadmap', '-/notes'])
+    expect(await listed('alice')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap (can edit)', '-/race (can edit)'])
+    expect(await listed('bob')).toEqual(['plans/budget', 'plans-2027/roadmap', '-/notes', '-/race'])
     expect(await listed('charlie')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap'])
     expect(await listed('dana')).toEqual(['plans-2027/roadmap', '-/notes (can edit)'])
   })

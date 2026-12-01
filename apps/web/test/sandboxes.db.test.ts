@@ -69,14 +69,16 @@ describe("the demo's sandboxes", () => {
     expect(documents.rows).toEqual([
       { name: 'budget', title: 'Budget', folder: 'plans' },
       { name: 'notes', title: 'Notes', folder: null },
+      { name: 'race', title: 'Race', folder: null },
       { name: 'roadmap', title: 'Roadmap', folder: 'plans-2027' },
     ])
     expect(versions.rows.map(({ document, number, author }) => ({ document, number, author }))).toEqual([
       { document: 'budget', number: 1, author: 'charlie' },
       { document: 'notes', number: 1, author: 'dana' },
+      { document: 'race', number: 1, author: 'alice' },
       { document: 'roadmap', number: 1, author: 'alice' },
     ])
-    expect(versions.rows.map((version) => version.zookie)).toEqual([sandbox.writtenAt, sandbox.writtenAt, sandbox.writtenAt])
+    expect(versions.rows.map((version) => version.zookie)).toEqual(new Array<string>(4).fill(sandbox.writtenAt))
   })
 
   it("keeps the zookie of the sandbox's newest write, so a write whose answer comes late never moves it back", async () => {

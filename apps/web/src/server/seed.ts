@@ -67,6 +67,17 @@ const company: readonly SeedObject[] = [
     author: 'dana',
     body: "Dana's own notes, in no folder. Bob can read them as a viewer, and nobody else can.",
   },
+  {
+    type: 'document',
+    name: 'race',
+    grants: [
+      ['owner', 'user:alice'],
+      ['viewer', 'user:bob'],
+    ],
+    title: 'Race',
+    author: 'alice',
+    body: "The race's own document, in no folder. Each play removes Bob, saves a secret version here and opens it as Bob, with its zookie and without.",
+  },
 ]
 
 export function seedObjects(sandbox: string): ObjectFilter[] {
