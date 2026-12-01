@@ -7,7 +7,7 @@ lab=ci
 . tools/lab.sh
 k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
 commit=$(git rev-parse HEAD)
-lab_containers="$run-checks $run-k6 $run-keymaker $run-web"
+lab_containers="$run-checks $run-k6 $run-keymaker $run-web $run-edge"
 lab_images="keymaker:$run keymaker-web:$run"
 docker volume create --label keymaker-ci "$run" > /dev/null
 
@@ -93,4 +93,8 @@ timeout 5 docker exec "$run-web" node -e \
 timeout 5 docker exec "$run-keymaker" node -e \
   "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image served a peer that is not the edge proxy' "$run-web"
-echo "the web image serves its front page from loopback, names no visitor for it whatever its headers say, and refuses any other peer"
+docker run -d --init --label keymaker-ci --name "$run-edge" --network "$run" --network-alias edge-caddy "$node_image" sleep 600 > /dev/null
+timeout 10 docker exec "$run-edge" node -e \
+  "fetch('http://$run-web:3161/api/health', { headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.9' }, signal: AbortSignal.timeout(5000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === '203.0.113.9' ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1 || failed 'the web image did not pass the address edge-caddy saw on to Next' "$run-web"
+echo "the web image serves its front page from loopback, names no visitor for it whatever its headers say, refuses any other peer, and passes the address edge-caddy saw on to Next"
