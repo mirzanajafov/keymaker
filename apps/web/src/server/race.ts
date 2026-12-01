@@ -8,7 +8,7 @@ import { type ShownWalk, shownWalkOf } from './trace.ts'
 import { inTransaction } from './transaction.ts'
 import { noteWrite } from './written.ts'
 
-export const raceDocument = 'race'
+const raceDocument = 'race'
 
 export const raceSecret = 'The secret: the board approved the acquisition, and it is announced on Friday. Bob was removed so he would not read this.'
 
