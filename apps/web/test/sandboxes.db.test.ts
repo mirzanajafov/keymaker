@@ -347,15 +347,16 @@ describe("the demo's sandboxes", () => {
     expect((await sandboxes.ofSession(token))?.id).toBe(before?.id)
   })
 
-  it('answers that it does not know the session when the sweeper removed its sandbox while the replacement was seeded', async () => {
+  it('ends the replacement and answers that it does not know the session when the sweeper removed its sandbox while the replacement was seeded', async () => {
     const { sandboxes, pool, keymakerUrl, url } = await aDemo()
     const token = await sandboxes.open()
     const old = await sandboxes.ofSession(token)
     if (old === undefined) throw new Error('a new session should reach its sandbox')
-    const sweptMeanwhile = new Sandboxes(pool, new SeedingWhile(keymakerUrl, () => queryRows(url, `DELETE FROM demo.sandboxes WHERE id = '${old.id}'`)))
+    const sweptMeanwhile = new Sandboxes(pool, new SeedingWhile(keymakerUrl, () => pool.query('DELETE FROM demo.sandboxes WHERE id = $1', [old.id])))
 
     expect(await sweptMeanwhile.reset(token)).toBe(false)
     expect(await sandboxes.ofSession(token)).toBeUndefined()
+    expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes WHERE ended_at IS NULL')).toEqual([{ live: 0 }])
   })
 
   it('never makes a session out of a token it did not issue', async () => {

@@ -59,8 +59,11 @@ export class Sandboxes {
     await this.seed(id)
     return this.underLock(async (client) => {
       const replaced = await this.sandboxOfSession(client, token)
-      if (replaced === undefined) return false
-      await client.query('UPDATE demo.sandboxes SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [replaced])
+      if (replaced === undefined) {
+        await this.end(client, id)
+        return false
+      }
+      await this.end(client, replaced)
       await client.query('UPDATE demo.sessions SET sandbox_id = $2 WHERE token_hash = $1', [hashOf(token), id])
       return true
     })
@@ -136,6 +139,10 @@ export class Sandboxes {
       'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
       [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
     )
+  }
+
+  private async end(client: pg.PoolClient, id: string): Promise<void> {
+    await client.query('UPDATE demo.sandboxes SET ended_at = now() WHERE id = $1 AND ended_at IS NULL', [id])
   }
 
   private async sandboxOfSession(client: pg.PoolClient, token: string): Promise<string | undefined> {
