@@ -1,6 +1,6 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
 import { describe, expect, it } from 'vitest'
-import { type ExpandNode, Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
+import { type CheckAnswer, type ExpandNode, Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { type DocumentSharing, Sharing } from '../src/server/sharing.ts'
 import { acting, aDemo, afterItsWrites, aSandbox, type Demo, RefusingWrites, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
@@ -20,25 +20,31 @@ class HoldingItsFirstWrite extends Keymaker {
   }
 }
 
-class WritingBetweenExpandAndRead extends Keymaker {
-  private readonly written = Promise.withResolvers<undefined>()
+class WritingAroundExpand extends Keymaker {
+  private readonly expanded = Promise.withResolvers<undefined>()
 
   constructor(
     url: string,
-    private readonly between: TupleUpdate,
+    private readonly writes: { afterTheCheck: TupleUpdate; afterExpand: TupleUpdate },
   ) {
     super(url, serviceToken)
   }
 
+  override async check(...asked: Parameters<Keymaker['check']>): Promise<CheckAnswer> {
+    const answer = await super.check(...asked)
+    await this.write([this.writes.afterTheCheck])
+    return answer
+  }
+
   override async expand(...asked: Parameters<Keymaker['expand']>): Promise<ExpandNode> {
     const tree = await super.expand(...asked)
-    await this.write([this.between])
-    this.written.resolve(undefined)
+    await this.write([this.writes.afterExpand])
+    this.expanded.resolve(undefined)
     return tree
   }
 
   override async tuplesOn(...asked: Parameters<Keymaker['tuplesOn']>): Promise<Read> {
-    await this.written.promise
+    await this.expanded.promise
     return super.tuplesOn(...asked)
   }
 }
@@ -58,6 +64,15 @@ async function folderOf(demo: Demo, sandbox: string, document: string): Promise<
 }
 
 const bob = { type: 'user', person: 'bob' } as const
+const roadmapAccess = {
+  people: [
+    { person: 'alice', granted: ['the owner of plans'], banned: [] },
+    { person: 'bob', granted: ['through eng-backend, a member of eng, a viewer of plans'], banned: [] },
+    { person: 'charlie', granted: ['through eng, a viewer of plans'], banned: [] },
+    { person: 'dana', granted: ['through contractors, a viewer of plans'], banned: [] },
+  ],
+  notes: [],
+}
 const contractors = { type: 'group', group: 'contractors' } as const
 
 describe("the demo's sharing", () => {
@@ -67,15 +82,7 @@ describe("the demo's sharing", () => {
 
     const sharing = seenByAnEditor(await demo.sharing.of(acting(sandbox, 'alice'), 'roadmap'))
 
-    expect(sharing.access).toEqual({
-      people: [
-        { person: 'alice', granted: ['the owner of plans'], banned: [] },
-        { person: 'bob', granted: ['through eng-backend, a member of eng, a viewer of plans'], banned: [] },
-        { person: 'charlie', granted: ['through eng, a viewer of plans'], banned: [] },
-        { person: 'dana', granted: ['through contractors, a viewer of plans'], banned: [] },
-      ],
-      notes: [],
-    })
+    expect(sharing.access).toEqual(roadmapAccess)
     expect(sharing.tuples).toEqual([{ text: 'document:roadmap#folder@folder:plans-2027', grant: undefined }])
     expect([sharing.title, sharing.folder, sharing.folders, sharing.groups]).toEqual([
       'Roadmap',
@@ -85,17 +92,22 @@ describe("the demo's sharing", () => {
     ])
   })
 
-  it('shows who can view and the tuples from the snapshot of its edit check, though a ban lands between Expand and Read', async () => {
+  it('shows who can view and the tuples at the snapshot of its edit check, though one write lands before Expand and another before Read', async () => {
     const demo = await aDemo({ service: { quantumMs: 1 } })
     const { sandbox } = await aSandbox(demo)
-    const ban: TupleUpdate = { op: 'touch', tuple: `document:${sandbox.id}/roadmap#banned@user:${sandbox.id}/bob` }
-    const racing = new Sharing(demo.pool, new WritingBetweenExpandAndRead(demo.keymakerUrl, ban))
+    const onRoadmap = (relation: string, person: string): TupleUpdate => ({
+      op: 'touch',
+      tuple: `document:${sandbox.id}/roadmap#${relation}@user:${sandbox.id}/${person}`,
+    })
+    const writes = { afterTheCheck: onRoadmap('banned', 'bob'), afterExpand: onRoadmap('editor', 'charlie') }
+    const racing = new Sharing(demo.pool, new WritingAroundExpand(demo.keymakerUrl, writes))
 
     const sharing = seenByAnEditor(await racing.of(acting(sandbox, 'alice'), 'roadmap'))
 
-    const bobsAccess = sharing.access.people.find(({ person }) => person === 'bob')
-    expect([bobsAccess?.banned, sharing.tuples.map(({ text }) => text)]).toEqual([[], ['document:roadmap#folder@folder:plans-2027']])
-    expect((await demo.keymaker.tuplesOn({ objectType: 'document', objectId: `${sandbox.id}/roadmap` })).tuples).toContain(ban.tuple)
+    expect(sharing.access).toEqual(roadmapAccess)
+    expect(sharing.tuples.map(({ text }) => text)).toEqual(['document:roadmap#folder@folder:plans-2027'])
+    const { tuples } = await demo.keymaker.tuplesOn({ objectType: 'document', objectId: `${sandbox.id}/roadmap` })
+    expect(tuples).toEqual(expect.arrayContaining([writes.afterTheCheck.tuple, writes.afterExpand.tuple]))
   })
 
   it('refuses someone who cannot edit the document the sharing itself and every change to it, and writes nothing', async () => {
