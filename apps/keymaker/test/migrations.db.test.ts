@@ -152,17 +152,18 @@ describe('migrations', () => {
     expect(await appliedNames(url)).toEqual(['0001_create_folders.sql', '0002_add_plans.sql'])
   })
 
-  it('fails the start with a busy lock instead of waiting forever when another session holds the migration lock', async () => {
+  it("fails the start with a busy lock when another session holds the schema's migration lock, and lets another schema migrate", async () => {
     const url = await anEmptyDatabase()
     const directory = await aMigrationsDirectory({ '0001_create_folders.sql': createFolders })
     const holder = new pg.Client(url)
     await holder.connect()
     onTestFinished(() => holder.end())
-    await holder.query("SELECT pg_advisory_lock(hashtext('keymaker.migrations'))")
+    await holder.query("SELECT pg_advisory_lock(hashtext('public.schema_migrations'))")
 
     await expect(migrate(url, { directory, schema, lockWaitMs: 200 })).rejects.toThrow('the migration lock was busy for 200 ms')
 
     expect(await bookkeepingTable(url)).toBeNull()
+    expect(await migrate(url, { directory, schema: 'demo', lockWaitMs: 200 })).toEqual(['0001_create_folders.sql'])
   })
 
   it('keeps a ledger in each schema, so two apps migrate one database side by side and both run again cleanly', async () => {

@@ -50,9 +50,9 @@ function pendingMigrations(migrations: Migration[], applied: Map<string, string>
   return pending
 }
 
-async function takeLock(client: pg.Client, waitMs: number): Promise<void> {
+async function takeLock(client: pg.Client, schema: string, waitMs: number): Promise<void> {
   try {
-    await client.query("SELECT pg_advisory_lock(hashtext('keymaker.migrations'))")
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [`${schema}.schema_migrations`])
   } catch (error) {
     if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
       throw new Error(`the migration lock was busy for ${String(waitMs)} ms, so another process is still migrating this database`, { cause: error })
@@ -81,7 +81,7 @@ export async function migrate(databaseUrl: string, { directory, schema, lockWait
   const quotedSchema = client.escapeIdentifier(schema)
   const ledger = `${quotedSchema}.schema_migrations`
   try {
-    await takeLock(client, lockWaitMs)
+    await takeLock(client, schema, lockWaitMs)
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${quotedSchema}`)
     await client.query(`CREATE TABLE IF NOT EXISTS ${ledger} (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`)
     const { rows } = await client.query<{ name: string; checksum: string }>(`SELECT name, checksum FROM ${ledger}`)
