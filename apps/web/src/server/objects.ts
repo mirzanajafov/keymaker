@@ -8,7 +8,11 @@ export async function namesOf(pool: pg.Pool, sandbox: string, type: ObjectType):
     'SELECT object_id FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2 ORDER BY object_id',
     [sandbox, type],
   )
-  return rows.flatMap((row) => nameIn(sandbox, row.object_id) ?? [])
+  return rows.map((row) => {
+    const name = nameIn(sandbox, row.object_id)
+    if (name === undefined) throw new Error(`sandbox ${sandbox} registered ${row.object_id}, which is outside its prefix`)
+    return name
+  })
 }
 
 export async function isRegistered(pool: pg.Pool, sandbox: string, type: ObjectType, name: string): Promise<boolean> {

@@ -26,8 +26,9 @@ export function grantChangeOf(form: FormData): GrantChange | undefined {
   const op = opOf(form.get('op'))
   const relation = form.get('relation')
   const subject = subjectOf(form.get('subject'))
-  if (name === undefined || op === undefined || !isSharedRelation(relation) || subject === undefined) return undefined
-  return { document: name, op, grant: { relation, subject } }
+  return name === undefined || op === undefined || !isSharedRelation(relation) || subject === undefined
+    ? undefined
+    : { document: name, op, grant: { relation, subject } }
 }
 
 export function moveOf(form: FormData): Move | undefined {
