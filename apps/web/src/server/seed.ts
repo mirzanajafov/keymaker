@@ -11,8 +11,7 @@ export const personNames: Record<Person, string> = { alice: 'Alice', bob: 'Bob',
 type Grants = readonly (readonly [relation: string, subject: string])[]
 
 type SeedObject =
-  | { type: 'group' | 'folder'; name: string; grants: Grants }
-  | { type: 'document'; name: string; grants: Grants; title: string; author: Person; body: string }
+  { type: 'group' | 'folder'; name: string; grants: Grants } | { type: 'document'; name: string; grants: Grants; title: string; author: Person; body: string }
 
 export interface SeedDocument {
   name: string

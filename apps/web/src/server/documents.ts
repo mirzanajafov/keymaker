@@ -57,7 +57,8 @@ export function documentNameOf(value: unknown): string | undefined {
 export function versionBodyOf(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const body = value.replace(/\r\n?/g, '\n')
-  const fits = [...body].length <= longestBody && body.trim() !== '' && !body.includes('\0')
+  const codePoints = Array.from(body).length
+  const fits = codePoints <= longestBody && body.trim() !== '' && !body.includes('\0')
   return fits ? body : undefined
 }
 

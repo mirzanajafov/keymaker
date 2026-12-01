@@ -192,6 +192,6 @@ function isStrings(value: unknown): value is string[] {
 }
 
 function failureOf(answer: unknown): string {
-  if (isRecord(answer) && answer.code !== undefined && answer.message !== undefined) return `${String(answer.code)}, ${String(answer.message)}`
+  if (isRecord(answer) && typeof answer.code === 'string' && typeof answer.message === 'string') return `${answer.code}, ${answer.message}`
   return 'a body that is not a keymaker error'
 }

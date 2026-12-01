@@ -15,8 +15,8 @@ const acting = (sandbox: Sandbox, actingAs: Person): Pick<Sandbox, 'id' | 'actin
 
 const firstBody = (name: string): string | undefined => seedDocuments().find((document) => document.name === name)?.body
 
-async function rowsLeft(demo: Demo, sandbox: string): Promise<unknown[]> {
-  const { rows } = await demo.pool.query(
+async function rowsLeft(demo: Demo, sandbox: string): Promise<{ document: string }[]> {
+  const { rows } = await demo.pool.query<{ document: string }>(
     'SELECT document FROM demo.versions WHERE sandbox_id = $1 UNION ALL SELECT name FROM demo.documents WHERE sandbox_id = $1',
     [sandbox],
   )
