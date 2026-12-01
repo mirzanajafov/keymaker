@@ -1,9 +1,10 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
-import { describe, expect, it } from 'vitest'
+import pg from 'pg'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { type Group, Groups } from '../src/server/groups.ts'
 import { Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { shown } from '../src/server/names.ts'
-import { acting, aDemo, afterItsWrites, aSandbox, aSandboxOfThirtyGroups, idleFor, nesting, sweepOverTwoMinutes, teams, tuplesOf } from './support/demo.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, aSandboxOfThirtyGroups, type Demo, idleFor, nesting, sweepOverTwoMinutes, teams, tuplesOf } from './support/demo.ts'
 
 class WritingAfterItsFirstRead extends Keymaker {
   private readonly written = Promise.withResolvers<undefined>()
@@ -27,6 +28,13 @@ class WritingAfterItsFirstRead extends Keymaker {
     this.written.resolve(undefined)
     return read
   }
+}
+
+async function holdingGroupCaps(demo: Demo, sandbox: string): Promise<void> {
+  const holder = new pg.Client(demo.url)
+  await holder.connect()
+  onTestFinished(() => holder.end())
+  await holder.query("SELECT pg_advisory_lock(hashtext('demo.caps:' || $1))", [sandbox])
 }
 
 const listed = (groups: Group[]): string[] => groups.map(({ name, members }) => `${name}: ${members.map(shown).sort().join(', ')}`)
@@ -116,33 +124,47 @@ describe("the demo's groups", () => {
     }
   })
 
-  it('refuses a 31st group, even when two creates race for the 30th', async () => {
+  it('takes a 30th group and refuses a 31st', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
     for (const team of teams.slice(0, 26)) expect(await demo.groups.create(sandbox, team)).toBe('changed')
 
-    const racing = await Promise.all([demo.groups.create(sandbox, 'last-a'), demo.groups.create(sandbox, 'last-b')])
-
-    expect(racing.sort()).toEqual(['changed', 'groups-full'])
+    expect(await demo.groups.create(sandbox, 'the-thirtieth')).toBe('changed')
     expect(await demo.groups.create(sandbox, 'one-more')).toBe('groups-full')
     expect(await demo.groups.of(sandbox)).toHaveLength(30)
   })
 
-  it('refuses a 101st group inside a group, even when two adds race for the 100th, and still takes back one already there', async () => {
+  it('takes a 100th group inside a group and refuses a 101st, but still takes one already there and frees a place on removal', async () => {
     const demo = await aDemo()
     const sandbox = await aSandboxOfThirtyGroups(demo)
     const pairs = teams.flatMap((outer, place) => teams.slice(place + 1).map((inner) => [outer, inner] as const))
     await demo.keymaker.write(pairs.slice(0, 98).map(([outer, inner]): TupleUpdate => ({ op: 'touch', tuple: nesting(sandbox.id, outer, inner) })))
     const [firstHeld] = pairs
-    const [first, second, third] = pairs.slice(98)
-    if (firstHeld === undefined || first === undefined || second === undefined || third === undefined) throw new Error('27 teams give enough pairs')
+    const [hundredth, refused] = pairs.slice(98)
+    if (firstHeld === undefined || hundredth === undefined || refused === undefined) throw new Error('27 teams give enough pairs')
     const nest = ([outer, inner]: readonly [string, string], op: 'touch' | 'delete' = 'touch') =>
       demo.groups.change(sandbox, outer, op, { type: 'group', group: inner })
 
-    expect((await Promise.all([nest(first), nest(second)])).sort()).toEqual(['changed', 'nesting-full'])
-    expect(await nest(third)).toBe('nesting-full')
+    expect(await nest(hundredth)).toBe('changed')
+    expect(await nest(refused)).toBe('nesting-full')
     expect(await nest(firstHeld)).toBe('changed')
     expect(await nest(firstHeld, 'delete')).toBe('changed')
-    expect(await nest(third)).toBe('changed')
+    expect(await nest(refused)).toBe('changed')
+  })
+
+  it("answers busy at once, without a second connection waiting, while another change holds the sandbox's group caps", async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    await holdingGroupCaps(demo, sandbox.id)
+
+    const started = Date.now()
+    const outcomes = [
+      await demo.groups.create(sandbox, 'designers'),
+      await demo.groups.change(sandbox, 'eng-backend', 'touch', { type: 'group', group: 'contractors' }),
+    ]
+
+    expect(outcomes).toEqual(['busy', 'busy'])
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(await demo.groups.change(sandbox, 'contractors', 'touch', { type: 'user', person: 'bob' })).toBe('changed')
   })
 })

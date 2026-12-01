@@ -3,7 +3,8 @@ import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymake
 import { idIn, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
 import { isKnown, isRegistered, namesOf, register } from './objects.ts'
 import type { Sandbox } from './sandboxes.ts'
-import { inTransaction, isLockTimeout } from './transaction.ts'
+import { mostGroups, mostNestings } from './caps.ts'
+import { inTransaction } from './transaction.ts'
 import { noteWrite } from './written.ts'
 
 export interface Group {
@@ -15,21 +16,13 @@ export type GroupChange = 'changed' | 'invalid' | 'unknown' | 'exists' | 'groups
 
 type InSandbox = Pick<Sandbox, 'id' | 'writtenAt'>
 
-const mostGroups = 30
-const mostNestings = 100
-
 const groupObject = (sandbox: string, name: string): ObjectFilter => ({ objectType: 'group', objectId: idIn(sandbox, name) })
 
-async function underCapsLock<T>(pool: pg.Pool, sandbox: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T | 'busy'> {
-  try {
-    return await inTransaction(pool, async (client) => {
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('demo.caps:' || $1))", [sandbox])
-      return work(client)
-    })
-  } catch (error) {
-    if (isLockTimeout(error)) return 'busy'
-    throw error
-  }
+function holdingGroupCaps<T>(pool: pg.Pool, sandbox: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T | 'busy'> {
+  return inTransaction(pool, async (client): Promise<T | 'busy'> => {
+    const { rows } = await client.query<{ taken: boolean }>("SELECT pg_try_advisory_xact_lock(hashtext('demo.caps:' || $1)) AS taken", [sandbox])
+    return rows[0]?.taken === true ? work(client) : 'busy'
+  })
 }
 
 function memberOf(sandbox: string, tuple: string): Subject {
@@ -59,7 +52,7 @@ export class Groups {
   }
 
   create(sandbox: InSandbox, name: string): Promise<GroupChange> {
-    return underCapsLock(this.pool, sandbox.id, async (client): Promise<GroupChange> => {
+    return holdingGroupCaps(this.pool, sandbox.id, async (client): Promise<GroupChange> => {
       if ((await namesOf(client, sandbox.id, 'group')).length >= mostGroups) return 'groups-full'
       return (await register(client, sandbox.id, 'group', name)) ? 'changed' : 'exists'
     })
@@ -70,7 +63,7 @@ export class Groups {
     if (!(await isKnown(this.pool, sandbox.id, member))) return 'invalid'
     const update: TupleUpdate = { op, tuple: tupleIn(sandbox.id, 'group', group, 'member', subjectIn(sandbox.id, member)) }
     const nests = op === 'touch' && member.type === 'group'
-    const written = nests ? await underCapsLock(this.pool, sandbox.id, (client) => this.nest(client, sandbox.id, update)) : await this.write(update)
+    const written = nests ? await holdingGroupCaps(this.pool, sandbox.id, (client) => this.nest(client, sandbox.id, update)) : await this.write(update)
     if (typeof written === 'string') return written
     await noteWrite(this.pool, sandbox.id, written.writtenAt)
     return 'changed'

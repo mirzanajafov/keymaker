@@ -57,7 +57,10 @@ export const teams = Array.from({ length: 27 }, (_, place) => `team-${String(pla
 
 export async function aSandboxOfThirtyGroups(demo: Demo): Promise<Sandbox> {
   const { sandbox } = await aSandbox(demo)
-  for (const team of teams) await demo.groups.create(sandbox, team)
+  for (const team of teams) {
+    const created = await demo.groups.create(sandbox, team)
+    if (created !== 'changed') throw new Error(`creating group ${team} answered ${created}`)
+  }
   return sandbox
 }
 
