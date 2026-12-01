@@ -14,6 +14,8 @@ out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
 memory="${E8_MEMORY:-3g}"
+cgroup_memory_program=$(cat tools/cgroup-memory.awk)
+process_rss_program=$(cat tools/process-rss.awk)
 
 diagnosis=
 if [ -n "${E8_HEAP_SNAPSHOTS:-}" ]; then
@@ -27,31 +29,16 @@ lab_containers="$run-driver"
 if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
 driver_cgroup_memory() {
-  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null |
-    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }
-      $1 ~ /^(low|high|max|oom|oom_kill|oom_group_kill)$/ { printf "driver_events_%s=%s ", $1, $2 }'
+  docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null | awk "$cgroup_memory_program"
 }
 
 driver_process_rss() {
-  docker top "$run-driver" -o pid,rss,args 2> /dev/null |
-    awk 'NR > 1 {
-      label = $3
-      if (label ~ /(^|\/)node$/) {
-        for (field = 4; field <= NF; field++) {
-          if ($field == "--require" || $field == "-r") field++
-          else if ($field !~ /^-/) { label = $field; break }
-        }
-      }
-      sub(/.*\//, "", label)
-      gsub(/[^A-Za-z0-9.-]+/, "_", label)
-      gsub(/^_+|_+$/, "", label)
-      printf "process_%s_%s_rss_mib=%.0f ", $1, label, $2 / 1024
-    }'
+  docker top "$run-driver" -o pid,rss,args 2> /dev/null | awk "$process_rss_program"
 }
 
 (
   while docker inspect "$run-postgres" > /dev/null 2>&1; do
-    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
