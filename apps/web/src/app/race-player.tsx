@@ -1,15 +1,18 @@
 'use client'
 
 import { useActionState } from 'react'
-import type { Lane, Played, RaceNotice, RaceState } from '../server/race.ts'
+import type { Lane, Played } from '../server/race.ts'
 import { playRace } from './actions.ts'
-import { keymakerUnavailable } from './notices.ts'
+import { keymakerUnavailable, playNotices, type RaceNotice } from './notices.ts'
 import { Walk } from './walk.tsx'
+
+export type RaceState = { played: Played } | { notice: RaceNotice }
 
 const notices: Record<RaceNotice, string> = {
   unknown: 'This sandbox has no race document, since it is older than the race. Reset it to get one.',
   refused: 'Alice can no longer edit the race document, so the secret was not saved.',
   busy: 'Another play, or a change to the race document from another tab, is still running. Try again in a moment.',
+  ...playNotices,
   'keymaker-unavailable': keymakerUnavailable,
 }
 

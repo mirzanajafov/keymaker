@@ -1,29 +1,36 @@
 import { redirect } from 'next/navigation'
 import { demoGroups } from '../../server/demo.ts'
-import type { GroupNotice } from '../../server/groups.ts'
+import { pageLoads } from '../../server/limits.ts'
 import { shown, type Subject } from '../../server/names.ts'
 import { personNames } from '../../server/people.ts'
-import { currentSandbox } from '../../server/session.ts'
+import { currentSession } from '../../server/session.ts'
 import { ActionForm } from '../action-form.tsx'
 import { changeMembers, createGroup } from '../actions.ts'
 import { Bar } from '../bar.tsx'
-import { keymakerUnavailable } from '../notices.ts'
+import { type GroupNotice, groupsFull, keymakerUnavailable, nestingsFull, writeNotices } from '../notices.ts'
 import { SubjectOptions } from '../subject-options.tsx'
+import { TooManyPageLoads } from '../too-many-page-loads.tsx'
 
 export const dynamic = 'force-dynamic'
 
 const notices: Record<GroupNotice, string> = {
+  ...writeNotices,
   invalid: "A group's name is 1 to 40 lowercase letters, digits and dashes, and a member is a person or a group of this sandbox.",
   unknown: 'This group is no longer in your sandbox, perhaps after a reset in another tab.',
   exists: 'This sandbox already has a group by that name.',
+  'groups-full': groupsFull,
+  'nesting-full': nestingsFull,
+  busy: "Another change to this sandbox's groups is still running. Try again in a moment.",
   'keymaker-unavailable': keymakerUnavailable,
 }
 
 const labelOf = (member: Subject): string => (member.type === 'user' ? personNames[member.person] : `group ${member.group}`)
 
 export default async function GroupsPage() {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  if (pageLoads.take(session.key) === undefined) return <TooManyPageLoads sandbox={session.sandbox} />
+  const { sandbox } = session
   const groups = await demoGroups().of(sandbox)
   const names = groups.map(({ name }) => name)
 

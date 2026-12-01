@@ -24,10 +24,6 @@ export interface Played {
   withoutZookie: Lane
 }
 
-export type RaceNotice = Barred | 'keymaker-unavailable'
-
-export type RaceState = { played: Played } | { notice: RaceNotice }
-
 interface Written {
   before: string
   revoked: string
@@ -58,6 +54,7 @@ export class Race {
     const before = await this.restore(client, sandbox.id)
     const revoked = await this.keymaker.write([{ op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) }])
     const saved = await saveOn(client, this.keymaker, { ...sandbox, actingAs: 'alice' }, raceDocument, raceSecret)
+    if (saved === 'versions-full') throw new Error(`the race of sandbox ${sandbox.id} found its document full right after keeping only its first version`)
     return saved === 'refused' ? saved : { before, revoked, version: saved.zookie }
   }
 

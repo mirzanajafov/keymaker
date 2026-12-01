@@ -1,21 +1,24 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { demoSharing } from '../../../../server/demo.ts'
+import { pageLoads } from '../../../../server/limits.ts'
 import { nameOf, shown } from '../../../../server/names.ts'
 import { isPerson, personNames } from '../../../../server/people.ts'
 import type { PersonsAccess } from '../../../../server/reasons.ts'
-import { currentSandbox } from '../../../../server/session.ts'
-import { type DocumentSharing, sharedRelations, type SharingNotice } from '../../../../server/sharing.ts'
+import { currentSession } from '../../../../server/session.ts'
+import { type DocumentSharing, sharedRelations } from '../../../../server/sharing.ts'
 import { ActionForm } from '../../../action-form.tsx'
 import { changeSharing, moveDocument } from '../../../actions.ts'
 import { Bar } from '../../../bar.tsx'
-import { documentNotices } from '../../../notices.ts'
+import { documentNotices, type SharingNotice, writeNotices } from '../../../notices.ts'
 import { SubjectOptions } from '../../../subject-options.tsx'
+import { TooManyPageLoads } from '../../../too-many-page-loads.tsx'
 
 export const dynamic = 'force-dynamic'
 
 const notices: Record<SharingNotice, string> = {
   ...documentNotices,
+  ...writeNotices,
   invalid: 'Pick a relation and a person or group of this sandbox, or one of its folders.',
   'folder-refused': "The person you act as can't edit that folder, so can't move the document into it.",
 }
@@ -116,8 +119,10 @@ function Panel({ document, sharing }: { document: string; sharing: DocumentShari
 }
 
 export default async function SharingPage({ params }: { params: Promise<{ name: string }> }) {
-  const sandbox = await currentSandbox()
-  if (sandbox === undefined) redirect('/')
+  const session = await currentSession()
+  if (session === undefined) redirect('/')
+  if (pageLoads.take(session.key) === undefined) return <TooManyPageLoads sandbox={session.sandbox} />
+  const { sandbox } = session
   const name = nameOf((await params).name)
   const sharing = name === undefined ? 'unknown' : await demoSharing().of(sandbox, name)
   if (name === undefined || sharing === 'unknown') notFound()

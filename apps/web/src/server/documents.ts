@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import type { CheckAnswer, CheckQuestion, Consistency, Keymaker } from './keymaker.ts'
 import { nameIn, objectIn, personIn } from './names.ts'
+import { mostVersions } from './caps.ts'
 import { isPerson, type Person } from './people.ts'
 import type { Sandbox } from './sandboxes.ts'
 import { inTransaction, isLockTimeout } from './transaction.ts'
@@ -34,14 +35,7 @@ export interface OpenedDocument {
 
 export type Barred = 'unknown' | 'refused' | 'busy'
 
-export type Saved = 'saved' | Barred
-
-export type SaveNotice = 'invalid' | Barred | 'keymaker-unavailable'
-
-export interface SaveRefusal {
-  notice: SaveNotice
-  body: string
-}
+export type Saved = 'saved' | Barred | 'versions-full'
 
 export type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 
@@ -114,15 +108,22 @@ export function asEditor<T>(
   })
 }
 
-export async function saveOn(client: pg.PoolClient, keymaker: Keymaker, reader: Reader, name: string, body: string): Promise<{ zookie: string } | 'refused'> {
+export async function saveOn(
+  client: pg.PoolClient,
+  keymaker: Keymaker,
+  reader: Reader,
+  name: string,
+  body: string,
+): Promise<{ zookie: string } | 'refused' | 'versions-full'> {
   const edit = await editCheckOf(keymaker, reader, name)
   if (!edit.allowed) return 'refused'
-  await client.query(
+  const { rowCount } = await client.query(
     `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
-     SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
-    [reader.id, name, body, reader.actingAs, edit.checkedAt],
+     SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2
+     HAVING count(*) < $6`,
+    [reader.id, name, body, reader.actingAs, edit.checkedAt, mostVersions],
   )
-  return { zookie: edit.checkedAt }
+  return rowCount === 1 ? { zookie: edit.checkedAt } : 'versions-full'
 }
 
 function versionOf(row: VersionRow): Version {

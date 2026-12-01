@@ -1,11 +1,15 @@
 'use client'
 
 import { useActionState } from 'react'
-import type { SaveNotice } from '../server/documents.ts'
 import { saveVersion } from './actions.ts'
-import { documentNotices } from './notices.ts'
+import { documentNotices, type SaveNotice, versionsFull, writeNotices } from './notices.ts'
 
-const notices: Record<SaveNotice, string> = { ...documentNotices, invalid: 'A version is plain text of 1 to 4,000 characters.' }
+const notices: Record<SaveNotice, string> = {
+  ...documentNotices,
+  ...writeNotices,
+  invalid: 'A version is plain text of 1 to 4,000 characters.',
+  'versions-full': versionsFull,
+}
 
 export function VersionForm({ document, body }: { document: string; body: string }) {
   const [refusal, submit, pending] = useActionState(saveVersion, undefined)

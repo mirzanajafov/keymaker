@@ -3,7 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { type CheckAnswer, type ExpandNode, Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { seedTuples } from '../src/server/seed.ts'
 import { type DocumentSharing, Sharing } from '../src/server/sharing.ts'
-import { acting, aDemo, afterItsWrites, aSandbox, type Demo, HoldingItsFirstWrite, RefusingWrites, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
+import {
+  acting,
+  aDemo,
+  afterItsWrites,
+  aSandbox,
+  aSandboxOfThirtyGroups,
+  type Demo,
+  HoldingItsFirstWrite,
+  nesting,
+  RefusingWrites,
+  teams,
+  tuplesOf,
+  untilOneWaitsOnALockOr,
+} from './support/demo.ts'
 
 class WritingAroundExpand extends Keymaker {
   private readonly expanded = Promise.withResolvers<undefined>()
@@ -208,5 +221,20 @@ describe("the demo's sharing", () => {
 
     expect(sharing.access.notes).toEqual(["eng's member leads back to itself, so the walk cut it there"])
     expect(sharing.access.people.map(({ person }) => person)).toEqual(['alice', 'bob', 'charlie', 'dana'])
+  })
+
+  it('notes where Expand stopped at its cap on nine layers of three groups inside each other, instead of failing', async () => {
+    const demo = await aDemo()
+    const sandbox = await aSandboxOfThirtyGroups(demo)
+    const layers = Array.from({ length: 9 }, (_, layer) => teams.slice(layer * 3, layer * 3 + 3))
+    const outersOf = (layer: number): string[] => (layer === 0 ? ['eng'] : (layers[layer - 1] ?? []))
+    const edges = layers.flatMap((inner, layer) => outersOf(layer).flatMap((outer) => inner.map((team) => nesting(sandbox.id, outer, team))))
+    const writtenAt = await demo.keymaker.write(edges.map((tuple): TupleUpdate => ({ op: 'touch', tuple })))
+
+    const sharing = seenByAnEditor(await demo.sharing.of({ ...acting(sandbox, 'alice'), writtenAt }, 'roadmap'))
+
+    expect(edges).toHaveLength(75)
+    expect(sharing.access.notes.some((note) => note.endsWith("at Expand's cap"))).toBe(true)
+    expect(sharing.access.people.map(({ person }) => person)).toContain('alice')
   })
 })
