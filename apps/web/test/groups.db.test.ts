@@ -3,18 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { type Group, Groups } from '../src/server/groups.ts'
 import { Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { shown } from '../src/server/names.ts'
-import {
-  acting,
-  aDemo,
-  afterItsWrites,
-  aSandbox,
-  aSandboxOfThirtyGroups,
-  idleFor,
-  nesting,
-  sweepOverTwoMinutes,
-  teams,
-  tuplesOf,
-} from './support/demo.ts'
+import { acting, aDemo, afterItsWrites, aSandbox, aSandboxOfThirtyGroups, idleFor, nesting, sweepOverTwoMinutes, teams, tuplesOf } from './support/demo.ts'
 
 class WritingAfterItsFirstRead extends Keymaker {
   private readonly written = Promise.withResolvers<undefined>()
