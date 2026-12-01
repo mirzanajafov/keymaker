@@ -13,22 +13,26 @@ function sampled(...processes: string[]): string {
 }
 
 describe("e8.sh's resident memory per driver process", () => {
-  it("labels vitest's forked worker by its script, past the value of --require and the --conditions values", () => {
+  it("labels vitest's forked worker by its script, past the values of --require and --conditions", () => {
     const worker = `1184 385024 node --experimental-import-meta-resolve --require ${vitest}/suppress-warnings.cjs --conditions node --conditions development ${vitest}/dist/workers/forks.js`
 
     expect(sampled(worker)).toBe(' process_1184_forks.js_rss_mib=376')
   })
 
-  it('labels vitest itself by its script', () => {
-    const runner = `1136 237568 node ${vitest}/vitest.mjs run --project e8 proof/test/long-run.e8.test.ts --reporter=verbose`
-
-    expect(sampled(runner)).toBe(' process_1136_vitest.mjs_rss_mib=232')
+  it("labels pnpm's corepack shim by its script, not by a module named after it", () => {
+    expect(sampled('1069 122880 node /usr/local/bin/pnpm vitest run --config vitest.config.mjs')).toBe(' process_1069_pnpm_rss_mib=120')
   })
 
-  it('labels a node process that names no script file by its first argument past the flags', () => {
-    const pnpm = '1069 122880 node /usr/local/bin/pnpm vitest run --project e8 proof/test/long-run.e8.test.ts --reporter=verbose'
+  it('labels a TypeScript script past the value of --conditions', () => {
+    expect(sampled('2001 65536 node --conditions development proof/src/reverify.ts')).toBe(' process_2001_reverify.ts_rss_mib=64')
+  })
 
-    expect(sampled(pnpm)).toBe(' process_1069_pnpm_rss_mib=120')
+  it('labels a script past the loader --import names', () => {
+    expect(sampled('2002 65536 node --import ./loader.mjs main.ts')).toBe(' process_2002_main.ts_rss_mib=64')
+  })
+
+  it('skips a flag that carries its value after an equals sign', () => {
+    expect(sampled('2003 65536 node --require=/x/a.cjs /x/forks.js')).toBe(' process_2003_forks.js_rss_mib=64')
   })
 
   it('labels any other process by its command, and leaves nothing after the last one', () => {
