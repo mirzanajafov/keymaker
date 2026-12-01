@@ -7,7 +7,7 @@ interface CommentRule {
 }
 
 const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
-const generatedData = /^bench\/results\//
+const generatedDataFolder = 'bench/results/'
 const dataWithoutCommentSyntax = /\.(log|events)$/
 
 const rules: CommentRule[] = [
@@ -21,7 +21,7 @@ const rules: CommentRule[] = [
 export function findComments(path: string, text: string): string[] {
   const name = basename(path)
   if (lintedByEslint.test(name)) return []
-  if (generatedData.test(path) && dataWithoutCommentSyntax.test(name)) return []
+  if (path.startsWith(generatedDataFolder) && dataWithoutCommentSyntax.test(name)) return []
   if (name.endsWith('.json')) return jsonComments(text)
   if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))
