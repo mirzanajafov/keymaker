@@ -36,13 +36,6 @@ export type Barred = 'unknown' | 'refused' | 'busy'
 
 export type Saved = 'saved' | Barred
 
-export type SaveNotice = 'invalid' | Barred | 'keymaker-unavailable'
-
-export interface SaveRefusal {
-  notice: SaveNotice
-  body: string
-}
-
 export type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 
 interface DocumentRow {

@@ -1,9 +1,9 @@
 'use client'
 
 import { useActionState } from 'react'
-import type { Lane, Played, RaceNotice, RaceState } from '../server/race.ts'
+import type { Lane, Played } from '../server/race.ts'
 import { playRace } from './actions.ts'
-import { keymakerUnavailable } from './notices.ts'
+import { keymakerUnavailable, type RaceNotice, type RaceState } from './notices.ts'
 import { Walk } from './walk.tsx'
 
 const notices: Record<RaceNotice, string> = {

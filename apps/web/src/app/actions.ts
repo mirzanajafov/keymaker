@@ -6,16 +6,14 @@ import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoDocuments, demoGroups, demoRace, demoSandboxes, demoSharing } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
-import { type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/documents.ts'
+import { versionBodyOf } from '../server/documents.ts'
 import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
-import type { GroupNotice } from '../server/groups.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
 import { opens } from '../server/limits.ts'
 import { nameOf } from '../server/names.ts'
 import { isPerson } from '../server/people.ts'
-import type { RaceState } from '../server/race.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
-import type { SharingNotice } from '../server/sharing.ts'
+import type { GroupNotice, RaceState, SaveNotice, SaveRefusal, SharingNotice } from './notices.ts'
 
 const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), opens)
 

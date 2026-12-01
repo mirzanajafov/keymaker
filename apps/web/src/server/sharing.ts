@@ -33,8 +33,6 @@ export interface DocumentSharing {
 
 export type SharingChange = 'changed' | 'invalid' | 'folder-refused' | Barred
 
-export type SharingNotice = Exclude<SharingChange, 'changed'> | 'keymaker-unavailable'
-
 interface Written {
   writtenAt: string | undefined
 }

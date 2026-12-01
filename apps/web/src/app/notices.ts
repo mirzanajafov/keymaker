@@ -1,4 +1,22 @@
 import type { Barred } from '../server/documents.ts'
+import type { GroupChange } from '../server/groups.ts'
+import type { Played } from '../server/race.ts'
+import type { SharingChange } from '../server/sharing.ts'
+
+export type SaveNotice = 'invalid' | Barred | 'keymaker-unavailable'
+
+export interface SaveRefusal {
+  notice: SaveNotice
+  body: string
+}
+
+export type SharingNotice = Exclude<SharingChange, 'changed'> | 'keymaker-unavailable'
+
+export type GroupNotice = Exclude<GroupChange, 'changed'> | 'keymaker-unavailable'
+
+export type RaceNotice = Barred | 'keymaker-unavailable'
+
+export type RaceState = { played: Played } | { notice: RaceNotice }
 
 export const keymakerUnavailable = 'Keymaker is not answering right now. Try again in a moment.'
 

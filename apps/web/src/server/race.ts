@@ -24,10 +24,6 @@ export interface Played {
   withoutZookie: Lane
 }
 
-export type RaceNotice = Barred | 'keymaker-unavailable'
-
-export type RaceState = { played: Played } | { notice: RaceNotice }
-
 interface Written {
   before: string
   revoked: string

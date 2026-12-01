@@ -12,8 +12,6 @@ export interface Group {
 
 export type GroupChange = 'changed' | 'invalid' | 'unknown' | 'exists'
 
-export type GroupNotice = Exclude<GroupChange, 'changed'> | 'keymaker-unavailable'
-
 type InSandbox = Pick<Sandbox, 'id' | 'writtenAt'>
 
 function memberOf(sandbox: string, tuple: string): Subject {
