@@ -41,6 +41,10 @@ class HeldReads extends Keymaker {
   }
 }
 
+async function aMinutePasses(url: string): Promise<void> {
+  await queryRows(url, "UPDATE demo.sandboxes SET created_at = created_at - interval '61 seconds', last_request_at = last_request_at - interval '61 seconds'")
+}
+
 async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
   return (await Promise.all(seedObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
 }
@@ -115,6 +119,7 @@ describe("the demo's sandboxes", () => {
     const recent = await sandboxes.open()
     const idlestSandbox = await sandboxes.ofSession(idlest)
     if (idlestSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await aMinutePasses(url)
     await idleFor(url, idlestSandbox.id, '1 hour')
     const newest = await sandboxes.open()
 
@@ -132,6 +137,7 @@ describe("the demo's sandboxes", () => {
     const agedSandbox = await sandboxes.ofSession(aged)
     const idlerSandbox = await sandboxes.ofSession(idler)
     if (agedSandbox === undefined || idlerSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await aMinutePasses(url)
     await queryRows(url, `UPDATE demo.sandboxes SET created_at = now() - interval '24 hours 1 second' WHERE id = '${agedSandbox.id}'`)
     await idleFor(url, idlerSandbox.id, '1 hour')
 
@@ -149,6 +155,7 @@ describe("the demo's sandboxes", () => {
     const [failed] = await queryRows<{ id: string }>(url, 'SELECT id FROM demo.sandboxes')
     if (failed === undefined) throw new Error('the sandbox whose seed failed should keep its row')
     expect(await tuplesOf(keymaker, failed.id)).toEqual(seedTuples(failed.id).sort())
+    await aMinutePasses(url)
 
     await sandboxes.open()
 
@@ -161,6 +168,7 @@ describe("the demo's sandboxes", () => {
     const keymaker = new HeldReads(keymakerUrl, serviceToken)
     const sandboxes = new Sandboxes(pool, keymaker, 1)
     await sandboxes.open()
+    await aMinutePasses(url)
 
     const evicting = sandboxes.open()
     await vi.waitFor(async () => {
@@ -171,6 +179,20 @@ describe("the demo's sandboxes", () => {
     keymaker.held.resolve(undefined)
     await evicting
     expect(await queryRows(url, 'SELECT count(*)::int AS remaining FROM demo.sandboxes')).toEqual([{ remaining: 1 }])
+  })
+
+  it('never evicts a sandbox younger than a minute, and answers busy when every live one is that young', async () => {
+    const { sandboxes, url } = await aDemo(1)
+    const fresh = await sandboxes.open()
+
+    await expect(sandboxes.open()).rejects.toBeInstanceOf(SandboxesBusy)
+    expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes')).toEqual([{ live: 1 }])
+    expect(await sandboxes.ofSession(fresh)).toBeDefined()
+
+    await aMinutePasses(url)
+    await sandboxes.open()
+
+    expect(await sandboxes.ofSession(fresh)).toBeUndefined()
   })
 
   it('answers busy instead of waiting on a lock that stays taken', async () => {
@@ -229,9 +251,11 @@ describe("the demo's sandboxes", () => {
   })
 
   it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
-    const { sandboxes } = await aDemo(1)
+    const { sandboxes, url } = await aDemo(1)
     const evicted = await sandboxes.open()
+    await aMinutePasses(url)
     await sandboxes.open()
+    await aMinutePasses(url)
 
     await sandboxes.reset(evicted)
 

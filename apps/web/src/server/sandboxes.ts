@@ -14,6 +14,7 @@ export const idleLimitSeconds = 2 * 3600
 export const lifeLimitSeconds = 24 * 3600
 export const liveSandboxes = 300
 const noteRequestsEverySeconds = 60
+const evictableAfterSeconds = 60
 const sandboxesLock = 'demo.sandboxes'
 const lockWaitMs = 2000
 const lockNotAvailable = '55P03'
@@ -26,11 +27,7 @@ interface SandboxRow {
   stale: boolean
 }
 
-export class SandboxesBusy extends Error {
-  constructor(cause: unknown) {
-    super(`the sandboxes lock stayed taken for ${String(lockWaitMs)} ms`, { cause })
-  }
-}
+export class SandboxesBusy extends Error {}
 
 export const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
 
@@ -38,7 +35,9 @@ async function takeLock(client: pg.PoolClient): Promise<void> {
   try {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [sandboxesLock])
   } catch (error) {
-    if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) throw new SandboxesBusy(error)
+    if (error instanceof pg.DatabaseError && error.code === lockNotAvailable) {
+      throw new SandboxesBusy(`the sandboxes lock stayed taken for ${String(lockWaitMs)} ms`, { cause: error })
+    }
     throw error
   }
 }
@@ -106,12 +105,14 @@ export class Sandboxes {
       const { rows: ended } = await client.query<{ id: string }>(
         `UPDATE demo.sandboxes SET ended_at = now()
           WHERE id IN (
-            SELECT id FROM demo.sandboxes WHERE ended_at IS NULL
+            SELECT id FROM demo.sandboxes WHERE ended_at IS NULL AND created_at <= now() - make_interval(secs => $4)
              ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
              LIMIT $1)
           RETURNING id`,
-        [overLimit, idleLimitSeconds, lifeLimitSeconds],
+        [overLimit, idleLimitSeconds, lifeLimitSeconds, evictableAfterSeconds],
       )
+      if (ended.length < overLimit)
+        throw new SandboxesBusy(`the demo is full and too few of its sandboxes are older than ${String(evictableAfterSeconds)} s to make room`)
       await client.query('INSERT INTO demo.sandboxes (id) VALUES ($1)', [id])
       const objects = seedObjects(id)
       await client.query(
