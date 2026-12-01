@@ -23,13 +23,29 @@ class HoldingItsFirstCheck extends Keymaker {
   private holding = true
 
   override async check(...asked: Parameters<Keymaker['check']>): Promise<CheckAnswer> {
-    const answer = await super.check(...asked)
-    if (this.holding) {
-      this.holding = false
+    if (!this.holding) return super.check(...asked)
+    this.holding = false
+    try {
+      return await super.check(...asked)
+    } finally {
       this.checked.resolve(undefined)
       await this.released.promise
     }
-    return answer
+  }
+}
+
+async function untilASaveWaitsOnTheRowOr(demo: Demo, done: Promise<unknown>): Promise<void> {
+  let settled = false
+  const stop = () => {
+    settled = true
+  }
+  done.then(stop, stop)
+  while (!settled) {
+    const { rows } = await demo.pool.query<{ waiting: number }>(
+      "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    if ((rows[0]?.waiting ?? 0) > 0) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
 
@@ -119,6 +135,7 @@ describe("the demo's documents", () => {
     await holding.checked.promise
     await demo.keymaker.write([{ op: 'touch', tuple: `folder:${sandbox.id}/plans-2027#viewer@user:${sandbox.id}/charlie` }])
     const second = demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Checked second.')
+    await untilASaveWaitsOnTheRowOr(demo, second)
     holding.released.resolve(undefined)
 
     expect(await Promise.all([first, second])).toEqual(['saved', 'saved'])
