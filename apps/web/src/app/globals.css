@@ -210,3 +210,65 @@ textarea {
   color: var(--text);
   font: inherit;
 }
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+select,
+input {
+  max-width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+.change {
+  margin: 0.5rem 0 1rem;
+}
+
+.people,
+.tuples {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people > li,
+.tuples > li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tuples > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.reasons {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.reasons .banned {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.inline button {
+  padding: 0.25rem 0.7rem;
+}

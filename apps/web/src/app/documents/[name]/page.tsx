@@ -55,6 +55,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ name:
         ) : (
           <>
             <h1>{readable.title}</h1>
+            {readable.canEdit && (
+              <p>
+                <Link href={`/documents/${name}/sharing`}>Sharing</Link>
+              </p>
+            )}
             <p className="body">{readable.body}</p>
           </>
         )}
