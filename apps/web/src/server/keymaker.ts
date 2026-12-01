@@ -41,6 +41,19 @@ export interface CheckAnswer {
   trace: TraceNode | undefined
 }
 
+export type ExpandNode =
+  | { kind: 'union' | 'intersection'; children: ExpandNode[] }
+  | { kind: 'exclusion'; base: ExpandNode; subtracted: ExpandNode }
+  | { kind: 'relation'; object: string; relation: string; subjects: string[]; usersets: ExpandNode[]; truncated: boolean }
+  | { kind: 'permission'; object: string; permission: string; rewrite: ExpandNode }
+  | { kind: 'arrow'; tupleset: string; target: string; through: ExpandNode[]; truncated: boolean }
+  | { kind: 'cycle' | 'truncated'; object: string; relation: string }
+
+export interface Expansion {
+  tree: ExpandNode
+  truncated: boolean
+}
+
 interface Page {
   items: string[]
   cursor: string | null
@@ -65,8 +78,14 @@ export class Keymaker {
     throw new Error('keymaker answered a write without writtenAt')
   }
 
-  tuplesOn(filter: ObjectFilter): Promise<string[]> {
-    return this.everyPage('/v1/read', { filter }, { mode: 'fully_consistent' }, 'tuples')
+  tuplesOn(filter: ObjectFilter, consistency: Consistency = { mode: 'fully_consistent' }): Promise<string[]> {
+    return this.everyPage('/v1/read', { filter }, consistency, 'tuples')
+  }
+
+  async expand(resource: string, permission: string, consistency: Consistency): Promise<Expansion> {
+    const answer = await this.call('/v1/expand', { resource, permission, consistency })
+    if (isRecord(answer) && typeof answer.truncated === 'boolean') return { tree: expandNode(answer.tree), truncated: answer.truncated }
+    throw new Error('keymaker answered an expand without its tree')
   }
 
   lookupResources(resourceType: string, permission: string, subject: string, consistency: Consistency): Promise<string[]> {
@@ -151,28 +170,81 @@ function traceNode(value: unknown): TraceNode {
   return {
     type,
     relation,
-    objectIds: strings(value.objectIds),
-    allowed: strings(value.allowed),
-    direct: strings(value.direct),
-    cached: strings(value.cached),
-    joined: strings(value.joined),
-    readCached: strings(value.readCached),
-    readJoined: strings(value.readJoined),
+    objectIds: strings(value.objectIds, notATraceNode),
+    allowed: strings(value.allowed, notATraceNode),
+    direct: strings(value.direct, notATraceNode),
+    cached: strings(value.cached, notATraceNode),
+    joined: strings(value.joined, notATraceNode),
+    readCached: strings(value.readCached, notATraceNode),
+    readJoined: strings(value.readJoined, notATraceNode),
     index: coverage,
     cte,
-    cut: strings(value.cut),
+    cut: strings(value.cut, notATraceNode),
     children: children.map((child: unknown) => traceNode(child)),
     ms,
   }
 }
 
-function strings(value: unknown): string[] {
+function expandNode(value: unknown): ExpandNode {
+  if (!isRecord(value)) throw notAnExpandNode()
+  const nodes = (list: unknown): ExpandNode[] => {
+    if (!Array.isArray(list)) throw notAnExpandNode()
+    return list.map((item: unknown) => expandNode(item))
+  }
+  switch (value.kind) {
+    case 'union':
+    case 'intersection':
+      return { kind: value.kind, children: nodes(value.children) }
+    case 'exclusion':
+      return { kind: 'exclusion', base: expandNode(value.base), subtracted: expandNode(value.subtracted) }
+    case 'relation':
+      return {
+        kind: 'relation',
+        object: text(value.object, notAnExpandNode),
+        relation: text(value.relation, notAnExpandNode),
+        subjects: strings(value.subjects, notAnExpandNode),
+        usersets: nodes(value.usersets),
+        truncated: value.truncated === true,
+      }
+    case 'permission':
+      return {
+        kind: 'permission',
+        object: text(value.object, notAnExpandNode),
+        permission: text(value.permission, notAnExpandNode),
+        rewrite: expandNode(value.rewrite),
+      }
+    case 'arrow':
+      return {
+        kind: 'arrow',
+        tupleset: text(value.tupleset, notAnExpandNode),
+        target: text(value.target, notAnExpandNode),
+        through: nodes(value.through),
+        truncated: value.truncated === true,
+      }
+    case 'cycle':
+    case 'truncated':
+      return { kind: value.kind, object: text(value.object, notAnExpandNode), relation: text(value.relation, notAnExpandNode) }
+    default:
+      throw notAnExpandNode()
+  }
+}
+
+function strings(value: unknown, failure: () => Error): string[] {
   if (isStrings(value)) return value
-  throw notATraceNode()
+  throw failure()
+}
+
+function text(value: unknown, failure: () => Error): string {
+  if (typeof value === 'string') return value
+  throw failure()
 }
 
 function notATraceNode(): Error {
   return new Error('keymaker answered a check with a trace node that is not one')
+}
+
+function notAnExpandNode(): Error {
+  return new Error('keymaker answered an expand with a node that is not one')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

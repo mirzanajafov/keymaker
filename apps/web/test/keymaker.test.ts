@@ -92,6 +92,29 @@ describe("the demo's keymaker client", () => {
     await expect(keymaker.check(bobViewsRoadmap, { mode: 'fully_consistent' }, { trace: true })).rejects.toThrow('a trace node that is not one')
   })
 
+  it('reads back the tree an expand answered with, through every kind of node', async () => {
+    const received: unknown[] = []
+    const cut = { kind: 'cycle', object: 'group:k7f2q9/eng', relation: 'member' }
+    const group = { kind: 'relation', object: 'group:k7f2q9/eng', relation: 'member', subjects: ['user:k7f2q9/charlie'], usersets: [cut], truncated: false }
+    const viewers = { kind: 'relation', object: 'document:k7f2q9/roadmap', relation: 'viewer', subjects: [], usersets: [group], truncated: true }
+    const capped = { kind: 'truncated', object: 'folder:k7f2q9/plans', relation: 'view' }
+    const folder = { kind: 'arrow', tupleset: 'folder', target: 'view', through: [capped], truncated: false }
+    const rewrite = { kind: 'exclusion', base: { kind: 'union', children: [viewers, folder] }, subtracted: group }
+    const tree = { kind: 'permission', object: 'document:k7f2q9/roadmap', permission: 'view', rewrite }
+    const keymaker = await aKeymakerAnswering(answeringInTurn([{ tree, truncated: true, expandedAt: 'AQ' }], received))
+
+    const expansion = await keymaker.expand('document:k7f2q9/roadmap', 'view', { mode: 'minimize_latency' })
+
+    expect(expansion).toEqual({ tree, truncated: true })
+    expect(received).toEqual([{ resource: 'document:k7f2q9/roadmap', permission: 'view', consistency: { mode: 'minimize_latency' } }])
+  })
+
+  it('refuses an expand node of a kind it does not know', async () => {
+    const keymaker = await aKeymakerAnswering(answeringInTurn([{ tree: { kind: 'sideways' }, truncated: false, expandedAt: 'AQ' }], []))
+
+    await expect(keymaker.expand('document:k7f2q9/roadmap', 'view', { mode: 'minimize_latency' })).rejects.toThrow('a node that is not one')
+  })
+
   it('follows every page of a lookup, sending its consistency only with the first', async () => {
     const received: unknown[] = []
     const pages = [
