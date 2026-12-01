@@ -145,6 +145,23 @@ describe("the demo's documents", () => {
     expect(revisionOf(checkedSecond.zookie)).toBeGreaterThan(revisionOf(checkedFirst.zookie))
   })
 
+  it('lists only the versions as fresh as the check that allowed them, though one is saved while the check runs', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Version two.')
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const opening = new Documents(demo.pool, holding).open(acting(sandbox, 'bob'), 'roadmap')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'delete', tuple: `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/bob` }])
+    await demo.documents.save(acting(sandbox, 'alice'), 'roadmap', 'Version three, after Bob lost access.')
+    holding.released.resolve(undefined)
+
+    const readable = (await opening)?.readable
+    expect(readable?.body).toBe('Version two.')
+    expect(readable?.versions.map(({ number }) => number)).toEqual([2, 1])
+  })
+
   it('keeps a version saved after Bob lost access from Bob, through the zookie of the check that allowed the save', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)

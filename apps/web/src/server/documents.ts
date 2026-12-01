@@ -53,6 +53,12 @@ interface VersionRow {
   zookie: string
 }
 
+interface OpenedRow extends VersionRow {
+  title: string
+  folder: string | null
+  body: string | null
+}
+
 export const longestBody = 4000
 const documentName = /^[a-z0-9-]{1,40}$/
 
@@ -104,25 +110,23 @@ export class Documents {
   }
 
   async open(reader: Reader, name: string): Promise<OpenedDocument | undefined> {
-    const document = await this.find(reader, name)
-    if (document === undefined) return undefined
-    const { rows: newestFirst } = await this.pool.query<{ zookie: string; body: string }>(
-      'SELECT zookie, body FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number DESC LIMIT 1',
+    const { rows: newestFirst } = await this.pool.query<OpenedRow>(
+      `SELECT document.title, document.folder, version.number, version.author, version.zookie,
+              CASE WHEN version.number = max(version.number) OVER () THEN version.body END AS body
+         FROM demo.documents AS document
+         JOIN demo.versions AS version ON version.sandbox_id = document.sandbox_id AND version.document = document.name
+        WHERE document.sandbox_id = $1 AND document.name = $2
+        ORDER BY version.number DESC`,
       [reader.id, name],
     )
     const [newest] = newestFirst
-    if (newest === undefined) throw new Error(`document ${name} of sandbox ${reader.id} has no version`)
+    if (newest === undefined) return undefined
+    if (newest.body === null) throw new Error(`the newest version of ${name} came without its body`)
     const asFreshAsNewest: Consistency = { mode: 'at_least_as_fresh', zookie: newest.zookie }
     const view = await this.keymaker.check(question(reader, name, 'view'), asFreshAsNewest, { trace: true })
     if (!view.allowed) return { view, readable: undefined }
-    const [edit, versions] = await Promise.all([
-      this.keymaker.check(question(reader, name, 'edit'), asFreshAsNewest),
-      this.pool.query<VersionRow>('SELECT number, author, zookie FROM demo.versions WHERE sandbox_id = $1 AND document = $2 ORDER BY number DESC', [
-        reader.id,
-        name,
-      ]),
-    ])
-    const readable = { title: document.title, folder: document.folder, body: newest.body, canEdit: edit.allowed, versions: versions.rows.map(versionOf) }
+    const edit = await this.keymaker.check(question(reader, name, 'edit'), asFreshAsNewest)
+    const readable = { title: newest.title, folder: newest.folder, body: newest.body, canEdit: edit.allowed, versions: newestFirst.map(versionOf) }
     return { view, readable }
   }
 
@@ -139,10 +143,5 @@ export class Documents {
       )
       return 'saved'
     })
-  }
-
-  private async find(reader: Reader, name: string): Promise<DocumentRow | undefined> {
-    const found = await this.pool.query<DocumentRow>('SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = $2', [reader.id, name])
-    return found.rows[0]
   }
 }
