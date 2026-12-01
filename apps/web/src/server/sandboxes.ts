@@ -90,15 +90,19 @@ export class Sandboxes {
 
   private async inTransaction(work: (client: pg.PoolClient) => Promise<void>): Promise<void> {
     const client = await this.pool.connect()
+    let broken = false
     try {
       await client.query('BEGIN')
       await work(client)
       await client.query('COMMIT')
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined)
+      broken = await client.query('ROLLBACK').then(
+        () => false,
+        () => true,
+      )
       throw error
     } finally {
-      client.release()
+      client.release(broken)
     }
   }
 }
