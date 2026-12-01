@@ -385,4 +385,13 @@ describe("the demo's sandboxes", () => {
 
     expect((await sandboxes.ofSession(token))?.actingAs).toBe('bob')
   })
+
+  it('fails loudly instead of ending a session that acts as someone the code does not know', async () => {
+    const { sandboxes, url } = await aDemo()
+    const token = await sandboxes.open()
+    await queryRows(url, 'ALTER TABLE demo.sessions DROP CONSTRAINT sessions_acting_as_check')
+    await queryRows(url, "UPDATE demo.sessions SET acting_as = 'eve'")
+
+    await expect(sandboxes.ofSession(token)).rejects.toThrow("a session acts as eve, who is not one of the demo's people")
+  })
 })

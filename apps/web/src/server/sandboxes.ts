@@ -83,7 +83,8 @@ export class Sandboxes {
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
-    if (row === undefined || !isPerson(row.acting_as)) return undefined
+    if (row === undefined) return undefined
+    if (!isPerson(row.acting_as)) throw new Error(`a session acts as ${row.acting_as}, who is not one of the demo's people`)
     return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at }
   }
 
