@@ -131,6 +131,21 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${failed.id}'`)).toEqual([])
   })
 
+  it("deletes the tuples on every object the sandbox recorded, not only on the seed's", async () => {
+    const { sandboxes, keymaker, url } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const added = { objectType: 'document', objectId: `${sandbox.id}/added-later` }
+    await queryRows(url, `INSERT INTO demo.sandbox_objects VALUES ('${sandbox.id}', 'document', '${added.objectId}')`)
+    await keymaker.write([{ op: 'touch', tuple: `document:${added.objectId}#viewer@user:${sandbox.id}/bob` }])
+
+    await sandboxes.reset(token)
+
+    expect(await keymaker.tuplesOn(added)).toEqual([])
+    expect(await tuplesOf(keymaker, sandbox.id)).toEqual([])
+  })
+
   it('resets a sandbox by deleting it with its tuples and opening a fresh one for a new session', async () => {
     const { sandboxes, keymaker } = await aDemo()
     const token = await sandboxes.open()

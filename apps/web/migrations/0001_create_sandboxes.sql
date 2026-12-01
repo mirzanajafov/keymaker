@@ -7,3 +7,10 @@ CREATE TABLE demo.sandboxes (
 );
 
 CREATE INDEX sandboxes_by_last_request ON demo.sandboxes (last_request_at);
+
+CREATE TABLE demo.sandbox_objects (
+  sandbox_id text NOT NULL REFERENCES demo.sandboxes (id) ON DELETE CASCADE,
+  object_type text NOT NULL,
+  object_id text NOT NULL,
+  PRIMARY KEY (sandbox_id, object_type, object_id)
+);

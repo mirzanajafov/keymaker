@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type pg from 'pg'
-import { type Keymaker, largestWrite } from './keymaker.ts'
+import { type Keymaker, largestWrite, type ObjectFilter } from './keymaker.ts'
 import { isPerson, type Person, seedObjects, seedTuples } from './seed.ts'
 
 export interface Sandbox {
@@ -45,6 +45,11 @@ export class Sandboxes {
         for (const victim of idlest) await this.remove(client, victim.id)
       }
       await client.query('INSERT INTO demo.sandboxes (id, session_hash) VALUES ($1, $2)', [id, hashOf(token)])
+      const objects = seedObjects(id)
+      await client.query(
+        'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
+        [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
+      )
     })
     await this.keymaker.write(seedTuples(id).map((tuple) => ({ op: 'touch', tuple })))
     return token
@@ -81,7 +86,11 @@ export class Sandboxes {
   }
 
   private async remove(client: pg.PoolClient, id: string): Promise<void> {
-    const tuples = (await Promise.all(seedObjects(id).map((object) => this.keymaker.tuplesOn(object)))).flat()
+    const { rows: objects } = await client.query<ObjectFilter>(
+      'SELECT object_type AS "objectType", object_id AS "objectId" FROM demo.sandbox_objects WHERE sandbox_id = $1',
+      [id],
+    )
+    const tuples = (await Promise.all(objects.map((object) => this.keymaker.tuplesOn(object)))).flat()
     for (let start = 0; start < tuples.length; start += largestWrite) {
       await this.keymaker.write(tuples.slice(start, start + largestWrite).map((tuple) => ({ op: 'delete', tuple })))
     }
