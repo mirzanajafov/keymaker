@@ -22,10 +22,10 @@ async function aGate(admission: Admission, upstream: RequestListener): Promise<s
   return `http://127.0.0.1:${String(gatePort)}/`
 }
 
-async function aGateToAClosedPort(): Promise<string> {
-  const closed = createServer()
-  const port = await listening(closed)
-  closed.close()
+async function aGateToADroppingUpstream(): Promise<string> {
+  const dropping = createServer()
+  dropping.on('connection', (socket) => socket.destroy())
+  const port = await listening(dropping)
   const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, port))
   return `http://127.0.0.1:${String(gatePort)}/`
 }
@@ -78,12 +78,12 @@ describe("the gate's forwarding", () => {
     expect([response.status, reached]).toEqual([403, 0])
   })
 
-  it('answers 502 when the upstream refuses the connection', async () => {
-    expect((await fetch(await aGateToAClosedPort())).status).toBe(502)
+  it('answers 502 when the upstream drops the connection before its headers', async () => {
+    expect((await fetch(await aGateToADroppingUpstream())).status).toBe(502)
   })
 
-  it('answers 502 for a request that sent half its body and never ended it while Next is unreachable', async () => {
-    const gate = new URL(await aGateToAClosedPort())
+  it('answers 502 for a request that sent half its body and never ended it while the upstream drops the connection', async () => {
+    const gate = new URL(await aGateToADroppingUpstream())
     const status = await new Promise<number | undefined>((resolve, reject) => {
       const half = Buffer.alloc(512 * 1024)
       const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(2 * half.length) } }, (answer) => {
