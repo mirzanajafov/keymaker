@@ -7,7 +7,8 @@ lab=ci
 . tools/lab.sh
 k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
 commit=$(git rev-parse HEAD)
-lab_containers="$run-checks $run-k6 $run-keymaker"
+lab_containers="$run-checks $run-k6 $run-keymaker $run-web"
+lab_images="keymaker-web:$run"
 docker volume create --label keymaker-ci "$run" > /dev/null
 
 git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm --init --label keymaker-ci --name "$run-checks" --memory 3g --network "$run" -v "$run:/k6-inits" \
@@ -39,12 +40,12 @@ echo "the image builds"
 
 failed() {
   echo "$1"
-  docker logs --tail 40 "$run-keymaker" 2>&1
+  docker logs --tail 40 "$2" 2>&1
   exit 1
 }
 
 running() {
-  [ "$(docker inspect -f '{{.State.Running}}' "$run-keymaker")" = true ]
+  [ "$(docker inspect -f '{{.State.Running}}' "$1")" = true ]
 }
 
 docker exec "$run-postgres" createdb -U keymaker image
@@ -55,15 +56,15 @@ deadline=$(($(date +%s) + 60))
 until timeout 5 docker exec "$run-keymaker" node -e \
   "fetch('http://127.0.0.1:3160/health', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1; do
-  if [ "$(date +%s)" -ge "$deadline" ] || ! running; then
-    failed 'the image did not answer /health within 60 s'
+  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-keymaker"; then
+    failed 'the image did not answer /health within 60 s' "$run-keymaker"
   fi
   sleep 1
 done
 sleep 2
-logs=$(docker logs "$run-keymaker" 2>&1) || failed 'could not read the service log'
-if ! running || printf '%s\n' "$logs" | grep -qF ' ERROR ['; then
-  failed 'the service stopped or logged an error once it was healthy'
+logs=$(docker logs "$run-keymaker" 2>&1) || failed 'could not read the service log' "$run-keymaker"
+if ! running "$run-keymaker" || printf '%s\n' "$logs" | grep -qF ' ERROR ['; then
+  failed 'the service stopped or logged an error once it was healthy' "$run-keymaker"
 fi
 committed=$(git ls-tree --name-only "$commit" apps/keymaker/migrations/ | sed 's|.*/||' | LC_ALL=C sort)
 applied=$(docker exec "$run-postgres" psql -U keymaker -d image -tAc 'SELECT name FROM schema_migrations ORDER BY name COLLATE "C"')
@@ -72,3 +73,21 @@ if [ -z "$committed" ] || [ "$applied" != "$committed" ]; then
   exit 1
 fi
 echo "the image migrates and starts"
+
+git -c core.autocrlf=false archive --format=tar "$commit" |
+  timeout 900 docker build --quiet --label keymaker-ci --tag keymaker-web:"$run" --file apps/web/Dockerfile - > /dev/null
+echo "the web image builds, at $(docker image inspect -f '{{.Size}}' keymaker-web:"$run" | awk '{ printf "%.0f", $1 / 1048576 }') MB"
+docker run -d --init --label keymaker-ci --name "$run-web" --network "$run" --memory 192m -e EDGE_PROXY_HOST=edge-caddy keymaker-web:"$run" > /dev/null
+deadline=$(($(date +%s) + 60))
+until timeout 5 docker exec "$run-web" node -e \
+  "fetch('http://127.0.0.1:3161/', { signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.text()).includes('Keymaker') ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1; do
+  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-web"; then
+    failed 'the web image did not serve its front page from loopback within 60 s' "$run-web"
+  fi
+  sleep 1
+done
+timeout 5 docker exec "$run-keymaker" node -e \
+  "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1 || failed 'the web image served a peer that is not the edge proxy' "$run-web"
+echo "the web image serves its front page from loopback and refuses any other peer"

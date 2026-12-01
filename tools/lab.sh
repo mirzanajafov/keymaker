@@ -3,12 +3,13 @@ node_image=$(sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' apps/keymaker/Dockerfile | h
 run="keymaker-$lab-$(date +%s)-$$"
 admin_url="postgresql://keymaker:keymaker@$run-postgres:5432/postgres"
 lab_containers=''
+lab_images=''
 cleanup() {
   trap '' INT TERM HUP
   docker rm -f $lab_containers "$run-postgres" > /dev/null 2>&1 || true
   docker network rm "$run" > /dev/null 2>&1 || true
   docker volume rm "$run" > /dev/null 2>&1 || true
-  docker image rm keymaker:"$run" > /dev/null 2>&1 || true
+  docker image rm keymaker:"$run" $lab_images > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
