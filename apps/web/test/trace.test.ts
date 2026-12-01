@@ -1,4 +1,4 @@
-import { encodeZookie } from '@keymaker/service/check/zookie'
+import { encodeZookie } from '@keymaker/zookie'
 import { describe, expect, it } from 'vitest'
 import type { TraceNode } from '../src/server/keymaker.ts'
 import { answerOf, questionOf, sourcesOf, summaryOf } from '../src/server/trace.ts'

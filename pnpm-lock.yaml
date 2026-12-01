@@ -50,6 +50,9 @@ importers:
       '@keymaker/migrate':
         specifier: workspace:*
         version: link:../../packages/migrate
+      '@keymaker/zookie':
+        specifier: workspace:*
+        version: link:../../packages/zookie
       '@nestjs/common':
         specifier: ^12.2.0
         version: 12.5.0(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -90,6 +93,9 @@ importers:
       '@keymaker/migrate':
         specifier: workspace:*
         version: link:../../packages/migrate
+      '@keymaker/zookie':
+        specifier: workspace:*
+        version: link:../../packages/zookie
       next:
         specifier: 16.4.6
         version: 16.4.6(@types/node@24.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -247,11 +253,26 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
 
+  packages/zookie:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0))
+
   proof:
     dependencies:
       '@keymaker/service':
         specifier: workspace:*
         version: link:../apps/keymaker
+      '@keymaker/zookie':
+        specifier: workspace:*
+        version: link:../packages/zookie
       '@nestjs/common':
         specifier: ^12.2.0
         version: 12.5.0(reflect-metadata@0.2.2)(rxjs@7.8.2)

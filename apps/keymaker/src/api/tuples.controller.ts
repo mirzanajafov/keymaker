@@ -1,7 +1,7 @@
+import { encodeZookie } from '@keymaker/zookie'
 import { Body, Controller, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import { SCHEMA } from '../check/check.module.ts'
 import { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
 import { refuseOutsideSchema } from '../schema/conformance.ts'
 import type { Schema } from '../schema/schema.ts'
 import { TupleStore } from '../store/tuple-store.ts'

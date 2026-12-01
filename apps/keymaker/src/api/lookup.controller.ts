@@ -1,6 +1,6 @@
+import { encodeZookie } from '@keymaker/zookie'
 import { Body, Controller, HttpCode, Inject, Post, UseGuards } from '@nestjs/common'
 import { Snapshots } from '../check/snapshots.ts'
-import { encodeZookie } from '../check/zookie.ts'
 import { type ExpandNode, Expander } from '../lookup/expander.ts'
 import { Lookup } from '../lookup/lookup.ts'
 import { type LookupPage, lookupPage } from './lookup-page.ts'

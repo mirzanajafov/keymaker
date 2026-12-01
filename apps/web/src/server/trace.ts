@@ -1,4 +1,5 @@
-import { type CheckAnswer, revisionOf, type TraceNode } from './keymaker.ts'
+import { decodeZookie } from '@keymaker/zookie'
+import type { CheckAnswer, TraceNode } from './keymaker.ts'
 
 const sources: readonly (readonly [label: string, answered: (step: TraceNode) => boolean])[] = [
   ['a tuple', (step) => step.direct.length > 0],
@@ -24,7 +25,7 @@ export function sourcesOf(step: TraceNode): string[] {
 }
 
 export function summaryOf(answer: CheckAnswer): string {
-  const verdict = `${answer.allowed ? 'allowed' : 'denied'} at revision ${String(revisionOf(answer.checkedAt))}`
+  const verdict = `${answer.allowed ? 'allowed' : 'denied'} at revision ${String(decodeZookie(answer.checkedAt).revision)}`
   if (answer.trace === undefined) return verdict
   const steps = stepsOf(answer.trace)
   const counted = `${String(steps.filter(fromACache).length)} of ${String(steps.length)} ${steps.length === 1 ? 'step' : 'steps'} from a cache`

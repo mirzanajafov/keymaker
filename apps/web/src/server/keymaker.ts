@@ -49,16 +49,8 @@ interface Page {
 export const largestWrite = 1000
 const largestPage = 1000
 const callTimeoutMs = 10_000
-const zookieBytes = 13
-const zookieRevisionAt = 5
 
 export class KeymakerUnavailable extends Error {}
-
-export function revisionOf(zookie: string): bigint {
-  const bytes = Buffer.from(zookie, 'base64url')
-  if (bytes.length !== zookieBytes) throw new Error(`'${zookie}' is not a zookie`)
-  return bytes.readBigUInt64BE(zookieRevisionAt)
-}
 
 export class Keymaker {
   constructor(

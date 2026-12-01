@@ -1,8 +1,8 @@
+import { decodeZookie } from '@keymaker/zookie'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { demoDocuments } from '../../../server/demo.ts'
 import { documentNameOf, type Version } from '../../../server/documents.ts'
-import { revisionOf } from '../../../server/keymaker.ts'
 import { personNames } from '../../../server/seed.ts'
 import { currentSandbox } from '../../../server/session.ts'
 import { Bar } from '../../bar.tsx'
@@ -20,7 +20,7 @@ function Versions({ versions }: { versions: Version[] }) {
       <ol reversed>
         {versions.map((version) => (
           <li key={version.number}>
-            Version {version.number} by {personNames[version.author]}, at revision {String(revisionOf(version.zookie))}, zookie <code>{version.zookie}</code>
+            Version {version.number} by {personNames[version.author]}, at revision {String(decodeZookie(version.zookie).revision)}, zookie <code>{version.zookie}</code>
           </li>
         ))}
       </ol>

@@ -1,8 +1,7 @@
 import { createServer, type RequestListener } from 'node:http'
 import { text } from 'node:stream/consumers'
-import { encodeZookie } from '@keymaker/service/check/zookie'
 import { describe, expect, it } from 'vitest'
-import { Keymaker, KeymakerUnavailable, revisionOf } from '../src/server/keymaker.ts'
+import { Keymaker, KeymakerUnavailable } from '../src/server/keymaker.ts'
 import { listening } from './support/servers.ts'
 
 const serviceToken = 'a-service-token-only-these-tests-use'
@@ -107,11 +106,6 @@ describe("the demo's keymaker client", () => {
       { ...question, consistency: { mode: 'minimize_latency' }, limit: 1000 },
       { ...question, cursor: 'next', limit: 1000 },
     ])
-  })
-
-  it('reads the revision out of a zookie the service made', () => {
-    expect(revisionOf(encodeZookie({ epoch: 3, revision: 42n }))).toBe(42n)
-    expect(() => revisionOf('AQ')).toThrow("'AQ' is not a zookie")
   })
 
   it('counts a 5xx, a timeout and an unreachable keymaker as keymaker being unavailable, and no answer below 500', async () => {
