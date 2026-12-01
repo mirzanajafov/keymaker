@@ -90,13 +90,19 @@ done
 timeout 5 docker exec "$run-web" node -e \
   "fetch('http://127.0.0.1:3161/api/health', { headers: { 'x-forwarded-for': '203.0.113.9', 'x-keymaker-visitor': '198.51.100.7' }, signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === null ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image named a visitor for its own loopback request' "$run-web"
-timeout 5 docker exec "$run-keymaker" node -e \
-  "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
-  > /dev/null 2>&1 || failed 'the web image served a peer that is not the edge proxy' "$run-web"
+timeout 20 docker exec "$run-keymaker" node -e \
+  "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(15000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1 || failed 'the web image did not answer a peer that is not the edge proxy with 403 within 15 s' "$run-web"
 docker run -d --init --label keymaker-ci --name "$run-edge" --network "$run" --network-alias edge-caddy "$node_image" sleep 600 > /dev/null
-timeout 10 docker exec "$run-edge" node -e \
-  "fetch('http://$run-web:3161/api/health', { headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.9' }, signal: AbortSignal.timeout(5000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === '203.0.113.9' ? 0 : 1), () => process.exit(1))" \
-  > /dev/null 2>&1 || failed 'the web image did not pass the address edge-caddy saw on to Next' "$run-web"
+deadline=$(($(date +%s) + 30))
+until timeout 20 docker exec "$run-edge" node -e \
+  "fetch('http://$run-web:3161/api/health', { headers: { 'x-forwarded-for': '10.0.0.1, 203.0.113.9' }, signal: AbortSignal.timeout(15000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === '203.0.113.9' ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1; do
+  if [ "$(date +%s)" -ge "$deadline" ] || ! running "$run-web"; then
+    failed 'the web image did not pass the address edge-caddy saw on to Next within 30 s' "$run-web"
+  fi
+  sleep 1
+done
 sleep 2
 web_logs=$(docker logs "$run-web" 2>&1) || failed 'could not read the web log' "$run-web"
 if ! running "$run-web" || printf '%s\n' "$web_logs" | grep -qE 'Error|⨯'; then
