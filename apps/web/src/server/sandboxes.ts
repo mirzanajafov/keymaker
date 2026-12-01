@@ -58,9 +58,12 @@ export class Sandboxes {
       const overLimit = Math.max(0, (counted[0]?.live ?? 0) - this.liveLimit + 1)
       const { rows: ended } = await client.query<{ id: string }>(
         `UPDATE demo.sandboxes SET ended_at = now()
-          WHERE id IN (SELECT id FROM demo.sandboxes WHERE ended_at IS NULL ORDER BY last_request_at, id LIMIT $1)
+          WHERE id IN (
+            SELECT id FROM demo.sandboxes WHERE ended_at IS NULL
+             ORDER BY (last_request_at <= now() - make_interval(secs => $2) OR created_at <= now() - make_interval(secs => $3)) DESC, last_request_at, id
+             LIMIT $1)
           RETURNING id`,
-        [overLimit],
+        [overLimit, idleLimitSeconds, lifeLimitSeconds],
       )
       await client.query('INSERT INTO demo.sandboxes (id, session_hash) VALUES ($1, $2)', [id, hashOf(token)])
       const objects = seedObjects(id)

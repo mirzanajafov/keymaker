@@ -125,6 +125,22 @@ describe("the demo's sandboxes", () => {
     expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes')).toEqual([{ live: 2 }])
   })
 
+  it('evicts a sandbox past its 24 hours before a live one that has been idle longer', async () => {
+    const { sandboxes, url } = await aDemo(2)
+    const aged = await sandboxes.open()
+    const idler = await sandboxes.open()
+    const agedSandbox = await sandboxes.ofSession(aged)
+    const idlerSandbox = await sandboxes.ofSession(idler)
+    if (agedSandbox === undefined || idlerSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await queryRows(url, `UPDATE demo.sandboxes SET created_at = now() - interval '24 hours 1 second' WHERE id = '${agedSandbox.id}'`)
+    await idleFor(url, idlerSandbox.id, '1 hour')
+
+    await sandboxes.open()
+
+    expect(await sandboxes.ofSession(idler)).toBeDefined()
+    expect(await queryRows(url, `SELECT id FROM demo.sandboxes WHERE id = '${agedSandbox.id}'`)).toEqual([])
+  })
+
   it('commits the row before the seed, so a seed whose answer was lost leaves tuples that eviction still finds and deletes', async () => {
     const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo(1)
     const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken), 1)
