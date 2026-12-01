@@ -4,34 +4,29 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
 import { demoSandboxes } from '../server/demo.ts'
-import { OpenLimit, TooManyOpens } from '../server/open-limit.ts'
-import { SandboxesBusy } from '../server/sandboxes.ts'
+import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
+import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/seed.ts'
 import { sessionToken, startSession } from '../server/session.ts'
 
 const openLimit = new OpenLimit()
 
-async function openForVisitor(): Promise<string> {
-  openLimit.take((await headers()).get(visitorHeader) ?? 'local')
-  return demoSandboxes().open()
+const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), openLimit)
+
+async function visitorAddress(): Promise<string> {
+  return (await headers()).get(visitorHeader) ?? 'local'
 }
 
-async function busyOrHome(work: () => Promise<void>): Promise<boolean> {
-  try {
-    await work()
-  } catch (error) {
-    if (error instanceof SandboxesBusy || error instanceof TooManyOpens) return true
-    throw error
-  }
+async function sessionOrNotice(handed: Handed): Promise<Notice> {
+  if ('notice' in handed) return handed.notice
+  await startSession(handed.token)
   redirect('/')
 }
 
-export async function openSandbox(): Promise<boolean> {
+export async function openSandbox(): Promise<Notice> {
   const token = await sessionToken()
   if (token !== undefined && (await demoSandboxes().ofSession(token)) !== undefined) redirect('/')
-  return busyOrHome(async () => {
-    await startSession(await openForVisitor())
-  })
+  return sessionOrNotice(await desk().open(await visitorAddress()))
 }
 
 export async function actAs(form: FormData): Promise<void> {
@@ -41,14 +36,6 @@ export async function actAs(form: FormData): Promise<void> {
   redirect('/')
 }
 
-async function sessionAfterReset(token: string | undefined): Promise<string> {
-  if (token !== undefined && (await demoSandboxes().reset(token))) return token
-  return openForVisitor()
-}
-
-export async function resetSandbox(): Promise<boolean> {
-  const token = await sessionToken()
-  return busyOrHome(async () => {
-    await startSession(await sessionAfterReset(token))
-  })
+export async function resetSandbox(): Promise<Notice> {
+  return sessionOrNotice(await desk().reset(await visitorAddress(), await sessionToken()))
 }
