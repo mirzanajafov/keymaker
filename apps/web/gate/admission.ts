@@ -36,6 +36,7 @@ const onDemandLookupEveryMs = 1000
 interface EdgeProxyOptions {
   resolve?: (host: string) => Promise<string[]>
   now?: () => number
+  log?: (line: string) => void
 }
 
 export class EdgeProxy {
@@ -43,14 +44,17 @@ export class EdgeProxy {
   private resolvedAt = Number.NEGATIVE_INFINITY
   private looking: { startedAt: number; done: Promise<void> } | undefined
   private onDemandAt = Number.NEGATIVE_INFINITY
+  private failing: string | undefined
   private readonly host: string
   private readonly resolve: (host: string) => Promise<string[]>
   private readonly now: () => number
+  private readonly log: (line: string) => void
 
-  constructor(host: string, { resolve = resolved, now = Date.now }: EdgeProxyOptions = {}) {
+  constructor(host: string, { resolve = resolved, now = Date.now, log = console.error }: EdgeProxyOptions = {}) {
     this.host = host
     this.resolve = resolve
     this.now = now
+    this.log = log
   }
 
   lookUp(): Promise<void> {
@@ -85,8 +89,12 @@ export class EdgeProxy {
     try {
       this.addresses = new Set((await this.resolve(this.host)).map(plain))
       this.resolvedAt = this.now()
+      this.failing = undefined
     } catch (error) {
-      if (codeOf(error) === 'ENOTFOUND' || this.now() - this.resolvedAt > keepThroughTransientFailuresMs) this.addresses = new Set()
+      const code = codeOf(error)
+      if (code === 'ENOTFOUND' || this.now() - this.resolvedAt > keepThroughTransientFailuresMs) this.addresses = new Set()
+      if (code !== 'ENOTFOUND' && code !== this.failing) this.log(`the edge proxy ${this.host} did not resolve: ${code}`)
+      this.failing = code
     }
   }
 }

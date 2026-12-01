@@ -4,6 +4,7 @@ import { admissionOf, EdgeProxy, forwardedHeaders, visitorHeader } from '../gate
 const caddy = new Set(['172.21.0.4'])
 const gone = Object.assign(new Error('getaddrinfo ENOTFOUND edge-caddy'), { code: 'ENOTFOUND' })
 const slow = Object.assign(new Error('getaddrinfo EAI_AGAIN edge-caddy'), { code: 'EAI_AGAIN' })
+const refusedByServer = Object.assign(new Error('queryA EREFUSED edge-caddy'), { code: 'EREFUSED' })
 
 function resolving(...answers: (string[] | Error)[]): () => Promise<string[]> {
   let next = 0
@@ -66,6 +67,21 @@ describe("the gate in front of the demo's pages", () => {
     await edge.lookUp()
 
     expect(await edge.admit('172.21.0.4')).toBe('refused')
+  })
+
+  it('logs a failed lookup once each time the failure changes, with the host and the code, and never a name that is gone', async () => {
+    const logged: string[] = []
+    const edge = new EdgeProxy('edge-caddy', {
+      resolve: resolving(slow, slow, refusedByServer, ['172.21.0.4'], slow, gone),
+      log: (line) => logged.push(line),
+    })
+    for (let lookup = 0; lookup < 6; lookup += 1) await edge.lookUp()
+
+    expect(logged).toEqual([
+      'the edge proxy edge-caddy did not resolve: EAI_AGAIN',
+      'the edge proxy edge-caddy did not resolve: EREFUSED',
+      'the edge proxy edge-caddy did not resolve: EAI_AGAIN',
+    ])
   })
 
   it('shares one on-demand lookup between strangers, starts at most one a second, and refuses at once in between', async () => {
