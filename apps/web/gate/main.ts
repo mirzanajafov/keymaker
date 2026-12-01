@@ -1,10 +1,8 @@
 import { EdgeProxy } from './admission.ts'
+import { loadGateConfig } from './config.ts'
 import { gateServer } from './server.ts'
 
-const edgeHost = process.env.EDGE_PROXY_HOST
-if (edgeHost === undefined || edgeHost === '') throw new Error('EDGE_PROXY_HOST is required: the name of the one proxy whose X-Forwarded-For web believes')
-const publicPort = Number(process.env.PORT ?? '3161')
-const nextPort = publicPort + 1
+const { edgeHost, publicPort, nextPort } = loadGateConfig(process.env)
 const lookupEveryMs = 5000
 
 const edge = new EdgeProxy(edgeHost)
