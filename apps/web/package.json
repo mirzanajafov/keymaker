@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3161",
     "build": "next build",
-    "typecheck": "tsc"
+    "typecheck": "tsc && tsc -p gate"
   },
   "dependencies": {
     "next": "16.4.6",
