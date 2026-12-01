@@ -25,9 +25,10 @@ export async function isKnown(pool: pg.Pool, sandbox: string, subject: Subject):
 }
 
 export async function register(pool: pg.Pool, sandbox: string, type: ObjectType, name: string): Promise<boolean> {
-  const { rowCount } = await pool.query(
-    'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-    [sandbox, type, `${sandbox}/${name}`],
-  )
+  const { rowCount } = await pool.query('INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [
+    sandbox,
+    type,
+    `${sandbox}/${name}`,
+  ])
   return rowCount === 1
 }

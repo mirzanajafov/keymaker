@@ -8,7 +8,10 @@ describe('the names a visitor sends for documents, groups, folders and the peopl
   })
 
   it('takes one of the four people or a group by its name', () => {
-    expect(['user:bob', 'group:eng-backend'].map(subjectOf)).toEqual([{ type: 'user', person: 'bob' }, { type: 'group', group: 'eng-backend' }])
+    expect(['user:bob', 'group:eng-backend'].map(subjectOf)).toEqual([
+      { type: 'user', person: 'bob' },
+      { type: 'group', group: 'eng-backend' },
+    ])
     const refused = ['user:mallory', 'user:Bob', 'group:Eng', 'group:eng#member', 'group:k7f2q9/eng', 'folder:plans', 'user:bob:alice', 'bob', 7]
     expect(refused.map(subjectOf)).toEqual(new Array<undefined>(refused.length).fill(undefined))
   })

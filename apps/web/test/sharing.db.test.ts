@@ -60,7 +60,12 @@ describe("the demo's sharing", () => {
       notes: [],
     })
     expect(sharing.tuples).toEqual([{ text: 'document:roadmap#folder@folder:plans-2027', grant: undefined }])
-    expect([sharing.title, sharing.folder, sharing.folders, sharing.groups]).toEqual(['Roadmap', 'plans-2027', ['plans', 'plans-2027'], ['contractors', 'eng', 'eng-backend']])
+    expect([sharing.title, sharing.folder, sharing.folders, sharing.groups]).toEqual([
+      'Roadmap',
+      'plans-2027',
+      ['plans', 'plans-2027'],
+      ['contractors', 'eng', 'eng-backend'],
+    ])
   })
 
   it('refuses someone who cannot edit the document the sharing itself and every change to it, and writes nothing', async () => {
