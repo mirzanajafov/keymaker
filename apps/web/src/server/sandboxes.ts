@@ -24,7 +24,6 @@ interface SandboxRow {
   acting_as: string
   created_at: Date
   last_request_at: Date
-  stale: boolean
 }
 
 export class SandboxesBusy extends Error {}
@@ -65,21 +64,23 @@ export class Sandboxes {
 
   async ofSession(token: string): Promise<Sandbox | undefined> {
     const { rows } = await this.pool.query<SandboxRow>(
-      `SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at,
-              sandbox.last_request_at < now() - make_interval(secs => $4) AS stale
-         FROM demo.sessions AS session JOIN demo.sandboxes AS sandbox ON sandbox.id = session.sandbox_id
-        WHERE session.token_hash = $1 AND sandbox.ended_at IS NULL
-          AND sandbox.last_request_at > now() - make_interval(secs => $2) AND sandbox.created_at > now() - make_interval(secs => $3)`,
+      `WITH found AS (
+         SELECT sandbox.id, session.acting_as, sandbox.created_at, sandbox.last_request_at
+           FROM demo.sessions AS session JOIN demo.sandboxes AS sandbox ON sandbox.id = session.sandbox_id
+          WHERE session.token_hash = $1 AND sandbox.ended_at IS NULL
+            AND sandbox.last_request_at > now() - make_interval(secs => $2) AND sandbox.created_at > now() - make_interval(secs => $3)
+       ), noted AS (
+         UPDATE demo.sandboxes SET last_request_at = now()
+           FROM found
+          WHERE demo.sandboxes.id = found.id AND found.last_request_at <= now() - make_interval(secs => $4)
+         RETURNING demo.sandboxes.last_request_at
+       )
+       SELECT id, acting_as, created_at, coalesce((SELECT last_request_at FROM noted), found.last_request_at) AS last_request_at FROM found`,
       [hashOf(token), idleLimitSeconds, lifeLimitSeconds, noteRequestsEverySeconds],
     )
     const [row] = rows
     if (row === undefined || !isPerson(row.acting_as)) return undefined
-    if (!row.stale) return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at }
-    const { rows: noted } = await this.pool.query<{ last_request_at: Date }>(
-      'UPDATE demo.sandboxes SET last_request_at = now() WHERE id = $1 RETURNING last_request_at',
-      [row.id],
-    )
-    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: noted[0]?.last_request_at ?? row.last_request_at }
+    return { id: row.id, actingAs: row.acting_as, createdAt: row.created_at, lastRequestAt: row.last_request_at }
   }
 
   async actAs(token: string, person: Person): Promise<void> {
