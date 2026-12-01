@@ -31,16 +31,18 @@ export interface OpenedDocument {
   readable: Readable | undefined
 }
 
-export type Saved = 'saved' | 'refused' | 'unknown' | 'busy'
+export type Barred = 'unknown' | 'refused' | 'busy'
 
-export type SaveNotice = 'invalid' | 'unknown' | 'refused' | 'busy' | 'keymaker-unavailable'
+export type Saved = 'saved' | Barred
+
+export type SaveNotice = 'invalid' | Barred | 'keymaker-unavailable'
 
 export interface SaveRefusal {
   notice: SaveNotice
   body: string
 }
 
-type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
+export type Reader = Pick<Sandbox, 'id' | 'actingAs' | 'writtenAt'>
 
 interface DocumentRow {
   name: string
@@ -72,13 +74,34 @@ export function versionBodyOf(value: unknown): string | undefined {
 
 const readerSubject = (reader: Reader): string => subjectIn(reader.id, { type: 'user', person: reader.actingAs })
 
-function question(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
+export function documentQuestion(reader: Reader, document: string, permission: 'view' | 'edit'): CheckQuestion {
   return { resource: `document:${reader.id}/${document}`, permission, subject: readerSubject(reader) }
 }
 
 function namesIn(reader: Reader, ids: readonly string[]): string[] {
   const prefix = `${reader.id}/`
   return ids.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length))
+}
+
+export async function asEditor<T>(
+  pool: pg.Pool,
+  keymaker: Keymaker,
+  reader: Reader,
+  name: string,
+  work: (client: pg.PoolClient, edit: CheckAnswer) => Promise<T>,
+): Promise<T | Barred> {
+  try {
+    return await inTransaction(pool, async (client): Promise<T | Barred> => {
+      const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
+      if (rowCount === 0) return 'unknown'
+      const edit = await keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'fully_consistent' })
+      if (!edit.allowed) return 'refused'
+      return work(client, edit)
+    })
+  } catch (error) {
+    if (isLockTimeout(error)) return 'busy'
+    throw error
+  }
 }
 
 function versionOf(row: VersionRow): Version {
@@ -119,30 +142,21 @@ export class Documents {
     if (newest === undefined) return undefined
     if (newest.body === null) throw new Error(`the newest version of ${name} came without its body`)
     const asFreshAsNewest: Consistency = { mode: 'at_least_as_fresh', zookie: newest.zookie }
-    const view = await this.keymaker.check(question(reader, name, 'view'), asFreshAsNewest, { trace: true })
+    const view = await this.keymaker.check(documentQuestion(reader, name, 'view'), asFreshAsNewest, { trace: true })
     if (!view.allowed) return { view, readable: undefined }
-    const edit = await this.keymaker.check(question(reader, name, 'edit'), asFreshAsNewest)
+    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsNewest)
     const readable = { title: newest.title, folder: newest.folder, body: newest.body, canEdit: edit.allowed, versions: newestFirst.map(versionOf) }
     return { view, readable }
   }
 
-  async save(reader: Reader, name: string, body: string): Promise<Saved> {
-    try {
-      return await inTransaction(this.pool, async (client): Promise<Saved> => {
-        const { rowCount } = await client.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2 FOR UPDATE', [reader.id, name])
-        if (rowCount === 0) return 'unknown'
-        const edit = await this.keymaker.check(question(reader, name, 'edit'), { mode: 'fully_consistent' })
-        if (!edit.allowed) return 'refused'
-        await client.query(
-          `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
-           SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
-          [reader.id, name, body, reader.actingAs, edit.checkedAt],
-        )
-        return 'saved'
-      })
-    } catch (error) {
-      if (isLockTimeout(error)) return 'busy'
-      throw error
-    }
+  save(reader: Reader, name: string, body: string): Promise<Saved> {
+    return asEditor(this.pool, this.keymaker, reader, name, async (client, edit): Promise<'saved'> => {
+      await client.query(
+        `INSERT INTO demo.versions (sandbox_id, document, number, body, author, zookie)
+         SELECT $1, $2, coalesce(max(number), 0) + 1, $3, $4, $5 FROM demo.versions WHERE sandbox_id = $1 AND document = $2`,
+        [reader.id, name, body, reader.actingAs, edit.checkedAt],
+      )
+      return 'saved'
+    })
   }
 }
