@@ -19,14 +19,20 @@ export function admissionOf(peer: string | undefined, proxies: ReadonlySet<strin
 
 export function forwardedHeaders(headers: IncomingHttpHeaders, admission: Exclude<Admission, 'refused'>): IncomingHttpHeaders {
   const kept = Object.fromEntries(Object.entries(endToEnd(headers)).filter(([name]) => name !== 'x-forwarded-for' && name !== visitorHeader))
+  const framed = { ...kept, ...framingOf(headers) }
   const visitor = admission === 'proxy' ? addressTheEdgeSaw(headers['x-forwarded-for']) : undefined
-  return visitor === undefined ? kept : { ...kept, [visitorHeader]: visitor }
+  return visitor === undefined ? framed : { ...framed, [visitorHeader]: visitor }
 }
 
 export function endToEnd(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   const named = typeof headers.connection === 'string' ? headers.connection.split(',').map((name) => name.trim().toLowerCase()) : []
   const dropped = new Set([...hopByHop, ...named])
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !dropped.has(name)))
+}
+
+function framingOf(headers: IncomingHttpHeaders): IncomingHttpHeaders {
+  if (headers['transfer-encoding'] !== undefined) return { 'transfer-encoding': 'chunked' }
+  return headers['content-length'] === undefined ? {} : { 'content-length': headers['content-length'] }
 }
 
 function addressTheEdgeSaw(forwardedFor: string | string[] | undefined): string | undefined {
