@@ -1,10 +1,9 @@
 import { lookup } from 'node:dns/promises'
 import type { IncomingHttpHeaders } from 'node:http'
 import { isIP } from 'node:net'
+import { visitorHeader } from './visitor-header.ts'
 
 export type Admission = 'proxy' | 'local' | 'refused'
-
-export const visitorHeader = 'x-keymaker-visitor'
 
 const loopback = new Set(['127.0.0.1', '::1'])
 const hopByHop = ['connection', 'keep-alive', 'upgrade', 'te', 'proxy-connection', 'transfer-encoding']

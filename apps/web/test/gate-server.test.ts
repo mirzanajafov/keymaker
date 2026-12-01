@@ -1,8 +1,9 @@
 import { createServer, request, type RequestListener, type Server } from 'node:http'
 import { connect } from 'node:net'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { type Admission, visitorHeader } from '../gate/admission.ts'
+import type { Admission } from '../gate/admission.ts'
 import { gateServer } from '../gate/server.ts'
+import { visitorHeader } from '../gate/visitor-header.ts'
 
 async function listening(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

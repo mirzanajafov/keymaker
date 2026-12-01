@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { admissionOf, EdgeProxy, forwardedHeaders, visitorHeader } from '../gate/admission.ts'
+import { admissionOf, EdgeProxy, forwardedHeaders } from '../gate/admission.ts'
+import { visitorHeader } from '../gate/visitor-header.ts'
 
 const caddy = new Set(['172.21.0.4'])
 const gone = Object.assign(new Error('getaddrinfo ENOTFOUND edge-caddy'), { code: 'ENOTFOUND' })
