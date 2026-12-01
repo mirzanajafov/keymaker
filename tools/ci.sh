@@ -81,9 +81,17 @@ echo "the image migrates and starts"
 git -c core.autocrlf=false archive --format=tar "$commit" |
   timeout 900 docker build --quiet --label keymaker-ci --tag keymaker-web:"$run" --file apps/web/Dockerfile - > /dev/null
 echo "the web image builds, at $(docker image inspect -f '{{.Size}}' keymaker-web:"$run" | awk '{ printf "%.0f", $1 / 1048576 }') MB"
-docker run -d --init --label keymaker-ci --name "$run-web" --network "$run" --memory 192m -e EDGE_PROXY_HOST=edge-caddy keymaker-web:"$run" > /dev/null
+docker run -d --init --label keymaker-ci --name "$run-web" --network "$run" --memory 192m -e EDGE_PROXY_HOST=edge-caddy \
+  -e DATABASE_URL="postgresql://keymaker:keymaker@$run-postgres:5432/image" -e KEYMAKER_URL="http://$run-keymaker:3160" \
+  -e KEYMAKER_SERVICE_TOKEN=ci-only-service-token-not-a-secret keymaker-web:"$run" > /dev/null
 eventually 60 "$run-web" "$run-web" 'the web image did not serve its front page from loopback' \
   "fetch('http://127.0.0.1:3161/', { signal: AbortSignal.timeout(15000) }).then(async (r) => process.exit(r.status === 200 && (await r.text()).includes('Keymaker') ? 0 : 1), () => process.exit(1))"
+committed_demo=$(git ls-tree --name-only "$commit" apps/web/migrations/ | sed 's|.*/||' | LC_ALL=C sort)
+applied_demo=$(docker exec "$run-postgres" psql -U keymaker -d image -tAc 'SELECT name FROM demo.schema_migrations ORDER BY name COLLATE "C"')
+if [ -z "$committed_demo" ] || [ "$applied_demo" != "$committed_demo" ]; then
+  printf 'the web image applied:\n%s\nbut the commit has:\n%s\n' "$applied_demo" "$committed_demo"
+  exit 1
+fi
 timeout 5 docker exec "$run-web" node -e \
   "fetch('http://127.0.0.1:3161/api/health', { headers: { 'x-forwarded-for': '203.0.113.9', 'x-keymaker-visitor': '198.51.100.7' }, signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === null ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image named a visitor for its own loopback request' "$run-web"
@@ -98,4 +106,4 @@ web_logs=$(docker logs "$run-web" 2>&1) || failed 'could not read the web log' "
 if ! running "$run-web" || printf '%s\n' "$web_logs" | grep -qE 'Error|⨯'; then
   failed 'the web image stopped or logged an error once it served' "$run-web"
 fi
-echo "the web image serves its front page from loopback, names no visitor for it whatever its headers say, refuses any other peer, and passes the address edge-caddy saw on to Next"
+echo "the web image migrates the demo schema, serves its front page from loopback, names no visitor for it whatever its headers say, refuses any other peer, and passes the address edge-caddy saw on to Next"
