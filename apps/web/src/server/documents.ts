@@ -114,15 +114,15 @@ export class Documents {
   ) {}
 
   async sharedWith(reader: Reader): Promise<SharedDocument[]> {
-    const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
-    const lookUp = async (permission: 'view' | 'edit'): Promise<string[]> =>
-      namesIn(reader, (await this.keymaker.lookupResources('document', permission, readerSubject(reader), asFreshAsItsWrites)).resourceIds)
-    const [viewable, editable] = await Promise.all([lookUp('view'), lookUp('edit')])
+    const lookUp = (permission: 'view' | 'edit', consistency: Consistency) =>
+      this.keymaker.lookupResources('document', permission, readerSubject(reader), consistency)
+    const viewable = await lookUp('view', { mode: 'at_least_as_fresh', zookie: reader.writtenAt })
+    const editable = await lookUp('edit', { mode: 'at_exact_snapshot', zookie: viewable.lookedUpAt })
     const { rows } = await this.pool.query<DocumentRow>(
       'SELECT name, title, folder FROM demo.documents WHERE sandbox_id = $1 AND name = ANY($2) ORDER BY folder NULLS LAST, title',
-      [reader.id, viewable],
+      [reader.id, namesIn(reader, viewable.resourceIds)],
     )
-    const canEdit = new Set(editable)
+    const canEdit = new Set(namesIn(reader, editable.resourceIds))
     return rows.map((row) => ({ ...row, canEdit: canEdit.has(row.name) }))
   }
 
@@ -142,7 +142,7 @@ export class Documents {
     const asFreshAsBoth: Consistency = { mode: 'at_least_as_fresh', zookie: fresher(newest.zookie, reader.writtenAt) }
     const view = await this.keymaker.check(documentQuestion(reader, name, 'view'), asFreshAsBoth, { trace: true })
     if (!view.allowed) return { view, readable: undefined }
-    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsBoth)
+    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'at_exact_snapshot', zookie: view.checkedAt })
     const readable = { title: newest.title, folder: newest.folder, body: newest.body, canEdit: edit.allowed, versions: newestFirst.map(versionOf) }
     return { view, readable }
   }

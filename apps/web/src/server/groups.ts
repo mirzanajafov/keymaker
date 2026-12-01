@@ -1,5 +1,5 @@
 import type pg from 'pg'
-import type { Consistency, Keymaker, TupleUpdate } from './keymaker.ts'
+import type { Consistency, Keymaker, ObjectFilter, TupleUpdate } from './keymaker.ts'
 import { idIn, partsOf, type Subject, subjectIn, tupleIn, writtenSubjectOf } from './names.ts'
 import { isKnown, isRegistered, namesOf, register } from './objects.ts'
 import type { Sandbox } from './sandboxes.ts'
@@ -29,11 +29,15 @@ export class Groups {
   ) {}
 
   async of(sandbox: InSandbox): Promise<Group[]> {
-    const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: sandbox.writtenAt }
     const names = await namesOf(this.pool, sandbox.id, 'group')
+    const [first] = names
+    if (first === undefined) return []
+    const groupOf = (name: string): ObjectFilter => ({ objectType: 'group', objectId: idIn(sandbox.id, name) })
+    const pinned = await this.keymaker.tuplesOn(groupOf(first), { mode: 'at_least_as_fresh', zookie: sandbox.writtenAt })
+    const atTheFirstRead: Consistency = { mode: 'at_exact_snapshot', zookie: pinned.readAt }
     return Promise.all(
       names.map(async (name) => {
-        const { tuples } = await this.keymaker.tuplesOn({ objectType: 'group', objectId: idIn(sandbox.id, name) }, asFreshAsItsWrites)
+        const { tuples } = name === first ? pinned : await this.keymaker.tuplesOn(groupOf(name), atTheFirstRead)
         return { name, members: tuples.map((tuple) => memberOf(sandbox.id, tuple)) }
       }),
     )

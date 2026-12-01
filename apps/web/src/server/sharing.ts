@@ -56,13 +56,12 @@ export class Sharing {
     )
     const [document] = rows
     if (document === undefined) return 'unknown'
-    const asFreshAsItsWrites: Consistency = { mode: 'at_least_as_fresh', zookie: reader.writtenAt }
-    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), asFreshAsItsWrites)
+    const edit = await this.keymaker.check(documentQuestion(reader, name, 'edit'), { mode: 'at_least_as_fresh', zookie: reader.writtenAt })
     if (!edit.allowed) return 'refused'
-    const object = documentObject(reader.id, name)
+    const atTheCheck: Consistency = { mode: 'at_exact_snapshot', zookie: edit.checkedAt }
     const [tree, { tuples }, folders, groups] = await Promise.all([
-      this.keymaker.expand(objectIn(reader.id, 'document', name), 'view', asFreshAsItsWrites),
-      this.keymaker.tuplesOn(object, asFreshAsItsWrites),
+      this.keymaker.expand(objectIn(reader.id, 'document', name), 'view', atTheCheck),
+      this.keymaker.tuplesOn(documentObject(reader.id, name), atTheCheck),
       namesOf(this.pool, reader.id, 'folder'),
       namesOf(this.pool, reader.id, 'group'),
     ])

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { createApp } from '@keymaker/service/bootstrap'
+import type { Config } from '@keymaker/service/config'
 import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { queryRows } from '@keymaker/test-support/databases'
@@ -9,8 +10,8 @@ import { Documents } from '../../src/server/documents.ts'
 import { Groups } from '../../src/server/groups.ts'
 import { Keymaker } from '../../src/server/keymaker.ts'
 import { migrateDemo } from '../../src/server/migrations.ts'
-import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
 import type { Person } from '../../src/server/people.ts'
+import { type Sandbox, Sandboxes } from '../../src/server/sandboxes.ts'
 import { seedObjects } from '../../src/server/seed.ts'
 import { Sharing } from '../../src/server/sharing.ts'
 
@@ -27,10 +28,10 @@ export interface Demo {
   keymakerUrl: string
 }
 
-export async function aDemo(liveLimit?: number): Promise<Demo> {
+export async function aDemo({ liveLimit, service = {} }: { liveLimit?: number; service?: Partial<Config> } = {}): Promise<Demo> {
   const url = await aMigratedDatabase()
   await migrateDemo(url, demoMigrations)
-  const app = await createApp(aConfig(url))
+  const app = await createApp(aConfig(url, service))
   onTestFinished(() => app.close())
   await app.listen({ port: 0, host: '127.0.0.1' })
   const keymakerUrl = await app.getUrl()

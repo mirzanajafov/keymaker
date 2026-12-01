@@ -3,7 +3,7 @@ import { decodeZookie } from '@keymaker/zookie'
 import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Documents } from '../src/server/documents.ts'
-import { type CheckAnswer, Keymaker } from '../src/server/keymaker.ts'
+import { type CheckAnswer, Keymaker, type Lookup } from '../src/server/keymaker.ts'
 import type { Person } from '../src/server/people.ts'
 import { seedDocuments } from '../src/server/seed.ts'
 import { noteWrite } from '../src/server/written.ts'
@@ -25,6 +25,23 @@ class HoldingItsFirstCheck extends Keymaker {
       this.checked.resolve(undefined)
       await this.released.promise
     }
+  }
+}
+
+class HoldingLookupsAfterTheFirst extends Keymaker {
+  readonly lookedUp = Promise.withResolvers<undefined>()
+  readonly released = Promise.withResolvers<undefined>()
+  private first = true
+
+  override async lookupResources(...asked: Parameters<Keymaker['lookupResources']>): Promise<Lookup> {
+    if (!this.first) {
+      await this.released.promise
+      return super.lookupResources(...asked)
+    }
+    this.first = false
+    const answer = await super.lookupResources(...asked)
+    this.lookedUp.resolve(undefined)
+    return answer
   }
 }
 
@@ -55,6 +72,32 @@ describe("the demo's documents", () => {
     expect(await listed('bob')).toEqual(['plans/budget', 'plans-2027/roadmap', '-/notes'])
     expect(await listed('charlie')).toEqual(['plans/budget (can edit)', 'plans-2027/roadmap'])
     expect(await listed('dana')).toEqual(['plans-2027/roadmap', '-/notes (can edit)'])
+  })
+
+  it('marks what a person can edit from the snapshot that listed what they can view, though a grant lands between the lookups', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingLookupsAfterTheFirst(demo.keymakerUrl, serviceToken)
+
+    const listing = new Documents(demo.pool, holding).sharedWith(acting(sandbox, 'charlie'))
+    await holding.lookedUp.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `document:${sandbox.id}/roadmap#editor@user:${sandbox.id}/charlie` }])
+    holding.released.resolve(undefined)
+
+    expect((await listing).map(({ name, canEdit }) => `${name}${canEdit ? ' (can edit)' : ''}`)).toEqual(['budget (can edit)', 'roadmap'])
+  })
+
+  it('answers edit from the snapshot that answered view, though a grant lands between the two checks', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingItsFirstCheck(demo.keymakerUrl, serviceToken)
+
+    const opening = new Documents(demo.pool, holding).open(acting(sandbox, 'bob'), 'roadmap')
+    await holding.checked.promise
+    await demo.keymaker.write([{ op: 'touch', tuple: `document:${sandbox.id}/roadmap#editor@user:${sandbox.id}/bob` }])
+    holding.released.resolve(undefined)
+
+    expect((await opening)?.readable?.canEdit).toBe(false)
   })
 
   it('opens a document with its newest version and the walk that allowed it, at least as fresh as that version', async () => {

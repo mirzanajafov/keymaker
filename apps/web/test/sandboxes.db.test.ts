@@ -143,7 +143,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('evicts the sandbox idle longest to admit a visitor when the demo is full, and the sweeper removes it with every tuple it held', async () => {
-    const { sandboxes, keymaker, url } = await aDemo(2)
+    const { sandboxes, keymaker, url } = await aDemo({ liveLimit: 2 })
     const idlest = await sandboxes.open()
     const recent = await sandboxes.open()
     const idlestSandbox = await sandboxes.ofSession(idlest)
@@ -161,7 +161,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('evicts a sandbox past its 24 hours before a live one that has been idle longer', async () => {
-    const { sandboxes, url } = await aDemo(2)
+    const { sandboxes, url } = await aDemo({ liveLimit: 2 })
     const aged = await sandboxes.open()
     const idler = await sandboxes.open()
     const agedSandbox = await sandboxes.ofSession(aged)
@@ -251,7 +251,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('never evicts a sandbox younger than a minute, and answers busy when every live one is that young', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     const fresh = await sandboxes.open()
 
     await expect(sandboxes.open()).rejects.toBeInstanceOf(SandboxesBusy)
@@ -277,7 +277,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('answers busy when a row it has to end stays locked, not only when the lock does', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     await sandboxes.open()
     await aMinutePasses(url)
     const holder = new pg.Client(url)
@@ -369,7 +369,7 @@ describe("the demo's sandboxes", () => {
   })
 
   it('gives a session whose sandbox was evicted a fresh one on reset', async () => {
-    const { sandboxes, url } = await aDemo(1)
+    const { sandboxes, url } = await aDemo({ liveLimit: 1 })
     const evicted = await sandboxes.open()
     await aMinutePasses(url)
     await sandboxes.open()

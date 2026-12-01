@@ -1,7 +1,33 @@
+import { serviceToken } from '@keymaker/service/test-support/apps'
 import { describe, expect, it } from 'vitest'
-import type { Group } from '../src/server/groups.ts'
+import { type Group, Groups } from '../src/server/groups.ts'
+import { Keymaker, type Read, type TupleUpdate } from '../src/server/keymaker.ts'
 import { shown } from '../src/server/names.ts'
 import { acting, aDemo, afterItsWrites, aSandbox, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+
+class WritingAfterItsFirstRead extends Keymaker {
+  private readonly written = Promise.withResolvers<undefined>()
+  private first = true
+
+  constructor(
+    url: string,
+    private readonly between: TupleUpdate,
+  ) {
+    super(url, serviceToken)
+  }
+
+  override async tuplesOn(...asked: Parameters<Keymaker['tuplesOn']>): Promise<Read> {
+    if (!this.first) {
+      await this.written.promise
+      return super.tuplesOn(...asked)
+    }
+    this.first = false
+    const read = await super.tuplesOn(...asked)
+    await this.write([this.between])
+    this.written.resolve(undefined)
+    return read
+  }
+}
 
 const listed = (groups: Group[]): string[] => groups.map(({ name, members }) => `${name}: ${members.map(shown).sort().join(', ')}`)
 
@@ -11,6 +37,16 @@ describe("the demo's groups", () => {
     const { sandbox } = await aSandbox(demo)
 
     expect(listed(await demo.groups.of(sandbox))).toEqual(['contractors: user:dana', 'eng: group:eng-backend, user:charlie', 'eng-backend: user:bob'])
+  })
+
+  it('lists every group from one snapshot, though a member is added after the first group is read', async () => {
+    const demo = await aDemo({ service: { quantumMs: 1 } })
+    const { sandbox } = await aSandbox(demo)
+    const dana = `group:${sandbox.id}/eng-backend#member@user:${sandbox.id}/dana`
+    const racing = new Groups(demo.pool, new WritingAfterItsFirstRead(demo.keymakerUrl, { op: 'touch', tuple: dana }))
+
+    expect(listed(await racing.of(sandbox))).toEqual(['contractors: user:dana', 'eng: group:eng-backend, user:charlie', 'eng-backend: user:bob'])
+    expect((await demo.keymaker.tuplesOn({ objectType: 'group', objectId: `${sandbox.id}/eng-backend` })).tuples).toContain(dana)
   })
 
   it('creates a group once, then adds and removes people and groups, and lists each change as soon as it is written', async () => {
