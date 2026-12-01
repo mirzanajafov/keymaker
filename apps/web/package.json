@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @keymaker/migrate build && next dev -H 127.0.0.1 -p 3161",
+    "dev": "pnpm --filter \"@keymaker/web^...\" build && next dev -H 127.0.0.1 -p 3161",
     "build": "next build",
     "typecheck": "tsc && tsc -p gate"
   },
