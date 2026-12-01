@@ -3,8 +3,7 @@ import type { CheckQuestion } from '@keymaker/service/check/checker'
 import type { Schema } from '@keymaker/service/schema/schema'
 import { type Change, formatSubject, formatTuple, type Revision, type Tuple, type Update } from '@keymaker/service/store/tuples'
 import { clockSlackMs } from './clock.ts'
-import type { CheckEntry, ClockReading, Entry, FailureEntry, Moment, Pause, RecordSink, RunEnd, WriteEntry } from './history.ts'
-import { linesOf } from './record.ts'
+import type { CheckEntry, Entry, FailureEntry, Moment, Pause, RecordSink, RunEnd, WriteEntry } from './history.ts'
 import { evaluate, type ReferenceModel } from './reference.ts'
 import {
   answerViolation,
@@ -486,21 +485,4 @@ export class SettledVerifier implements RecordSink {
     const processed = this.processedAtOrBefore(revision)
     return this.processedRevisions[processed - 1] === revision ? this.processedAckAt[processed - 1] : undefined
   }
-}
-
-export async function reverifyRecord(schema: Schema, file: string): Promise<SettledVerdict> {
-  let verifier: SettledVerifier | undefined
-  const clockReadings: ClockReading[] = []
-  for await (const line of linesOf(file)) {
-    if (line.kind === 'start') verifier = new SettledVerifier(schema, line.quantumMs)
-    else if (verifier === undefined) throw new Error(`${file} is not a whole record: it doesn't open with its start line`)
-    else if (line.kind === 'entry') verifier.record(line.entry, line.moment)
-    else if (line.kind === 'pause') verifier.pause(line.pause)
-    else if (line.kind === 'clock') clockReadings.push(line.reading)
-    else if (clockReadings.length === 0)
-      throw new Error(`${file} holds no clock line, as a record written before each reading went in as its own line, so its slack can't be rebuilt`)
-    else return verifier.finish({ ...line, clockReadings })
-    await verifier.caughtUp()
-  }
-  throw new Error(`${file} is not a whole record: it has no end line`)
 }
