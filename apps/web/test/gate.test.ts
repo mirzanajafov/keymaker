@@ -72,7 +72,7 @@ describe("the gate in front of the demo's pages", () => {
 
   it('keeps the addresses it last resolved through transient lookup errors for 30 s, and then forgets them', async () => {
     let clock = 0
-    const edge = new EdgeProxy('edge-caddy', { resolve: resolving(['::ffff:172.21.0.4'], slow), now: () => clock })
+    const edge = new EdgeProxy('edge-caddy', { resolve: resolving(['::ffff:172.21.0.4'], slow), now: () => clock, log: () => undefined })
     await edge.lookUp()
     clock = 30_000
     await edge.lookUp()
