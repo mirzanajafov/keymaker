@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { admissionOf, forwardedHeaders, proxiesOf } from '../gate/admission.ts'
+import { admissionOf, forwardedHeaders, proxiesOf, visitorHeader } from '../gate/admission.ts'
 
 const caddy = new Set(['172.21.0.4'])
 
@@ -14,11 +14,17 @@ describe("the gate in front of the demo's pages", () => {
     expect(admissionOf(undefined, caddy)).toBe('refused')
   })
 
-  it("passes the edge's X-Forwarded-For on and strips it from the container's own requests", () => {
-    const headers = { host: 'keymaker.najafov.dev', 'x-forwarded-for': '203.0.113.9' }
+  it('names the visitor by the rightmost X-Forwarded-For entry of an edge request, and strips every incoming copy of either header', () => {
+    const headers = { host: 'keymaker.najafov.dev', 'x-forwarded-for': '10.0.0.1, 203.0.113.9', [visitorHeader]: '198.51.100.7' }
 
-    expect(forwardedHeaders(headers, 'proxy')).toEqual(headers)
+    expect(forwardedHeaders(headers, 'proxy')).toEqual({ host: 'keymaker.najafov.dev', [visitorHeader]: '203.0.113.9' })
     expect(forwardedHeaders(headers, 'local')).toEqual({ host: 'keymaker.najafov.dev' })
+  })
+
+  it('names no visitor for an edge request whose rightmost entry is not an address, or that has none', () => {
+    expect(forwardedHeaders({ 'x-forwarded-for': '203.0.113.9, unknown' }, 'proxy')).toEqual({})
+    expect(forwardedHeaders({ 'x-forwarded-for': '203.0.113.9:443' }, 'proxy')).toEqual({})
+    expect(forwardedHeaders({ [visitorHeader]: '198.51.100.7' }, 'proxy')).toEqual({})
   })
 
   it("reads the proxy's addresses by its name, and trusts nobody when the name doesn't resolve", async () => {

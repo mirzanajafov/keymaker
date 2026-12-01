@@ -87,7 +87,10 @@ until timeout 5 docker exec "$run-web" node -e \
   fi
   sleep 1
 done
+timeout 5 docker exec "$run-web" node -e \
+  "fetch('http://127.0.0.1:3161/api/health', { headers: { 'x-forwarded-for': '203.0.113.9', 'x-keymaker-visitor': '198.51.100.7' }, signal: AbortSignal.timeout(2000) }).then(async (r) => process.exit(r.status === 200 && (await r.json()).visitorAddress === null ? 0 : 1), () => process.exit(1))" \
+  > /dev/null 2>&1 || failed 'the web image named a visitor for its own loopback request' "$run-web"
 timeout 5 docker exec "$run-keymaker" node -e \
   "fetch('http://$run-web:3161/', { signal: AbortSignal.timeout(2000) }).then((r) => process.exit(r.status === 403 ? 0 : 1), () => process.exit(1))" \
   > /dev/null 2>&1 || failed 'the web image served a peer that is not the edge proxy' "$run-web"
-echo "the web image serves its front page from loopback and refuses any other peer"
+echo "the web image serves its front page from loopback, names no visitor for it whatever its headers say, and refuses any other peer"

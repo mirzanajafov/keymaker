@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import { visitorHeader } from '../gate/admission.ts'
+import { GET } from '../src/app/api/health/route.ts'
 import { visitorAddress } from '../src/server/visitor-address.ts'
 
 describe("the visitor's address", () => {
-  const from = (forwardedFor?: string) => visitorAddress(new Headers(forwardedFor === undefined ? {} : { 'x-forwarded-for': forwardedFor }))
-
-  it('is the rightmost X-Forwarded-For entry, the one the edge wrote, and never a forged one to its left', () => {
-    expect(from('203.0.113.9')).toBe('203.0.113.9')
-    expect(from('10.0.0.1, 203.0.113.9')).toBe('203.0.113.9')
-    expect(from('1.2.3.4,2001:db8::7')).toBe('2001:db8::7')
+  it("is the gate's header and nothing else, so the 127.0.0.1 Next adds as X-Forwarded-For never counts", () => {
+    expect(visitorAddress(new Headers({ [visitorHeader]: '203.0.113.9' }))).toBe('203.0.113.9')
+    expect(visitorAddress(new Headers({ 'x-forwarded-for': '127.0.0.1' }))).toBeUndefined()
+    expect(visitorAddress(new Headers())).toBeUndefined()
   })
 
-  it('is missing without the header or with an entry that is not an address', () => {
-    expect(from()).toBeUndefined()
-    expect(from('')).toBeUndefined()
-    expect(from('203.0.113.9, unknown')).toBeUndefined()
-    expect(from('203.0.113.9, 203.0.113.9:443')).toBeUndefined()
+  it('is what /api/health answers with, uncached', async () => {
+    const named = GET(new Request('http://127.0.0.1:3162/api/health', { headers: { [visitorHeader]: '203.0.113.9' } }))
+    const unnamed = GET(new Request('http://127.0.0.1:3162/api/health', { headers: { 'x-forwarded-for': '127.0.0.1' } }))
+
+    expect(await named.json()).toEqual({ ok: true, visitorAddress: '203.0.113.9' })
+    expect(await unnamed.json()).toEqual({ ok: true, visitorAddress: null })
+    expect([named.headers.get('cache-control'), named.headers.get('set-cookie')]).toEqual(['no-store', null])
   })
 })
