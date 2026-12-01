@@ -1,9 +1,8 @@
+import Link from 'next/link'
 import { idleLimitSeconds, lifeLimitSeconds, type Sandbox } from '../server/sandboxes.ts'
-import { type Person, people } from '../server/seed.ts'
+import { people, personNames } from '../server/seed.ts'
 import { actAs, resetSandbox } from './actions.ts'
 import { SandboxForm } from './sandbox-form.tsx'
-
-const names: Record<Person, string> = { alice: 'Alice', bob: 'Bob', charlie: 'Charlie', dana: 'Dana' }
 
 function hoursAndMinutes(milliseconds: number): string {
   const minutes = Math.max(0, Math.floor(milliseconds / 60_000))
@@ -14,11 +13,15 @@ export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
   const lifeLeft = sandbox.createdAt.getTime() + lifeLimitSeconds * 1000 - now.getTime()
   return (
     <header className="bar">
+      <nav className="places">
+        <Link href="/">Your company</Link>
+        <Link href="/shared">Shared with me</Link>
+      </nav>
       <form action={actAs} className="acting">
         <span>Acting as</span>
         {people.map((person) => (
           <button key={person} type="submit" name="person" value={person} aria-pressed={person === sandbox.actingAs}>
-            {names[person]}
+            {personNames[person]}
           </button>
         ))}
       </form>

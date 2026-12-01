@@ -1,13 +1,16 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { visitorHeader } from '../../gate/visitor-header.ts'
-import { demoSandboxes } from '../server/demo.ts'
+import { demoDocuments, demoSandboxes } from '../server/demo.ts'
 import { type Handed, type Notice, SandboxDesk } from '../server/desk.ts'
+import { documentNameOf, type Saved, type SaveNotice, versionBodyOf } from '../server/documents.ts'
+import { KeymakerUnavailable } from '../server/keymaker.ts'
 import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/seed.ts'
-import { sessionToken, startSession } from '../server/session.ts'
+import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
 
 const openLimit = new OpenLimit()
 
@@ -33,9 +36,28 @@ export async function actAs(form: FormData): Promise<void> {
   const token = await sessionToken()
   const person = form.get('person')
   if (token !== undefined && isPerson(person)) await demoSandboxes().actAs(token, person)
-  redirect('/')
+  revalidatePath('/', 'layout')
 }
 
 export async function resetSandbox(): Promise<Notice> {
   return sessionOrNotice(await desk().reset(await visitorAddress(), await sessionToken()))
+}
+
+export async function saveVersion(_notice: SaveNotice | undefined, form: FormData): Promise<SaveNotice | undefined> {
+  const sandbox = await currentSandbox()
+  if (sandbox === undefined) redirect('/')
+  const name = documentNameOf(form.get('document'))
+  const body = versionBodyOf(form.get('body'))
+  if (name === undefined || body === undefined) return 'invalid'
+  let saved: Saved
+  try {
+    saved = await demoDocuments().save(sandbox, name, body)
+  } catch (error) {
+    if (error instanceof KeymakerUnavailable) return 'keymaker-unavailable'
+    throw error
+  }
+  if (saved === 'unknown') return 'invalid'
+  if (saved === 'refused') return 'refused'
+  revalidatePath(`/documents/${name}`)
+  return undefined
 }

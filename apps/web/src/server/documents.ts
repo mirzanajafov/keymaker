@@ -29,6 +29,8 @@ export interface OpenedDocument {
 
 export type Saved = 'saved' | 'refused' | 'unknown'
 
+export type SaveNotice = 'invalid' | 'refused' | 'keymaker-unavailable'
+
 type Reader = Pick<Sandbox, 'id' | 'actingAs'>
 
 interface DocumentRow {
