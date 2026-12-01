@@ -1,4 +1,5 @@
 import { demoSandboxes } from '../server/demo.ts'
+import { idleLimitSeconds, lifeLimitSeconds } from '../server/sandboxes.ts'
 import { sessionToken } from '../server/session.ts'
 import { openSandbox } from './actions.ts'
 import { Bar } from './bar.tsx'
@@ -26,7 +27,10 @@ export default async function FrontPage({ searchParams }: { searchParams: Promis
         </p>
         {busy && busyNotice}
         {token !== undefined && (
-          <p className="notice">Your last sandbox has ended. It went quiet for 2 hours, reached 24 hours, or made room for another visitor.</p>
+          <p className="notice">
+            Your last sandbox has ended. It went quiet for {String(idleLimitSeconds / 3600)} hours, reached {String(lifeLimitSeconds / 3600)} hours, or made
+            room for another visitor.
+          </p>
         )}
         <form action={openSandbox}>
           <button type="submit">Open a sandbox</button>
