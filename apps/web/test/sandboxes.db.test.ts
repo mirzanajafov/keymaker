@@ -1,0 +1,130 @@
+import { fileURLToPath } from 'node:url'
+import { createApp } from '@keymaker/service/bootstrap'
+import { aConfig, serviceToken } from '@keymaker/service/test-support/apps'
+import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
+import { queryRows } from '@keymaker/test-support/databases'
+import pg from 'pg'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Keymaker } from '../src/server/keymaker.ts'
+import { migrateDemo } from '../src/server/migrations.ts'
+import { hashOf, Sandboxes } from '../src/server/sandboxes.ts'
+import { sandboxObjects, seedTuples } from '../src/server/seed.ts'
+
+const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
+
+async function aDemo(liveLimit?: number): Promise<{ sandboxes: Sandboxes; keymaker: Keymaker; url: string }> {
+  const url = await aMigratedDatabase()
+  await migrateDemo(url, demoMigrations)
+  const app = await createApp(aConfig(url))
+  onTestFinished(() => app.close())
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const keymaker = new Keymaker(await app.getUrl(), serviceToken)
+  const pool = new pg.Pool({ connectionString: url })
+  onTestFinished(() => pool.end())
+  return { sandboxes: new Sandboxes(pool, keymaker, liveLimit), keymaker, url }
+}
+
+async function tuplesOf(keymaker: Keymaker, sandbox: string): Promise<string[]> {
+  return (await Promise.all(sandboxObjects(sandbox).map((object) => keymaker.tuplesOn(object)))).flat().sort()
+}
+
+async function idleFor(url: string, sandbox: string, interval: string): Promise<void> {
+  await queryRows(url, `UPDATE demo.sandboxes SET last_request_at = now() - interval '${interval}' WHERE id = '${sandbox}'`)
+}
+
+describe("the demo's sandboxes", () => {
+  it('seeds each sandbox with the company under its own prefix, reachable only from its own session', async () => {
+    const { sandboxes, keymaker } = await aDemo()
+    const first = await sandboxes.ofSession(await sandboxes.open())
+    const second = await sandboxes.ofSession(await sandboxes.open())
+    if (first === undefined || second === undefined) throw new Error('a new session should reach its sandbox')
+
+    expect(first.id).not.toBe(second.id)
+    expect(first.actingAs).toBe('alice')
+    expect(await tuplesOf(keymaker, first.id)).toEqual(seedTuples(first.id).sort())
+    const ids = seedTuples(first.id).flatMap((tuple) => [...tuple.matchAll(/:([^#@]+)/g)].map((match) => match[1]))
+    expect(ids.every((id) => id?.startsWith(`${first.id}/`))).toBe(true)
+    expect(await sandboxes.ofSession('a-token-nobody-was-given')).toBeUndefined()
+  })
+
+  it("keeps only the session token's SHA-256", async () => {
+    const { sandboxes, url } = await aDemo()
+    const token = await sandboxes.open()
+
+    expect(await queryRows<{ hash: string }>(url, "SELECT encode(session_hash, 'hex') AS hash FROM demo.sandboxes")).toEqual([
+      { hash: hashOf(token).toString('hex') },
+    ])
+  })
+
+  it('ends a sandbox after 2 hours without a request, or 24 hours after it opened', async () => {
+    const { sandboxes, url } = await aDemo()
+    const idle = await sandboxes.open()
+    const old = await sandboxes.open()
+    const idleSandbox = await sandboxes.ofSession(idle)
+    const oldSandbox = await sandboxes.ofSession(old)
+    if (idleSandbox === undefined || oldSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await idleFor(url, idleSandbox.id, '2 hours 1 second')
+    await queryRows(url, `UPDATE demo.sandboxes SET created_at = now() - interval '24 hours 1 second' WHERE id = '${oldSandbox.id}'`)
+
+    expect(await sandboxes.ofSession(idle)).toBeUndefined()
+    expect(await sandboxes.ofSession(old)).toBeUndefined()
+  })
+
+  it('notes a request at most once a minute', async () => {
+    const { sandboxes, url } = await aDemo()
+    const token = await sandboxes.open()
+    const sandbox = await sandboxes.ofSession(token)
+    if (sandbox === undefined) throw new Error('a new session should reach its sandbox')
+    const idleSeconds = async () =>
+      (
+        await queryRows<{ seconds: number }>(
+          url,
+          `SELECT extract(epoch FROM now() - last_request_at)::int AS seconds FROM demo.sandboxes WHERE id = '${sandbox.id}'`,
+        )
+      )[0]?.seconds
+
+    await idleFor(url, sandbox.id, '30 seconds')
+    await sandboxes.ofSession(token)
+    expect(await idleSeconds()).toBeGreaterThanOrEqual(30)
+
+    await idleFor(url, sandbox.id, '61 seconds')
+    await sandboxes.ofSession(token)
+    expect(await idleSeconds()).toBeLessThan(5)
+  })
+
+  it('evicts the sandbox idle longest, with every tuple it held, to admit a visitor when the demo is full', async () => {
+    const { sandboxes, keymaker, url } = await aDemo(2)
+    const idlest = await sandboxes.open()
+    const recent = await sandboxes.open()
+    const idlestSandbox = await sandboxes.ofSession(idlest)
+    if (idlestSandbox === undefined) throw new Error('a new session should reach its sandbox')
+    await idleFor(url, idlestSandbox.id, '1 hour')
+    const newest = await sandboxes.open()
+
+    expect(await sandboxes.ofSession(idlest)).toBeUndefined()
+    expect(await sandboxes.ofSession(recent)).toBeDefined()
+    expect(await sandboxes.ofSession(newest)).toBeDefined()
+    expect(await tuplesOf(keymaker, idlestSandbox.id)).toEqual([])
+    expect(await queryRows(url, 'SELECT count(*)::int AS live FROM demo.sandboxes')).toEqual([{ live: 2 }])
+  })
+
+  it('resets a sandbox by deleting it with its tuples and opening a fresh one for a new session', async () => {
+    const { sandboxes, keymaker } = await aDemo()
+    const token = await sandboxes.open()
+    const before = await sandboxes.ofSession(token)
+    if (before === undefined) throw new Error('a new session should reach its sandbox')
+    const fresh = await sandboxes.ofSession(await sandboxes.reset(token))
+
+    expect(await sandboxes.ofSession(token)).toBeUndefined()
+    expect(fresh?.id).not.toBe(before.id)
+    expect(await tuplesOf(keymaker, before.id)).toEqual([])
+  })
+
+  it('remembers who the session is acting as', async () => {
+    const { sandboxes } = await aDemo()
+    const token = await sandboxes.open()
+    await sandboxes.actAs(token, 'bob')
+
+    expect((await sandboxes.ofSession(token))?.actingAs).toBe('bob')
+  })
+})
