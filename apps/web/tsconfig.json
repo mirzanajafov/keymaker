@@ -12,7 +12,9 @@
     "rewriteRelativeImportExtensions": false,
     "allowImportingTsExtensions": true,
     "types": ["node", "next"],
-    "plugins": [{ "name": "next" }]
+    "plugins": [{ "name": "next" }],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   },
   "include": ["next.config.ts", "src", "test", ".next/types/**/*.ts"]
 }
