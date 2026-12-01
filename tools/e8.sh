@@ -28,8 +28,8 @@ if [ -n "$diagnosis" ]; then trap 'cleanup; echo "$diagnosis"' EXIT; fi
 
 driver_cgroup_memory() {
   docker exec "$run-driver" cat /sys/fs/cgroup/memory.stat /sys/fs/cgroup/memory.events 2> /dev/null |
-    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf "driver_%s_mib=%.0f ", $1, $2 / 1048576 }
-      $1 ~ /^(low|high|max|oom|oom_kill|oom_group_kill)$/ { printf "driver_events_%s=%s ", $1, $2 }'
+    awk '$1 ~ /^(anon|file|kernel|shmem|active_file|inactive_file)$/ { printf " driver_%s_mib=%.0f", $1, $2 / 1048576 }
+      $1 ~ /^(low|high|max|oom|oom_kill|oom_group_kill)$/ { printf " driver_events_%s=%s", $1, $2 }'
 }
 
 driver_process_rss() {
@@ -45,13 +45,13 @@ driver_process_rss() {
       sub(/.*\//, "", label)
       gsub(/[^A-Za-z0-9.-]+/, "_", label)
       gsub(/^_+|_+$/, "", label)
-      printf "process_%s_%s_rss_mib=%.0f ", $1, label, $2 / 1024
+      printf " process_%s_%s_rss_mib=%.0f", $1, label, $2 / 1024
     }'
 }
 
 (
   while docker inspect "$run-postgres" > /dev/null 2>&1; do
-    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    printf '%s postgres_tmpfs_mib=%s postgres_memory=%s driver_memory=%s%s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$(docker exec "$run-postgres" du -sm /var/lib/postgresql 2> /dev/null | cut -f1)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-postgres" 2> /dev/null)" \
       "$(docker stats --no-stream --format '{{.MemUsage}}' "$run-driver" 2> /dev/null)" \
