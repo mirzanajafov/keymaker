@@ -1,5 +1,5 @@
 import { KeymakerUnavailable } from './keymaker.ts'
-import type { OpenLimit } from './open-limit.ts'
+import type { RateLimit } from './rate-limit.ts'
 import { HandOverFailed, type Sandboxes, SandboxesBusy } from './sandboxes.ts'
 
 export type Notice = 'busy' | 'too-many-opens' | 'keymaker-unavailable'
@@ -9,7 +9,7 @@ export type Handed = { token: string } | { notice: Notice }
 export class SandboxDesk {
   constructor(
     private readonly sandboxes: Pick<Sandboxes, 'open' | 'reset'>,
-    private readonly limit: OpenLimit,
+    private readonly limit: RateLimit,
   ) {}
 
   open(address: string): Promise<Handed> {

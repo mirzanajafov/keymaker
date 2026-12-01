@@ -10,16 +10,14 @@ import { type SaveNotice, type SaveRefusal, versionBodyOf } from '../server/docu
 import { grantChangeOf, memberChangeOf, moveOf } from '../server/forms.ts'
 import type { GroupNotice } from '../server/groups.ts'
 import { KeymakerUnavailable } from '../server/keymaker.ts'
+import { opens } from '../server/limits.ts'
 import { nameOf } from '../server/names.ts'
-import { OpenLimit } from '../server/open-limit.ts'
 import { isPerson } from '../server/people.ts'
 import type { RaceState } from '../server/race.ts'
 import { currentSandbox, sessionToken, startSession } from '../server/session.ts'
 import type { SharingNotice } from '../server/sharing.ts'
 
-const openLimit = new OpenLimit()
-
-const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), openLimit)
+const desk = (): SandboxDesk => new SandboxDesk(demoSandboxes(), opens)
 
 async function visitorAddress(): Promise<string> {
   return (await headers()).get(visitorHeader) ?? 'local'

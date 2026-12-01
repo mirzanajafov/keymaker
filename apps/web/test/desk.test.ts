@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { SandboxDesk } from '../src/server/desk.ts'
 import { KeymakerUnavailable } from '../src/server/keymaker.ts'
-import { OpenLimit } from '../src/server/open-limit.ts'
+import { openRate } from '../src/server/limits.ts'
+import { RateLimit } from '../src/server/rate-limit.ts'
 import { HandOverFailed, type Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 
 const visitor = '203.0.113.9'
@@ -9,7 +10,7 @@ const visitor = '203.0.113.9'
 const afterAdding = (cause: Error): HandOverFailed => new HandOverFailed(`sandbox k7f2q9 was added, but handing it over failed: ${cause.message}`, { cause })
 
 function aDesk(sandboxes: Partial<Pick<Sandboxes, 'open' | 'reset'>> = {}): SandboxDesk {
-  return new SandboxDesk({ open: () => Promise.resolve('opened'), reset: () => Promise.resolve(true), ...sandboxes }, new OpenLimit(() => 0))
+  return new SandboxDesk({ open: () => Promise.resolve('opened'), reset: () => Promise.resolve(true), ...sandboxes }, new RateLimit(openRate, () => 0))
 }
 
 describe('the desk that hands visitors their sandboxes', () => {
