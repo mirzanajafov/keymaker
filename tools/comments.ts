@@ -1,3 +1,5 @@
+import { basename } from 'node:path'
+
 interface CommentRule {
   name: RegExp
   comment: RegExp
@@ -5,6 +7,8 @@ interface CommentRule {
 }
 
 const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
+const generatedDataFolder = 'bench/results/'
+const dataWithoutCommentSyntax = /\.(log|events)$/
 
 const rules: CommentRule[] = [
   { name: /\.sql$/, comment: /--|\/\*/ },
@@ -14,16 +18,29 @@ const rules: CommentRule[] = [
   { name: /\.ya?ml$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },
 ]
 
-export function findComments(name: string, text: string): string[] {
+export function findComments(path: string, text: string): string[] {
+  const name = basename(path)
   if (lintedByEslint.test(name)) return []
+  if (path.startsWith(generatedDataFolder) && dataWithoutCommentSyntax.test(name)) return []
   if (name.endsWith('.json')) return jsonComments(text)
+  if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))
   if (!rule) return ['no comment rule for this file type']
-  return text
-    .split('\n')
-    .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line, number }) => !(rule.shebang && number === 1 && /^#![^#]*$/.test(line)) && rule.comment.test(line))
-    .map(({ line, number }) => `line ${String(number)}: ${line.trim()}`)
+  return problemsByLine(text, (line, number) => {
+    const isShebang = rule.shebang && number === 1 && /^#![^#]*$/.test(line)
+    return !isShebang && rule.comment.test(line) ? [line.trim()] : []
+  })
+}
+
+function jsonLinesComments(text: string): string[] {
+  return problemsByLine(text, (line) => (line.trim() === '' ? [] : jsonComments(line)))
+}
+
+function problemsByLine(text: string, problemsIn: (line: string, number: number) => string[]): string[] {
+  return text.split('\n').flatMap((line, index) => {
+    const number = index + 1
+    return problemsIn(line, number).map((problem) => `line ${String(number)}: ${problem}`)
+  })
 }
 
 function jsonComments(text: string): string[] {

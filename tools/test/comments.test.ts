@@ -23,16 +23,38 @@ describe('the comment check', () => {
     ['.dockerignore', '# why'],
     ['tsconfig.json', '{ // why\n}'],
     ['package.json', '{ "//": "why" }'],
-  ])('finds the comment in %s: %s', (name, text) => {
-    expect(findComments(name, text)).not.toEqual([])
+    ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 } // why'],
+  ])('finds the comment in %s: %s', (path, text) => {
+    expect(findComments(path, text)).not.toEqual([])
   })
 
   it.each([
     ['ci.sh', '#!/bin/sh\necho done'],
     ['README.md', '[docs]: https://example.com/#top'],
     ['package.json', '{ "name": "a" }'],
-  ])('passes %s without comments: %s', (name, text) => {
-    expect(findComments(name, text)).toEqual([])
+    ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 }\n'],
+    ['bench/results/e8/2026-11-30/long-run-samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
+    ['bench/results/e8/2026-11-30/long-run-memory.events', 'low 0\noom_kill 0\n'],
+  ])('passes %s without comments: %s', (path, text) => {
+    expect(findComments(path, text)).toEqual([])
+  })
+
+  it('names the line of a JSON Lines file that holds a comment key', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\n{ "//": "why" }\n')).toEqual(['line 2: a "//" key, which is a comment written as JSON'])
+  })
+
+  it('names the line of a JSON Lines file that is not strict JSON', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\n\n{ "minute": 2 } // why\n')).toEqual(['line 3: not strict JSON, so it may hold comments'])
+  })
+
+  it('skips the blank and whitespace-only lines of a JSON Lines file', () => {
+    expect(findComments('samples.jsonl', '{ "minute": 1 }\r\n\r\n  \t\n{ "minute": 2 }\r\n')).toEqual([])
+  })
+
+  it('takes .log and .events files as data only under bench/results', () => {
+    expect(findComments('bench/results/e8/2026-11-30/long-run-samples.log', 'driver_memory=408.4MiB # not a comment')).toEqual([])
+    expect(findComments('apps/keymaker/server.log', 'driver_memory=408.4MiB')).toEqual(['no comment rule for this file type'])
+    expect(findComments('memory.events', 'low 0')).toEqual(['no comment rule for this file type'])
   })
 
   it('treats every # in a file where # starts comments as one, even inside quotes', () => {
