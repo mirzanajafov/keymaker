@@ -46,7 +46,9 @@ export class Race {
     const { rowCount } = await this.pool.query('SELECT 1 FROM demo.documents WHERE sandbox_id = $1 AND name = $2', [sandbox.id, raceDocument])
     if (rowCount === 0) return 'unknown'
     const before = await this.restore(sandbox.id)
-    const revoked = await this.written(sandbox.id, [{ op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) }])
+    const revoked = await this.written(sandbox.id, [
+      { op: 'delete', tuple: tupleIn(sandbox.id, 'document', raceDocument, 'viewer', personIn(sandbox.id, 'bob')) },
+    ])
     const saved = await this.documents.save({ ...sandbox, actingAs: 'alice' }, raceDocument, raceSecret)
     if (saved !== 'saved') return saved
     const { rows } = await this.pool.query<{ zookie: string; body: string }>(
