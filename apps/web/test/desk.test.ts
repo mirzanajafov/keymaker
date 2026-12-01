@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { SandboxDesk } from '../src/server/desk.ts'
 import { KeymakerUnavailable } from '../src/server/keymaker.ts'
 import { OpenLimit } from '../src/server/open-limit.ts'
-import { type Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
+import { HandOverFailed, type Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 
 const visitor = '203.0.113.9'
+
+const afterAdding = (cause: Error): HandOverFailed => new HandOverFailed(`sandbox k7f2q9 was added, but handing it over failed: ${cause.message}`, { cause })
 
 function aDesk(sandboxes: Partial<Pick<Sandboxes, 'open' | 'reset'>> = {}): SandboxDesk {
   return new SandboxDesk({ open: () => Promise.resolve('opened'), reset: () => Promise.resolve(true), ...sandboxes }, new OpenLimit(() => 0))
@@ -30,13 +32,15 @@ describe('the desk that hands visitors their sandboxes', () => {
 
   it('names the refusal when the demo is busy or keymaker is unavailable', async () => {
     const busy = aDesk({ open: () => Promise.reject(new SandboxesBusy('the demo is full')) })
-    const unavailable = aDesk({ reset: () => Promise.reject(new KeymakerUnavailable('keymaker could not be reached for /v1/write')) })
+    const busyRepointing = aDesk({ reset: () => Promise.reject(afterAdding(new SandboxesBusy('a lock the sandboxes need stayed taken'))) })
+    const unavailable = aDesk({ reset: () => Promise.reject(afterAdding(new KeymakerUnavailable('keymaker could not be reached for /v1/write'))) })
 
     expect(await busy.open(visitor)).toEqual({ notice: 'busy' })
+    expect(await busyRepointing.reset(visitor, 'kept')).toEqual({ notice: 'busy' })
     expect(await unavailable.reset(visitor, 'kept')).toEqual({ notice: 'keymaker-unavailable' })
   })
 
-  it('gives the charge back when the visitor gets no sandbox, so ten busy answers lock nobody out', async () => {
+  it('gives the charge back when no sandbox was added, so ten busy answers lock nobody out', async () => {
     let busy = true
     const desk = aDesk({ open: () => (busy ? Promise.reject(new SandboxesBusy('the demo is full')) : Promise.resolve('opened')) })
     for (let open = 0; open < 10; open += 1) expect(await desk.open(visitor)).toEqual({ notice: 'busy' })
@@ -44,6 +48,20 @@ describe('the desk that hands visitors their sandboxes', () => {
     busy = false
 
     expect(await desk.open(visitor)).toEqual({ token: 'opened' })
+  })
+
+  it('keeps the charge once a sandbox was added, so ten opens that fail on keymaker count against the hour', async () => {
+    const desk = aDesk({ open: () => Promise.reject(afterAdding(new KeymakerUnavailable('keymaker did not answer /v1/write within 10000 ms'))) })
+    for (let open = 0; open < 10; open += 1) expect(await desk.open(visitor)).toEqual({ notice: 'keymaker-unavailable' })
+
+    expect(await desk.open(visitor)).toEqual({ notice: 'too-many-opens' })
+  })
+
+  it('rethrows a failure after the sandbox was added and keeps its charge', async () => {
+    const desk = aDesk({ open: () => Promise.reject(afterAdding(new Error('a bug'))) })
+    for (let open = 0; open < 10; open += 1) await expect(desk.open(visitor)).rejects.toBeInstanceOf(HandOverFailed)
+
+    expect(await desk.open(visitor)).toEqual({ notice: 'too-many-opens' })
   })
 
   it('rethrows any other failure, after giving its charge back', async () => {

@@ -28,9 +28,13 @@ interface SandboxRow {
 
 export class SandboxesBusy extends Error {}
 
+export class HandOverFailed extends Error {}
+
 export const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
 
 const newSandboxId = (): string => randomBytes(6).toString('base64url')
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export class Sandboxes {
   constructor(
@@ -43,9 +47,11 @@ export class Sandboxes {
     const token = randomBytes(32).toString('base64url')
     const id = newSandboxId()
     await this.underLock((client) => this.add(client, id))
-    await this.seed(id)
-    await this.pool.query('INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2)', [hashOf(token), id])
-    return token
+    return this.handingOver(id, async () => {
+      await this.seed(id)
+      await this.pool.query('INSERT INTO demo.sessions (token_hash, sandbox_id) VALUES ($1, $2)', [hashOf(token), id])
+      return token
+    })
   }
 
   async reset(token: string): Promise<boolean> {
@@ -56,16 +62,18 @@ export class Sandboxes {
       return true
     })
     if (!known) return false
-    await this.seed(id)
-    return this.underLock(async (client) => {
-      const replaced = await this.sandboxOfSession(client, token)
-      if (replaced === undefined) {
-        await this.end(client, id)
-        return false
-      }
-      await this.end(client, replaced)
-      await client.query('UPDATE demo.sessions SET sandbox_id = $2 WHERE token_hash = $1', [hashOf(token), id])
-      return true
+    return this.handingOver(id, async () => {
+      await this.seed(id)
+      return this.underLock(async (client) => {
+        const replaced = await this.sandboxOfSession(client, token)
+        if (replaced === undefined) {
+          await this.end(client, id)
+          return false
+        }
+        await this.end(client, replaced)
+        await client.query('UPDATE demo.sessions SET sandbox_id = $2 WHERE token_hash = $1', [hashOf(token), id])
+        return true
+      })
     })
   }
 
@@ -112,8 +120,7 @@ export class Sandboxes {
     const failures: Error[] = []
     for (const { id } of settled) {
       await this.remove(id).catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error)
-        failures.push(new Error(`removing sandbox ${id} failed, and the next sweep tries again: ${reason}`, { cause: error }))
+        failures.push(new Error(`removing sandbox ${id} failed, and the next sweep tries again: ${messageOf(error)}`, { cause: error }))
       })
     }
     return failures
@@ -139,6 +146,14 @@ export class Sandboxes {
       'INSERT INTO demo.sandbox_objects (sandbox_id, object_type, object_id) SELECT $1, type, id FROM unnest($2::text[], $3::text[]) AS object (type, id)',
       [id, objects.map((object) => object.objectType), objects.map((object) => object.objectId)],
     )
+  }
+
+  private async handingOver<T>(id: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      throw new HandOverFailed(`sandbox ${id} was added, but handing it over failed: ${messageOf(error)}`, { cause: error })
+    }
   }
 
   private async end(client: pg.PoolClient, id: string): Promise<void> {

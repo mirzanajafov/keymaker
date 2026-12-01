@@ -1,6 +1,6 @@
 import { KeymakerUnavailable } from './keymaker.ts'
 import type { OpenLimit } from './open-limit.ts'
-import { type Sandboxes, SandboxesBusy } from './sandboxes.ts'
+import { HandOverFailed, type Sandboxes, SandboxesBusy } from './sandboxes.ts'
 
 export type Notice = 'busy' | 'too-many-opens' | 'keymaker-unavailable'
 
@@ -29,8 +29,9 @@ export class SandboxDesk {
     try {
       return { token: await hand() }
     } catch (error) {
-      this.limit.giveBack(address, takenAt)
-      const notice = noticeFor(error)
+      const added = error instanceof HandOverFailed
+      if (!added) this.limit.giveBack(address, takenAt)
+      const notice = noticeFor(added ? error.cause : error)
       if (notice === undefined) throw error
       return { notice }
     }

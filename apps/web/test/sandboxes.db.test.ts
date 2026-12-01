@@ -7,7 +7,7 @@ import pg from 'pg'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Keymaker, type ObjectFilter, type TupleUpdate } from '../src/server/keymaker.ts'
 import { migrateDemo } from '../src/server/migrations.ts'
-import { hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
+import { HandOverFailed, hashOf, Sandboxes, SandboxesBusy } from '../src/server/sandboxes.ts'
 import { seedObjects, seedTuples } from '../src/server/seed.ts'
 
 const demoMigrations = fileURLToPath(new URL('../migrations/', import.meta.url))
@@ -183,7 +183,9 @@ describe("the demo's sandboxes", () => {
   it('sweeps a seeded sandbox no session points to, as when the answer to its seed was lost, once it is a minute old', async () => {
     const { sandboxes, keymaker, url, pool, keymakerUrl } = await aDemo()
     const losing = new Sandboxes(pool, new LosingTheAnswer(keymakerUrl, serviceToken))
-    await expect(losing.open()).rejects.toThrow('the seed was written, but its answer was lost')
+    const failure = losing.open()
+    await expect(failure).rejects.toBeInstanceOf(HandOverFailed)
+    await expect(failure).rejects.toThrow('the seed was written, but its answer was lost')
     const [unreached] = await queryRows<{ id: string }>(url, 'SELECT id FROM demo.sandboxes')
     if (unreached === undefined) throw new Error('the sandbox whose answer was lost should keep its row')
     expect(await tuplesOf(keymaker, unreached.id)).toEqual(seedTuples(unreached.id).sort())
@@ -342,7 +344,9 @@ describe("the demo's sandboxes", () => {
     const before = await sandboxes.ofSession(token)
     const refused = new Sandboxes(pool, new RefusingWrites(keymakerUrl, serviceToken))
 
-    await expect(refused.reset(token)).rejects.toThrow('keymaker refused the write')
+    const failure = refused.reset(token)
+    await expect(failure).rejects.toBeInstanceOf(HandOverFailed)
+    await expect(failure).rejects.toThrow('keymaker refused the write')
 
     expect((await sandboxes.ofSession(token))?.id).toBe(before?.id)
   })
