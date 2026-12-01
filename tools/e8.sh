@@ -14,6 +14,7 @@ out=$(cd "$3" && { pwd -W 2> /dev/null || pwd; })
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?$usage}^{commit}")
 memory="${E8_MEMORY:-3g}"
+process_rss_program=$(cat tools/process-rss.awk)
 
 diagnosis=
 if [ -n "${E8_HEAP_SNAPSHOTS:-}" ]; then
@@ -33,7 +34,7 @@ driver_cgroup_memory() {
 }
 
 driver_process_rss() {
-  docker top "$run-driver" -o pid,rss,args 2> /dev/null | awk -f tools/process-rss.awk
+  docker top "$run-driver" -o pid,rss,args 2> /dev/null | awk "$process_rss_program"
 }
 
 (
