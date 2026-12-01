@@ -46,4 +46,10 @@ describe('who has access to a document and why', () => {
       "the tree stops at eng-backend's member, at Expand's cap",
     ])
   })
+
+  it('refuses to explain an intersection rather than read one branch as enough', () => {
+    const both: ExpandNode = { kind: 'intersection', children: [plansView, holders('document:k7f2q9/budget', 'editor', ['user:k7f2q9/charlie'])] }
+
+    expect(() => accessOf(both, 'k7f2q9')).toThrow("the demo's schema has none")
+  })
 })

@@ -41,9 +41,10 @@ export function accessOf(tree: ExpandNode, sandbox: string): Access {
   const walk = (node: ExpandNode, above: readonly Hop[], banned: boolean): void => {
     switch (node.kind) {
       case 'union':
-      case 'intersection':
         for (const child of node.children) walk(child, above, banned)
         return
+      case 'intersection':
+        throw new Error("an intersection grants only those on every branch, which reasons per path can't say, and the demo's schema has none")
       case 'exclusion':
         walk(node.base, above, banned)
         walk(node.subtracted, above, !banned)
