@@ -1,3 +1,4 @@
+import { queryRows } from '@keymaker/test-support/databases'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkDeadlineMs } from '../src/check/checker.ts'
 import { Snapshots } from '../src/check/snapshots.ts'
@@ -9,7 +10,6 @@ import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Revision } from '../src/store/tuples.ts'
 import { documentsSchema } from './support/checks.ts'
-import { queryRows } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove } from './support/stores.ts'
 
 const groupLike = compileSchema(documentsSchema).groupLike

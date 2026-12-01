@@ -1,6 +1,6 @@
-import { adminUrl, queryRows } from '@keymaker/service/test-support/databases'
 import { aMigratedDatabase } from '@keymaker/service/test-support/stores'
 import { until } from '@keymaker/service/test-support/until'
+import { adminUrl, queryRows } from '@keymaker/test-support/databases'
 import { describe, expect, it } from 'vitest'
 import { walCounters } from '../src/writes.ts'
 

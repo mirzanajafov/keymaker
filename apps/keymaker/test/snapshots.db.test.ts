@@ -1,7 +1,7 @@
+import { queryRows } from '@keymaker/test-support/databases'
 import { describe, expect, it } from 'vitest'
 import { Snapshots } from '../src/check/snapshots.ts'
 import { nothingPlanted } from '../src/planted/planted.ts'
-import { queryRows } from './support/databases.ts'
 import { aSnapshot } from './support/snapshots.ts'
 import { aMigratedDatabase, aStore, create } from './support/stores.ts'
 import { until } from './support/until.ts'

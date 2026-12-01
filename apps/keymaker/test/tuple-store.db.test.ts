@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { queryRows } from '@keymaker/test-support/databases'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { nothingPlanted, type Planted, type PlantedBug } from '../src/planted/planted.ts'
 import { Database } from '../src/store/database.ts'
 import { TupleStore } from '../src/store/tuple-store.ts'
 import type { Revision } from '../src/store/tuples.ts'
-import { queryRows, waitingOnLock } from './support/databases.ts'
+import { waitingOnLock } from './support/databases.ts'
 import { aMigratedDatabase, aStore, create, remove, shown, touch } from './support/stores.ts'
 import { until } from './support/until.ts'
 

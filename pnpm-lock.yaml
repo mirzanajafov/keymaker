@@ -69,6 +69,9 @@ importers:
         specifier: ^7.8.2
         version: 7.8.2
     devDependencies:
+      '@keymaker/test-support':
+        specifier: workspace:*
+        version: link:../../packages/test-support
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
@@ -106,6 +109,9 @@ importers:
       '@keymaker/b-prototype':
         specifier: workspace:*
         version: link:b-prototype
+      '@keymaker/test-support':
+        specifier: workspace:*
+        version: link:../packages/test-support
       '@types/k6':
         specifier: ~1.7.0
         version: 1.7.0
@@ -173,6 +179,25 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
 
+  packages/test-support:
+    dependencies:
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(jiti@2.7.0))
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   proof:
     dependencies:
       '@keymaker/service':
@@ -188,6 +213,9 @@ importers:
         specifier: ^12.2.0
         version: 12.5.0(@nestjs/common@12.5.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.5.0(@nestjs/common@12.5.0(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))(rxjs@7.8.2)
     devDependencies:
+      '@keymaker/test-support':
+        specifier: workspace:*
+        version: link:../packages/test-support
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
