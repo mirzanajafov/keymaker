@@ -79,6 +79,8 @@ const callTimeoutMs = 10_000
 
 export class KeymakerUnavailable extends Error {}
 
+export class RevisionExpired extends Error {}
+
 export class Keymaker {
   constructor(
     private readonly url: string,
@@ -151,7 +153,8 @@ export class Keymaker {
     const answer = parsed(text)
     if (!response.ok) {
       const failure = `keymaker answered ${path} with ${String(response.status)}: ${failureOf(answer)}`
-      throw response.status >= 500 ? new KeymakerUnavailable(failure) : new Error(failure)
+      if (response.status >= 500) throw new KeymakerUnavailable(failure)
+      throw isRecord(answer) && answer.code === 'revision_expired' ? new RevisionExpired(failure) : new Error(failure)
     }
     if (answer === undefined) throw new Error(`keymaker answered ${path} with ${String(response.status)} and a body that is not JSON`)
     return answer

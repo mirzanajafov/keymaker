@@ -1,7 +1,7 @@
 import { createServer, type RequestListener } from 'node:http'
 import { text } from 'node:stream/consumers'
 import { describe, expect, it } from 'vitest'
-import { Keymaker, KeymakerUnavailable } from '../src/server/keymaker.ts'
+import { Keymaker, KeymakerUnavailable, RevisionExpired } from '../src/server/keymaker.ts'
 import { listening } from './support/servers.ts'
 
 const serviceToken = 'a-service-token-only-these-tests-use'
@@ -139,5 +139,13 @@ describe("the demo's keymaker client", () => {
     await expect((await aKeymakerAnswering(() => undefined, 50)).write([])).rejects.toBeInstanceOf(KeymakerUnavailable)
     await expect((await anUnreachableKeymaker()).write([])).rejects.toBeInstanceOf(KeymakerUnavailable)
     await expect((await aKeymakerAnswering(answering(400, ''))).write([])).rejects.not.toBeInstanceOf(KeymakerUnavailable)
+  })
+
+  it('tells a snapshot keymaker no longer keeps apart from any other refusal', async () => {
+    const expired = await aKeymakerAnswering(answering(410, JSON.stringify({ code: 'revision_expired', message: 'the snapshot is below the GC horizon' })))
+    const refused = await aKeymakerAnswering(answering(400, JSON.stringify({ code: 'invalid_argument', message: 'not a zookie' })))
+
+    await expect(expired.check(bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: 'AQ' })).rejects.toBeInstanceOf(RevisionExpired)
+    await expect(refused.check(bobViewsRoadmap, { mode: 'at_exact_snapshot', zookie: 'AQ' })).rejects.not.toBeInstanceOf(RevisionExpired)
   })
 })
