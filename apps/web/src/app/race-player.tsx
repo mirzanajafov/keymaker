@@ -7,9 +7,9 @@ import { keymakerUnavailable } from './notices.ts'
 import { Walk } from './walk.tsx'
 
 const notices: Record<RaceNotice, string> = {
-  unknown: 'This sandbox is from before the race. Reset it to get the race document.',
-  refused: 'Alice can no longer edit the race document, so she could not save the secret.',
-  busy: 'A race is still playing in this sandbox. Try again in a moment.',
+  unknown: 'This sandbox has no race document, since it is older than the race. Reset it to get one.',
+  refused: 'Alice can no longer edit the race document, so the secret was not saved.',
+  busy: 'Another play, or a change to the race document from another tab, is still running. Try again in a moment.',
   'keymaker-unavailable': keymakerUnavailable,
 }
 
@@ -20,7 +20,7 @@ function Answer({ lane, revoked }: { lane: Lane; revoked: string }) {
       <p className="verdict">
         Answered at revision {lane.revision}, {BigInt(lane.revision) < BigInt(revoked) ? 'before' : 'after'} the revoke at {revoked}.
       </p>
-      {lane.body === undefined ? <p className="no-access">No access: Bob can't view the race document.</p> : <p className="body">{lane.body}</p>}
+      {lane.allowed ? <p className="body">{lane.body}</p> : <p className="no-access">No access: Bob can't view the race document.</p>}
       <Walk walk={lane.walk} />
     </>
   )

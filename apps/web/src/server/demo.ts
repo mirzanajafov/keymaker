@@ -27,13 +27,12 @@ function theDemo(): Demo {
     globalThis.keymakerDemoPool ??= demoPool(config.databaseUrl)
     const keymaker = new Keymaker(config.keymakerUrl, config.serviceToken)
     const pool = globalThis.keymakerDemoPool
-    const documents = new Documents(pool, keymaker)
     demo = {
       sandboxes: new Sandboxes(pool, keymaker),
-      documents,
+      documents: new Documents(pool, keymaker),
       sharing: new Sharing(pool, keymaker),
       groups: new Groups(pool, keymaker),
-      race: new Race(pool, keymaker, documents),
+      race: new Race(pool, keymaker),
     }
   }
   return demo

@@ -40,13 +40,12 @@ export async function aDemo({ liveLimit, service = {} }: { liveLimit?: number; s
   const keymaker = new Keymaker(keymakerUrl, serviceToken)
   const pool = new pg.Pool({ connectionString: url })
   onTestFinished(() => pool.end())
-  const documents = new Documents(pool, keymaker)
   return {
     sandboxes: new Sandboxes(pool, keymaker, liveLimit),
-    documents,
+    documents: new Documents(pool, keymaker),
     groups: new Groups(pool, keymaker),
     sharing: new Sharing(pool, keymaker),
-    race: new Race(pool, keymaker, documents),
+    race: new Race(pool, keymaker),
     keymaker,
     url,
     pool,

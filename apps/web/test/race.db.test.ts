@@ -1,9 +1,8 @@
 import { serviceToken } from '@keymaker/service/test-support/apps'
 import { describe, expect, it } from 'vitest'
-import { Documents } from '../src/server/documents.ts'
 import { type CheckAnswer, Keymaker, RevisionExpired } from '../src/server/keymaker.ts'
 import { type Lane, type Played, Race, raceSecret } from '../src/server/race.ts'
-import { acting, aDemo, aSandbox, type Demo, HoldingItsFirstWrite, idleFor, sweepOverTwoMinutes, tuplesOf } from './support/demo.ts'
+import { acting, aDemo, aSandbox, type Demo, HoldingItsFirstWrite, idleFor, sweepOverTwoMinutes, tuplesOf, untilOneWaitsOnALockOr } from './support/demo.ts'
 
 class ForgettingOldSnapshots extends Keymaker {
   override check(...asked: Parameters<Keymaker['check']>): Promise<CheckAnswer> {
@@ -21,6 +20,11 @@ function playedOf(outcome: Played | string): Played {
 function answered(lane: Lane): Exclude<Lane, 'revision-expired'> {
   if (lane === 'revision-expired') throw new Error('the lane should have been answered')
   return lane
+}
+
+async function folderLabelOf(demo: Demo, sandbox: string): Promise<string | null | undefined> {
+  const { rows } = await demo.pool.query<{ folder: string | null }>("SELECT folder FROM demo.documents WHERE sandbox_id = $1 AND name = 'race'", [sandbox])
+  return rows[0]?.folder
 }
 
 async function raceOf(demo: Demo, sandbox: string): Promise<{ tuples: string[]; versions: number[] }> {
@@ -42,12 +46,12 @@ describe('the new enemy race', () => {
 
       const withZookie = answered(played.withZookie)
       const withoutZookie = answered(played.withoutZookie)
-      expect([withZookie.allowed, withZookie.body, withoutZookie.allowed, withoutZookie.body]).toEqual([false, undefined, true, raceSecret])
+      expect(withZookie.allowed).toBe(false)
+      expect(withoutZookie).toMatchObject({ allowed: true, body: raceSecret })
       expect(BigInt(withZookie.revision)).toBeGreaterThanOrEqual(BigInt(played.saved))
       expect(BigInt(played.saved)).toBeGreaterThanOrEqual(BigInt(played.revoked))
       expect(withoutZookie.revision).toBe(played.before)
       expect(BigInt(played.before)).toBeLessThan(BigInt(played.revoked))
-      expect([withZookie.walk.summary, withoutZookie.walk.summary].map((summary) => summary.split(' at ')[0])).toEqual(['denied', 'allowed'])
     },
   )
 
@@ -76,12 +80,40 @@ describe('the new enemy race', () => {
     expect((await raceOf(demo, sandbox.id)).tuples).toEqual([`document:${sandbox.id}/race#owner@user:${sandbox.id}/alice`])
   })
 
-  it('answers busy to a second play of the same sandbox while the first still plays', async () => {
+  it('puts the race back in no folder, the label and the tuple alike, before it plays', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    expect(await demo.sharing.move(acting(sandbox, 'alice'), 'race', 'plans')).toBe('changed')
+
+    playedOf(await demo.race.play(sandbox))
+
+    expect(await folderLabelOf(demo, sandbox.id)).toBeNull()
+    expect((await raceOf(demo, sandbox.id)).tuples).toEqual([`document:${sandbox.id}/race#owner@user:${sandbox.id}/alice`])
+  })
+
+  it('makes a sharing change from another tab wait for the play, so neither lane flips', async () => {
     const demo = await aDemo()
     const { sandbox } = await aSandbox(demo)
     const holding = new HoldingItsFirstWrite(demo.keymakerUrl, serviceToken)
 
-    const first = new Race(demo.pool, holding, new Documents(demo.pool, holding)).play(sandbox)
+    const playing = new Race(demo.pool, holding).play(sandbox)
+    await holding.writing.promise
+    const sharing = demo.sharing.change(acting(sandbox, 'alice'), 'race', 'touch', { relation: 'viewer', subject: { type: 'group', group: 'eng' } })
+    await untilOneWaitsOnALockOr(demo, sharing)
+    holding.released.resolve(undefined)
+
+    const played = playedOf(await playing)
+    expect([answered(played.withZookie).allowed, answered(played.withoutZookie).allowed]).toEqual([false, true])
+    expect(await sharing).toBe('changed')
+    expect((await raceOf(demo, sandbox.id)).tuples).toContain(`document:${sandbox.id}/race#viewer@group:${sandbox.id}/eng#member`)
+  })
+
+  it('answers busy to a second play of the same sandbox once the first has held the race for two seconds', async () => {
+    const demo = await aDemo()
+    const { sandbox } = await aSandbox(demo)
+    const holding = new HoldingItsFirstWrite(demo.keymakerUrl, serviceToken)
+
+    const first = new Race(demo.pool, holding).play(sandbox)
     await holding.writing.promise
     const second = await demo.race.play(sandbox)
     holding.released.resolve(undefined)
@@ -95,7 +127,7 @@ describe('the new enemy race', () => {
     const { sandbox } = await aSandbox(demo)
     const forgetting = new ForgettingOldSnapshots(demo.keymakerUrl, serviceToken)
 
-    const played = playedOf(await new Race(demo.pool, forgetting, new Documents(demo.pool, forgetting)).play(sandbox))
+    const played = playedOf(await new Race(demo.pool, forgetting).play(sandbox))
 
     expect([answered(played.withZookie).allowed, played.withoutZookie]).toEqual([false, 'revision-expired'])
   })

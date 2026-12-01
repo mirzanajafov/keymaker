@@ -2,6 +2,8 @@ import type { ObjectFilter } from './keymaker.ts'
 import { idIn, referenceIn, tupleIn } from './names.ts'
 import type { Person } from './people.ts'
 
+export const raceDocument = 'race'
+
 type Grants = readonly (readonly [relation: string, subject: string])[]
 
 type SeedObject =
@@ -69,7 +71,7 @@ const company: readonly SeedObject[] = [
   },
   {
     type: 'document',
-    name: 'race',
+    name: raceDocument,
     grants: [
       ['owner', 'user:alice'],
       ['viewer', 'user:bob'],
