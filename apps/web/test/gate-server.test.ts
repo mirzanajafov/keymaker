@@ -1,4 +1,4 @@
-import { createServer, type RequestListener, type Server } from 'node:http'
+import { createServer, request, type RequestListener, type Server } from 'node:http'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { type Admission, visitorHeader } from '../gate/admission.ts'
 import { gateServer } from '../gate/server.ts'
@@ -17,6 +17,14 @@ async function listening(server: Server): Promise<number> {
 async function aGate(admission: Admission, upstream: RequestListener): Promise<string> {
   const upstreamPort = await listening(createServer(upstream))
   const gatePort = await listening(gateServer({ admit: () => Promise.resolve(admission) }, upstreamPort))
+  return `http://127.0.0.1:${String(gatePort)}/`
+}
+
+async function aGateToAClosedPort(): Promise<string> {
+  const closed = createServer()
+  const port = await listening(closed)
+  closed.close()
+  const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, port))
   return `http://127.0.0.1:${String(gatePort)}/`
 }
 
@@ -56,12 +64,24 @@ describe("the gate's forwarding", () => {
   })
 
   it('answers 502 when the upstream refuses the connection', async () => {
-    const closed = createServer()
-    const port = await listening(closed)
-    closed.close()
-    const gatePort = await listening(gateServer({ admit: () => Promise.resolve('local') }, port))
+    expect((await fetch(await aGateToAClosedPort())).status).toBe(502)
+  })
 
-    expect((await fetch(`http://127.0.0.1:${String(gatePort)}/`)).status).toBe(502)
+  it('still answers 502 when the upstream refuses the connection while a request body streams in', async () => {
+    const gate = new URL(await aGateToAClosedPort())
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const post = request({ host: gate.hostname, port: gate.port, method: 'POST', headers: { 'content-length': String(1024 * 1024) } }, (answer) => {
+        resolve(answer.statusCode)
+        answer.resume()
+      })
+      post.on('error', reject)
+      onTestFinished(() => {
+        post.destroy()
+      })
+      post.write(Buffer.alloc(64 * 1024))
+    })
+
+    expect(status).toBe(502)
   })
 
   it('cuts the response short instead of finishing it when the upstream resets after its headers', async () => {

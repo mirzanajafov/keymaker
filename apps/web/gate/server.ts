@@ -17,8 +17,13 @@ function forward(incoming: IncomingMessage, outgoing: ServerResponse, port: numb
     pipeline(answer, outgoing, () => undefined)
   })
   upstream.on('error', (error) => {
-    if (outgoing.headersSent) outgoing.destroy(error)
-    else outgoing.writeHead(502).end()
+    if (outgoing.headersSent) {
+      outgoing.destroy(error)
+      return
+    }
+    incoming.unpipe(upstream)
+    outgoing.writeHead(502, { connection: 'close' }).end()
   })
-  pipeline(incoming, upstream, () => undefined)
+  outgoing.on('close', () => upstream.destroy())
+  incoming.pipe(upstream)
 }
