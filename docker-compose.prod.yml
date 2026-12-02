@@ -1,0 +1,90 @@
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-database-url: &database-url postgresql://keymaker:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/keymaker
+
+x-node-healthcheck: &node-healthcheck
+  interval: 30s
+  start_interval: 5s
+  start_period: 60s
+  retries: 2
+
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=64MB"]
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    cpus: 0.5
+    mem_limit: 256m
+    logging: *logs
+    restart: unless-stopped
+
+  keymaker:
+    container_name: keymaker-service
+    ports: !reset []
+    environment:
+      DATABASE_URL: *database-url
+      SERVICE_TOKEN: ${SERVICE_TOKEN:?set SERVICE_TOKEN}
+      NO_COLOR: "1"
+    healthcheck: *node-healthcheck
+    cpus: 0.5
+    mem_limit: 256m
+    logging: *logs
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: keymaker-web
+    container_name: keymaker-web
+    init: true
+    environment:
+      DATABASE_URL: *database-url
+      KEYMAKER_URL: http://keymaker:3160
+      KEYMAKER_SERVICE_TOKEN: ${SERVICE_TOKEN:?set SERVICE_TOKEN}
+      EDGE_PROXY_HOST: edge-caddy
+    networks:
+      default: {}
+      edge: {}
+    depends_on:
+      keymaker:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3161/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    cpus: 0.5
+    mem_limit: 192m
+    logging: *logs
+    restart: unless-stopped
+
+  backup:
+    build: ./deploy/backup
+    image: keymaker-backup
+    container_name: keymaker-backup
+    user: "${BACKUP_UID:?set BACKUP_UID}:${BACKUP_GID:?set BACKUP_GID}"
+    environment:
+      PGHOST: postgres
+      PGUSER: keymaker
+      PGDATABASE: keymaker
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      RUN_AT: ${BACKUP_AT:-04:00}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cpus: 0.1
+    mem_limit: 32m
+    logging: *logs
+    restart: unless-stopped
+
+networks:
+  edge:
+    name: ${EDGE_NETWORK:-edge}
+    external: true
