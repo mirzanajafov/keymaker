@@ -19,6 +19,11 @@ export type SharingNotice = Exclude<SharingChange, 'changed'> | 'keymaker-unavai
 
 export type GroupNotice = Exclude<GroupChange, 'changed'> | 'keymaker-unavailable' | WriteRefusal
 
+export interface GroupRefusal {
+  notice: GroupNotice
+  name: string
+}
+
 export type RaceNotice = Barred | 'keymaker-unavailable' | 'too-many-plays' | 'too-many-plays-here'
 
 export const keymakerUnavailable = 'Keymaker is not answering right now. Try again in a moment.'

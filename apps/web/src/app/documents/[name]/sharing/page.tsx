@@ -13,6 +13,7 @@ import { Bar } from '../../../bar.tsx'
 import { documentNotices, type SharingNotice, writeNotices } from '../../../notices.ts'
 import { SubjectOptions } from '../../../subject-options.tsx'
 import { TooManyPageLoads } from '../../../too-many-page-loads.tsx'
+import { TupleText } from '../../../tuple-text.tsx'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,7 +66,7 @@ function Panel({ document, sharing }: { document: string; sharing: DocumentShari
         <ul className="tuples">
           {sharing.tuples.map(({ text, grant }) => (
             <li key={text}>
-              <code>{text}</code>
+              <TupleText text={text} />
               {grant !== undefined && (
                 <ActionForm action={changeSharing} notices={notices} className="inline">
                   <input type="hidden" name="document" value={document} />

@@ -96,6 +96,14 @@ button[aria-pressed='false'] {
   font-size: 0.875rem;
 }
 
+.bar .reset {
+  display: contents;
+}
+
+.bar .notice {
+  flex-basis: 100%;
+}
+
 a {
   color: var(--accent);
 }
@@ -192,13 +200,7 @@ code {
 }
 
 .new-version {
-  display: grid;
-  gap: 0.5rem;
   margin-top: 1.5rem;
-}
-
-.new-version button {
-  justify-self: start;
 }
 
 textarea {
@@ -209,6 +211,16 @@ textarea {
   background: var(--background);
   color: var(--text);
   font: inherit;
+}
+
+form {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+form > .notice {
+  margin: 0;
 }
 
 fieldset {
@@ -244,6 +256,10 @@ input {
   list-style: none;
 }
 
+.people {
+  margin-bottom: 1rem;
+}
+
 .people > li,
 .tuples > li {
   padding: 0.4rem 0;
@@ -274,7 +290,13 @@ input {
 }
 
 main.race {
-  max-width: 64rem;
+  max-width: 60rem;
+}
+
+main.race > p,
+main.race form > .notice,
+.race-steps {
+  max-width: 40rem;
 }
 
 .lanes {

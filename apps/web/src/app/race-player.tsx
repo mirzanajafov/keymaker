@@ -45,7 +45,7 @@ function Lanes({ played }: { played: Played }) {
         </section>
         <section className="lane">
           <h2>Protection off</h2>
-          <p className="notice">Checked at exactly revision {played.before}, from before the revoke: what a cache 2 s behind would answer.</p>
+          <p className="notice">Checked at exactly revision {played.before}, from before the revoke: what a cache 2&nbsp;s behind would answer.</p>
           <Answer lane={played.withoutZookie} revoked={played.revoked} />
         </section>
       </div>
@@ -61,8 +61,9 @@ export function RacePlayer() {
         <button type="submit" disabled={pending}>
           {state === undefined ? 'Play the race' : 'Play it again'}
         </button>
+        {state !== undefined && 'notice' in state && <p className="notice">{notices[state.notice]}</p>}
       </form>
-      {state !== undefined && ('notice' in state ? <p className="notice">{notices[state.notice]}</p> : <Lanes played={state.played} />)}
+      {state !== undefined && 'played' in state && <Lanes played={state.played} />}
     </>
   )
 }
