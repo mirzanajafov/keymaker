@@ -27,7 +27,7 @@ finish() {
 }
 
 sql() {
-  psql --quiet --no-align --tuples-only --set ON_ERROR_STOP=1 "$@"
+  PGOPTIONS='-c client_min_messages=warning' psql --quiet --no-align --tuples-only --set ON_ERROR_STOP=1 "$@"
 }
 
 in_restore() {

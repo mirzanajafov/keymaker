@@ -11,7 +11,7 @@ probe="$here/../../apps/keymaker/test/restored-service.ts"
 name=keymaker-backup-test-$$
 token=ci-only-service-token-not-a-secret
 cleanup() {
-  docker rm --force "$name-source" "$name-restored" "$name-checked" "$name-keymaker" "$name-web" "$name-scheduler" > /dev/null 2>&1 || true
+  docker rm --force --volumes "$name-source" "$name-restored" "$name-checked" "$name-keymaker" "$name-web" "$name-scheduler" > /dev/null 2>&1 || true
   docker network rm "$name" > /dev/null 2>&1 || true
   docker volume rm "$name" > /dev/null 2>&1 || true
   docker image rm "$name" > /dev/null 2>&1 || true
