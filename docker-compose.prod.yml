@@ -30,6 +30,8 @@ services:
       DATABASE_URL: *database-url
       SERVICE_TOKEN: ${SERVICE_TOKEN:?set SERVICE_TOKEN}
       NO_COLOR: "1"
+      ANSWER_CACHE_ENTRIES: "20000"
+      SHARED_READ_CACHE_SUBJECTS: "20000"
     healthcheck: *node-healthcheck
     cpus: 0.5
     mem_limit: 256m
