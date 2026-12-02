@@ -6,7 +6,7 @@ compose=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
 throwaway=keymaker-restore-check
 network="${COMPOSE_PROJECT_NAME:-keymaker}_default"
 cleanup() {
-  docker rm --force "$throwaway" > /dev/null 2>&1 || true
+  docker rm --force --volumes "$throwaway" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM

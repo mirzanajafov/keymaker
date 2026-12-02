@@ -79,7 +79,7 @@ started=$(line '^run --detach --rm --name keymaker-restore-check --network keyma
 checked=$(line ' run --rm --no-deps --env CHECK_HOST=keymaker-restore-check backup restore-check$')
 [ -n "$dumped" ] && [ -n "$started" ] && [ -n "$checked" ] && [ "$dumped" -lt "$started" ] && [ "$started" -lt "$checked" ] ||
   fail "a restore check did not take a fresh dump, start its throwaway Postgres and then check, in that order: $(cat "$work/calls")"
-[ "$(tail -1 "$work/calls")" = "rm --force keymaker-restore-check" ] || fail "a restore check did not remove its throwaway Postgres at the end"
+[ "$(tail -1 "$work/calls")" = "rm --force --volumes keymaker-restore-check" ] || fail "a restore check did not remove its throwaway Postgres and its volume at the end"
 
 COMPOSE_PROJECT_NAME=keymaker-restore-scratch
 export COMPOSE_PROJECT_NAME
@@ -91,7 +91,7 @@ unset COMPOSE_PROJECT_NAME
 
 run check deploy/restore-check.sh
 [ "$status" != 0 ] || fail "a failed restore check exited successfully"
-[ "$(tail -1 "$work/calls")" = "rm --force keymaker-restore-check" ] || fail "a failed restore check left its throwaway Postgres"
+[ "$(tail -1 "$work/calls")" = "rm --force --volumes keymaker-restore-check" ] || fail "a failed restore check left its throwaway Postgres or its volume"
 
 run once deploy/restore-check.sh
 [ "$status" != 0 ] || fail "a restore check whose dump failed exited successfully"
