@@ -88,7 +88,7 @@ describe('zookies across a restore', () => {
   })
 
   it.each([
-    { zookie: { epoch: 2, revision: 2n }, why: 'an epoch a later restore replaced, at a revision below where the restore began' },
+    { zookie: { epoch: 2, revision: 2n }, why: 'an epoch a later restore replaced, at a revision that restore kept' },
     { zookie: { epoch: 0, revision: 1n }, why: 'an epoch that never existed' },
   ])('refuses a zookie from $why, since this database has no row for its epoch', async ({ zookie }) => {
     const { url, store } = await twoWrites(anHour)
