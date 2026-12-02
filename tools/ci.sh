@@ -107,3 +107,8 @@ if ! running "$run-web" || printf '%s\n' "$web_logs" | grep -qE 'Error|⨯'; the
   failed 'the web image stopped or logged an error once it served' "$run-web"
 fi
 echo "the web image migrates the demo schema, serves its front page from loopback, names no visitor for it whatever its headers say, refuses any other peer, and passes the address edge-caddy saw on to Next"
+
+POSTGRES_PASSWORD=ci SERVICE_TOKEN=ci-only-service-token-not-a-secret BACKUP_UID=1000 BACKUP_GID=1000 \
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet || { echo 'the production compose file does not resolve'; exit 1; }
+echo "the production compose file resolves"
+KEYMAKER_IMAGE=keymaker:"$run" WEB_IMAGE=keymaker-web:"$run" POSTGRES_IMAGE="$postgres_image" sh deploy/backup/test.sh
