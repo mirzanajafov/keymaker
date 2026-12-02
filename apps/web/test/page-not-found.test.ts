@@ -6,20 +6,20 @@ import type { Sandbox } from '../src/server/sandboxes.ts'
 
 const sandbox: Sandbox = { id: 'k7f2q9', actingAs: 'bob', createdAt: new Date(), lastRequestAt: new Date(), writtenAt: 'AQAAAAEAAAAAAAABkg' }
 
-const linksIn = (markup: string): (string | undefined)[] => [...markup.matchAll(/href="([^"]+)"/g)].map((match) => match[1])
+const linksInMain = (markup: string): (string | undefined)[] => [...markup.slice(markup.indexOf('<main>')).matchAll(/href="([^"]+)"/g)].map((match) => match[1])
 
 describe('the page for an address the app does not have', () => {
   it('keeps the bar for a visitor with a sandbox and leads back to Shared with me', () => {
     const markup = renderToStaticMarkup(createElement(PageNotFound, { sandbox }))
 
-    expect(linksIn(markup)).toEqual(['/', '/shared', '/groups', '/race', '/shared'])
-    expect(markup).toContain('Back to Shared with me')
+    expect(markup).toContain('<header class="bar">')
+    expect(linksInMain(markup)).toEqual(['/shared'])
   })
 
   it('leads a visitor without a sandbox back to the front page, with no bar', () => {
     const markup = renderToStaticMarkup(createElement(PageNotFound, { sandbox: undefined }))
 
-    expect(linksIn(markup)).toEqual(['/'])
-    expect(markup).not.toContain('Acting as')
+    expect(markup).not.toContain('<header')
+    expect(linksInMain(markup)).toEqual(['/'])
   })
 })

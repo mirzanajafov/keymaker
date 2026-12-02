@@ -88,16 +88,16 @@ describe("the demo's groups", () => {
     ])
   })
 
-  it('lists groups and their members in natural order, so team-2 comes before team-10', async () => {
+  it('lists groups and their members in natural order, so team-2 comes before team-10, and names equal as numbers by their bytes', async () => {
     const demo = await aDemo()
     const { token, sandbox } = await aSandbox(demo)
-    for (const team of ['team-10', 'team-2', 'team-1']) expect(await demo.groups.create(sandbox, team)).toBe('changed')
+    for (const team of ['team-10', 'team-2', 'team-1', 'team-01']) expect(await demo.groups.create(sandbox, team)).toBe('changed')
     for (const member of ['team-10', 'team-2']) expect(await demo.groups.change(sandbox, 'team-1', 'touch', { type: 'group', group: member })).toBe('changed')
     expect(await demo.groups.change(sandbox, 'team-1', 'touch', { type: 'user', person: 'alice' })).toBe('changed')
 
     const groups = await demo.groups.of(await afterItsWrites(demo, token))
 
-    expect(groups.map(({ name }) => name)).toEqual(['contractors', 'eng', 'eng-backend', 'team-1', 'team-2', 'team-10'])
+    expect(groups.map(({ name }) => name)).toEqual(['contractors', 'eng', 'eng-backend', 'team-01', 'team-1', 'team-2', 'team-10'])
     expect(groups.find(({ name }) => name === 'team-1')?.members.map(shown)).toEqual(['group:team-2', 'group:team-10', 'user:alice'])
   })
 

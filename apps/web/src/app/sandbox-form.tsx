@@ -9,11 +9,21 @@ const notices: Record<SandboxNotice, string> = {
   'keymaker-unavailable': keymakerUnavailable,
 }
 
-export function SandboxForm({ action, label, className }: { action: () => Promise<SandboxNotice>; label: string; className?: string }) {
+export function SandboxForm({
+  action,
+  label,
+  className,
+  buttonClassName,
+}: {
+  action: () => Promise<SandboxNotice>
+  label: string
+  className?: string
+  buttonClassName?: string
+}) {
   const [notice, submit, pending] = useActionState<SandboxNotice | undefined>(action, undefined)
   return (
-    <form action={submit}>
-      <button type="submit" className={className} disabled={pending}>
+    <form action={submit} className={className}>
+      <button type="submit" className={buttonClassName} disabled={pending}>
         {label}
       </button>
       {notice !== undefined && <p className="notice">{notices[notice]}</p>}

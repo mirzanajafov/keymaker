@@ -96,7 +96,7 @@ button[aria-pressed='false'] {
   font-size: 0.875rem;
 }
 
-.bar form:not(.acting) {
+.bar .reset {
   display: contents;
 }
 
@@ -294,6 +294,7 @@ main.race {
 }
 
 main.race > p,
+main.race form > .notice,
 .race-steps {
   max-width: 40rem;
 }

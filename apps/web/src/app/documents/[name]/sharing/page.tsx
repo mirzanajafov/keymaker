@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
-import { Fragment } from 'react'
 import { demoSharing } from '../../../../server/demo.ts'
 import { pageLoads } from '../../../../server/limits.ts'
 import { nameOf, shown } from '../../../../server/names.ts'
@@ -14,6 +13,7 @@ import { Bar } from '../../../bar.tsx'
 import { documentNotices, type SharingNotice, writeNotices } from '../../../notices.ts'
 import { SubjectOptions } from '../../../subject-options.tsx'
 import { TooManyPageLoads } from '../../../too-many-page-loads.tsx'
+import { TupleText } from '../../../tuple-text.tsx'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,19 +40,6 @@ function AccessLine({ access: { person, granted, banned } }: { access: PersonsAc
         ))}
       </ul>
     </li>
-  )
-}
-
-function TupleText({ text }: { text: string }) {
-  return (
-    <code>
-      {text.split(/(?<=[:#@])/).map((part, place) => (
-        <Fragment key={place}>
-          {place > 0 && <wbr />}
-          {part}
-        </Fragment>
-      ))}
-    </code>
   )
 }
 

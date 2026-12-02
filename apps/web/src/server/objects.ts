@@ -3,7 +3,12 @@ import type { Queries } from './transaction.ts'
 
 type ObjectType = 'group' | 'folder'
 
-export const byName = new Intl.Collator('en', { numeric: true }).compare
+const naturally = new Intl.Collator('en', { numeric: true })
+
+export function byName(one: string, other: string): number {
+  if (one === other) return 0
+  return naturally.compare(one, other) || (one < other ? -1 : 1)
+}
 
 export async function namesOf(db: Queries, sandbox: string, type: ObjectType): Promise<string[]> {
   const { rows } = await db.query<{ object_id: string }>('SELECT object_id FROM demo.sandbox_objects WHERE sandbox_id = $1 AND object_type = $2', [

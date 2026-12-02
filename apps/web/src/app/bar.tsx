@@ -6,7 +6,7 @@ import { SandboxForm } from './sandbox-form.tsx'
 
 function hoursAndMinutes(milliseconds: number): string {
   const minutes = Math.max(0, Math.floor(milliseconds / 60_000))
-  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`
+  return `${String(Math.floor(minutes / 60))}\u00a0h ${String(minutes % 60)}\u00a0min`
 }
 
 export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
@@ -30,7 +30,7 @@ export function Bar({ sandbox, now }: { sandbox: Sandbox; now: Date }) {
       <p className="lasts">
         This sandbox ends after {String(idleLimitSeconds / 3600)} hours without a request, and in {hoursAndMinutes(lifeLeft)} at the latest.
       </p>
-      <SandboxForm action={resetSandbox} label="Reset sandbox" className="quiet" />
+      <SandboxForm action={resetSandbox} label="Reset sandbox" className="reset" buttonClassName="quiet" />
     </header>
   )
 }

@@ -1,9 +1,10 @@
 import type { ShownStep, ShownWalk } from '../server/trace.ts'
+import { TupleText } from './tuple-text.tsx'
 
 function Step({ step }: { step: ShownStep }) {
   return (
     <li>
-      <code>{step.question}</code> <strong>{step.answer}</strong> <span className="where">{step.where}</span>
+      <TupleText text={step.question} /> <strong>{step.answer}</strong> <span className="where">{step.where}</span>
       {step.children.length > 0 && (
         <ol>
           {step.children.map((child, place) => (
