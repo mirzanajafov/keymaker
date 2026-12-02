@@ -11,7 +11,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-mkdir -p backups && chmod 700 backups
+mkdir -p backups
+chmod 700 backups
 "${compose[@]}" run --rm --no-deps backup once
 postgres_image=$(docker compose config --images | grep '^postgres:')
 docker run --detach --rm --name "$throwaway" --network "$network" --memory 256m --cpus 0.5 \
