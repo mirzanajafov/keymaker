@@ -19,6 +19,7 @@ git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm -
   tar -x -C /work
   cd /work
   node tools/check-comments.ts
+  sh deploy/init-env.test.sh
   sh tools/install.sh
   pnpm format:check
   pnpm typecheck
@@ -108,7 +109,11 @@ if ! running "$run-web" || printf '%s\n' "$web_logs" | grep -qE 'Error|⨯'; the
 fi
 echo "the web image migrates the demo schema, serves its front page from loopback, names no visitor for it whatever its headers say, refuses any other peer, and passes the address edge-caddy saw on to Next"
 
+lab_tree=$(mktemp -d)
+git -c core.autocrlf=false archive --format=tar "$commit" | tar -x -C "$lab_tree"
+cd "$lab_tree"
 POSTGRES_PASSWORD=ci SERVICE_TOKEN=ci-only-service-token-not-a-secret BACKUP_UID=1000 BACKUP_GID=1000 \
   docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet || { echo 'the production compose file does not resolve'; exit 1; }
 echo "the production compose file resolves"
+sh deploy/test.sh
 KEYMAKER_IMAGE=keymaker:"$run" WEB_IMAGE=keymaker-web:"$run" POSTGRES_IMAGE="$postgres_image" sh deploy/backup/test.sh

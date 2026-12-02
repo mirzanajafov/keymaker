@@ -1,10 +1,12 @@
 #!/bin/sh
 set -eu
+umask 077
 
 BACKUPS=/backups
 KEEP_DAYS="${KEEP_DAYS:-14}"
 RUN_AT="${RUN_AT:-04:00}"
 DUMP_TIMEOUT="${DUMP_TIMEOUT:-30m}"
+LOCK_WAIT_TIMEOUT="${LOCK_WAIT_TIMEOUT:-1min}"
 live=9223372036854775807
 partial=
 
@@ -45,7 +47,7 @@ run_once() {
   target="$BACKUPS/db/keymaker-$stamp.dump"
   partial="$target.partial"
   mkdir -p "$BACKUPS/db"
-  timeout --foreground "$DUMP_TIMEOUT" pg_dump --format=custom --no-owner --no-privileges --file="$partial"
+  timeout --foreground "$DUMP_TIMEOUT" pg_dump --format=custom --no-owner --no-privileges --lock-wait-timeout="$LOCK_WAIT_TIMEOUT" --file="$partial"
   pg_restore --list "$partial" > /dev/null
   mv "$partial" "$target"
   log "database $(du -h "$target" | cut -f1) $target"
@@ -55,37 +57,48 @@ run_once() {
 
 restore() {
   file=$1
-  [ -f "$file" ] || fail "there is no dump at $file"
-  pg_restore --list "$file" > /dev/null 2>&1 || fail "$file is not a dump pg_restore can read"
   target=$PGDATABASE
   restoring="${target}_restoring"
   replaced="${target}_before_$(date -u +%Y%m%d%H%M%S%N)"
+  [ -f "$file" ] || fail "there is no dump at $file"
+  pg_restore --list "$file" > /dev/null 2>&1 || fail "$file is not a dump pg_restore can read"
+  connected=$(sql --dbname=postgres --command="SELECT string_agg(coalesce(nullif(application_name, ''), 'a client') || ' from ' ||
+    coalesce(host(client_addr), 'a local socket'), ', ') FROM pg_stat_activity WHERE datname = '$target'")
+  [ -z "$connected" ] ||
+    fail "$target has clients connected ($connected). Stop the web app and the service first, as deploy/restore.sh does: a service still running would reconnect to the restored database and go on issuing zookies in the epoch it started with."
+  exists=$(sql --dbname=postgres --command="SELECT count(*) FROM pg_database WHERE datname = '$target'")
+  above=${EPOCH_ABOVE:-0}
+  if [ "$exists" = 1 ] && [ "$(sql --command="SELECT to_regclass('public.epochs') IS NOT NULL")" = t ]; then
+    live_epoch=$(sql --command="SELECT max(epoch) FROM epochs")
+    [ "$live_epoch" -le "$above" ] || above=$live_epoch
+  fi
   sql --dbname=postgres --command="DROP DATABASE IF EXISTS $restoring" --command="CREATE DATABASE $restoring"
   pg_restore --dbname="$restoring" --no-owner --no-privileges --single-transaction --exit-on-error "$file"
   epoch=$(sql --dbname="$restoring" --command="INSERT INTO epochs (epoch, started_after_rev)
-    SELECT max(epoch) + 1, (SELECT rev FROM revision_head) FROM epochs RETURNING epoch || ' after revision ' || started_after_rev")
-  kept=
-  if [ -n "$(sql --dbname=postgres --command="SELECT 1 FROM pg_database WHERE datname = '$target'")" ]; then
-    sql --dbname=postgres --command="SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '$target'" > /dev/null
-    sql --dbname=postgres --command="ALTER DATABASE $target RENAME TO $replaced"
-    kept=", and the database it replaced is kept as $replaced"
+    SELECT greatest(max(epoch), $above) + 1, (SELECT rev FROM revision_head) FROM epochs RETURNING epoch || ' after revision ' || started_after_rev")
+  if [ "$exists" = 1 ]; then
+    sql --dbname=postgres --command="ALTER DATABASE $target RENAME TO $replaced; ALTER DATABASE $restoring RENAME TO $target"
+    log "restored $file into $target, which now runs in epoch $epoch, and the database it replaced is kept as $replaced"
+  else
+    sql --dbname=postgres --command="ALTER DATABASE $restoring RENAME TO $target"
+    log "restored $file into $target, which now runs in epoch $epoch"
   fi
-  sql --dbname=postgres --command="ALTER DATABASE $restoring RENAME TO $target"
-  log "restored $file into $target, which now runs in epoch $epoch$kept"
 }
 
 restore_check() {
   file=${1:-$(newest)}
   [ -n "$file" ] || fail "there is no dump to check"
   [ -n "${CHECK_HOST:-}" ] || fail "CHECK_HOST names no throwaway Postgres to restore into"
-  PGHOST="$CHECK_HOST" sh "$0" restore "$file"
-  head=$(in_restore "SELECT rev FROM revision_head")
-  latest=$(in_restore "SELECT epoch || ' ' || started_after_rev FROM epochs ORDER BY epoch DESC LIMIT 1")
   source_epoch=$(in_source "SELECT max(epoch) FROM epochs")
-  epoch=$((source_epoch + 1))
+  PGHOST="$CHECK_HOST" EPOCH_ABOVE="$source_epoch" sh "$0" restore "$file"
+  head=$(in_restore "SELECT rev FROM revision_head")
+  latest=$(in_restore "SELECT epoch || ' after ' || started_after_rev FROM epochs ORDER BY epoch DESC LIMIT 1")
+  dumped_epoch=$(in_restore "SELECT max(epoch) FROM epochs WHERE epoch < (SELECT max(epoch) FROM epochs)")
+  epoch=$((source_epoch > dumped_epoch ? source_epoch + 1 : dumped_epoch + 1))
   source_head=$(in_source "SELECT rev FROM revision_head")
   horizon=$(in_source "SELECT rev FROM gc_horizon")
-  [ "$latest" = "$epoch $head" ] || fail "the restore runs in epoch $latest instead of epoch $epoch after revision $head"
+  [ "$latest" = "$epoch after $head" ] ||
+    fail "the restore runs in epoch $latest instead of epoch $epoch after revision $head, above both the source's epoch $source_epoch and the dump's $dumped_epoch"
   [ "$head" -le "$source_head" ] || fail "the dump's head $head is above the source's $source_head"
   [ "$horizon" -le "$head" ] ||
     fail "the source has collected tuple versions up to revision $horizon, past the dump's head $head, so its tuples at that head can't be compared"
