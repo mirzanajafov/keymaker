@@ -125,6 +125,7 @@ export class Snapshots {
     )
     if (epoch > this.epoch) throw fromTheFuture
     if (epoch < this.epoch) {
+      if (!this.epochs.some((known) => known.epoch === epoch)) throw fromTheFuture
       const restoredHeads = this.epochs.filter((later) => later.epoch > epoch).map(({ startedAfter }) => startedAfter)
       if (restoredHeads.some((head) => revision > head)) throw fromTheFuture
       return revision
