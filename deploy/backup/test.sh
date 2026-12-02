@@ -183,7 +183,9 @@ if backup "$name-restored" restore /backups/last-success > /dev/null 2>&1; then
 fi
 [ "$(psql "$name-restored" --command "$epochs")" = "1 after 0, 2 after 3" ] || fail "a refused restore changed the database"
 
-check_passes "the restore check refused a good dump" "head 3 with the source's 3 live tuples at that head, in epoch 2, and the source is at 3"
+digest=$(psql "$name-source" --command "SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM (SELECT object_type, object_id, relation,
+  subject_type, subject_id, subject_relation, created_rev FROM tuples WHERE created_rev <= 3 AND deleted_rev > 3) t")
+check_passes "the restore check refused a good dump" "head 3, in epoch 2, with the source's 3 live tuples at that head, MD5 $digest, and the source is at 3"
 check_refuses "the restore check passed although its throwaway already held a newer epoch" "runs in epoch 3 after 3 instead of epoch 2 after revision 3"
 psql "$name-source" --command "
   INSERT INTO revisions (rev, written_at) VALUES (4, now());

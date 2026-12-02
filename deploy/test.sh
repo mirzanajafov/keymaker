@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-unset MSYS_NO_PATHCONV
+unset MSYS_NO_PATHCONV COMPOSE_PROJECT_NAME
 
 work=$(mktemp -d)
 trap 'rm -rf -- "${work:?}"' EXIT
@@ -80,6 +80,14 @@ checked=$(line ' run --rm --no-deps --env CHECK_HOST=keymaker-restore-check back
 [ -n "$dumped" ] && [ -n "$started" ] && [ -n "$checked" ] && [ "$dumped" -lt "$started" ] && [ "$started" -lt "$checked" ] ||
   fail "a restore check did not take a fresh dump, start its throwaway Postgres and then check, in that order: $(cat "$work/calls")"
 [ "$(tail -1 "$work/calls")" = "rm --force keymaker-restore-check" ] || fail "a restore check did not remove its throwaway Postgres at the end"
+
+COMPOSE_PROJECT_NAME=keymaker-restore-scratch
+export COMPOSE_PROJECT_NAME
+run '' deploy/restore-check.sh
+unset COMPOSE_PROJECT_NAME
+[ "$status" = 0 ] || fail "a restore check in a named compose project exited $status: $output"
+[ -n "$(line '^run --detach --rm --name keymaker-restore-check --network keymaker-restore-scratch_default ')" ] ||
+  fail "a restore check in the compose project keymaker-restore-scratch did not put its throwaway on that project's network"
 
 run check deploy/restore-check.sh
 [ "$status" != 0 ] || fail "a failed restore check exited successfully"

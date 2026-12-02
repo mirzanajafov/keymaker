@@ -107,7 +107,9 @@ restore_check() {
   restored=$(in_restore "SELECT $digest FROM (SELECT $columns FROM tuples WHERE deleted_rev = $live) t")
   expected=$(in_source "SELECT $digest FROM (SELECT $columns FROM tuples WHERE created_rev <= $head AND deleted_rev > $head) t")
   [ "$restored" = "$expected" ] || fail "the restore's live tuples ($restored) differ from the source's at revision $head ($expected)"
-  log "restore check passed: $file restores at head $head with the source's ${restored%% *} live tuples at that head, in epoch $epoch, and the source is at $source_head"
+  count=$(echo "$restored" | cut -d' ' -f1)
+  md5=$(echo "$restored" | cut -d' ' -f2)
+  log "restore check passed: $file restores at head $head, in epoch $epoch, with the source's $count live tuples at that head, MD5 $md5, and the source is at $source_head"
 }
 
 seconds_until_next_run() {
