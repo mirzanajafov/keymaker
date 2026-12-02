@@ -86,4 +86,16 @@ describe('zookies across a restore', () => {
 
     await expect(aSnapshot(snapshots, { mode: 'at_exact_snapshot', zookie })).rejects.toMatchObject({ code: 'revision_from_future' })
   })
+
+  it.each([
+    { zookie: { epoch: 2, revision: 2n }, why: 'an epoch a later restore replaced, at a revision that restore kept' },
+    { zookie: { epoch: 0, revision: 1n }, why: 'an epoch that never existed' },
+  ])('refuses a zookie from $why, since this database has no row for its epoch', async ({ zookie }) => {
+    const { url, store } = await twoWrites(anHour)
+    await queryRows(url, 'INSERT INTO epochs (epoch, started_after_rev) VALUES (3, 2)')
+    const snapshots = await Snapshots.load(store, anHour, nothingPlanted)
+
+    await expect(aSnapshot(snapshots, { mode: 'at_exact_snapshot', zookie })).rejects.toMatchObject({ code: 'revision_from_future' })
+    expect((await aSnapshot(snapshots, { mode: 'at_exact_snapshot', zookie: { epoch: 1, revision: 2n } })).revision).toBe(2n)
+  })
 })
