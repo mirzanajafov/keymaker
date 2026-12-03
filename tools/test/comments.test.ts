@@ -77,15 +77,27 @@ describe('the comment check', () => {
     expect(commentsIn('postgresql.conf', 'max_connections = 100')).toEqual(['no comment rule for this file type'])
   })
 
-  it('passes a PNG that holds only image chunks', () => {
-    expect(findComments('race-light.png', aPng())).toEqual([])
+  it('passes a PNG that holds only the chunks an image needs', () => {
+    expect(findComments('race-light.png', aPng(aChunk('pHYs', Buffer.alloc(9))))).toEqual([])
   })
 
-  it('finds each text chunk in a PNG, where an image keeps its comments', () => {
-    expect(findComments('race-light.png', aPng('tEXt', 'iTXt'))).toEqual([
-      'a text chunk (tEXt), which can hold a comment',
-      'a text chunk (iTXt), which can hold a comment',
+  it('refuses every chunk an image does not need, text or not, since each can hold a comment', () => {
+    expect(findComments('race-light.png', aPng(aChunk('tEXt', comment), aChunk('zTXt', comment), aChunk('iTXt', comment), aChunk('eXIf', comment)))).toEqual([
+      'a chunk of type tEXt, which an image does not need and which can hold a comment',
+      'a chunk of type zTXt, which an image does not need and which can hold a comment',
+      'a chunk of type iTXt, which an image does not need and which can hold a comment',
+      'a chunk of type eXIf, which an image does not need and which can hold a comment',
     ])
+  })
+
+  it('refuses data after the IEND chunk', () => {
+    expect(findComments('race-light.png', Buffer.concat([aPng(), comment]))).toEqual(['data after the IEND chunk'])
+  })
+
+  it('refuses a chunk whose length runs past the end of the file, and a PNG without an IEND chunk', () => {
+    expect(findComments('race-light.png', aPng(aChunk('pHYs', comment, 1_000_000)))).toEqual(['a chunk of type pHYs that runs past the end of the file'])
+    const png = aPng()
+    expect(findComments('race-light.png', png.subarray(0, png.length - 12))).toEqual(['no IEND chunk at the end'])
   })
 
   it('refuses a .png file that is not a PNG', () => {
@@ -93,17 +105,20 @@ describe('the comment check', () => {
   })
 })
 
-function aPng(...textChunks: string[]): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4)
-    length.writeUInt32BE(data.length)
-    return Buffer.concat([length, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)])
-  }
+const comment = Buffer.from('Comment\0why', 'latin1')
+
+function aChunk(type: string, data: Buffer, length = data.length): Buffer {
+  const lengthField = Buffer.alloc(4)
+  lengthField.writeUInt32BE(length)
+  return Buffer.concat([lengthField, Buffer.from(type, 'latin1'), data, Buffer.alloc(4)])
+}
+
+function aPng(...chunks: Buffer[]): Buffer {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', Buffer.alloc(13)),
-    ...textChunks.map((type) => chunk(type, Buffer.from('Comment\0why', 'latin1'))),
-    chunk('IDAT', Buffer.alloc(16)),
-    chunk('IEND', Buffer.alloc(0)),
+    aChunk('IHDR', Buffer.alloc(13)),
+    ...chunks,
+    aChunk('IDAT', Buffer.alloc(16)),
+    aChunk('IEND', Buffer.alloc(0)),
   ])
 }
