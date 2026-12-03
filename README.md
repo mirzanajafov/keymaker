@@ -229,12 +229,12 @@ You need Docker and Node 24 (pnpm comes through corepack).
 ```bash
 corepack enable
 pnpm install
-docker compose up -d        # Postgres on 127.0.0.1:5460, the service on 127.0.0.1:3160
+docker compose up -d --build   # Postgres on 127.0.0.1:5460, the service on 127.0.0.1:3160
 
-pnpm test                   # unit tests
-pnpm test:db                # tests against the compose Postgres
-pnpm test:harness           # the proof: a clean run and a catch of every planted bug
-sh tools/ci.sh              # every check, the images and the backup test in clean containers
+pnpm test                      # unit tests
+pnpm test:db                   # tests against the compose Postgres
+pnpm test:harness              # the proof: a clean run and a catch of every planted bug
+sh tools/ci.sh                 # every check, the images and the backup test in clean containers
 ```
 
 The demo, against the compose service:
@@ -274,6 +274,8 @@ curl -s localhost:3160/v1/check -H 'authorization: Bearer dev-only-service-token
   -d '{"resource":"document:roadmap","permission":"view","subject":"user:bob","consistency":{"mode":"at_least_as_fresh","zookie":"AQAAAAEAAAAAAAAAAQ"}}'
 # {"allowed":true,"checkedAt":"AQAAAAEAAAAAAAAAAQ"}
 ```
+
+The check carries the write's `writtenAt` as its zookie, which is what makes it see the write. These are the answers on a fresh database. On one that already holds writes, the demo's for example, the write returns a later zookie, and the check needs that one.
 
 | | |
 |---|---|
