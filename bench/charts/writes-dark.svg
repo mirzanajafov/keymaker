@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="380" viewBox="0 0 720 380" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Write throughput against concurrent writers</title>
+<text x="0" y="20" font-size="15" font-weight="600" fill="#f0efec">Write throughput against concurrent writers</text>
+<text x="0" y="42" font-size="12" fill="#c3c2b7">One tuple a write, each writer in a closed loop, the median of 3 sessions (e6)</text>
+<line x1="0.0" y1="64" x2="16.0" y2="64" stroke="#3987e5" stroke-width="2" stroke-linecap="round"/><text x="22.0" y="68" font-size="12" fill="#c3c2b7">counter row</text>
+<line x1="119.0" y1="64" x2="135.0" y2="64" stroke="#d95926" stroke-width="2" stroke-linecap="round"/><text x="141.0" y="68" font-size="12" fill="#c3c2b7">xid8 prototype</text>
+<text x="0" y="88.0" font-size="12" fill="#c3c2b7">writes a second</text>
+<line x1="56" y1="324.0" x2="536" y2="324.0" stroke="#383835" stroke-width="1"/><text x="48" y="328.0" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">0</text>
+<line x1="56" y1="292.6" x2="536" y2="292.6" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="296.6" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">500</text>
+<line x1="56" y1="261.1" x2="536" y2="261.1" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="265.1" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">1,000</text>
+<line x1="56" y1="229.7" x2="536" y2="229.7" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="233.7" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">1,500</text>
+<line x1="56" y1="198.3" x2="536" y2="198.3" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="202.3" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">2,000</text>
+<line x1="56" y1="166.9" x2="536" y2="166.9" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="170.9" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">2,500</text>
+<line x1="56" y1="135.4" x2="536" y2="135.4" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="139.4" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">3,000</text>
+<line x1="56" y1="104.0" x2="536" y2="104.0" stroke="#2c2c2a" stroke-width="1"/><text x="48" y="108.0" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">3,500</text>
+<text x="56.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">1</text>
+<text x="136.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">2</text>
+<text x="216.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">4</text>
+<text x="376.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">16</text>
+<text x="536.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#c3c2b7">64</text>
+<text x="296.0" y="368" font-size="12" text-anchor="middle" fill="#c3c2b7">writers, on a log scale</text>
+<polyline points="56.0,310.9 136.0,309.5 216.0,309.7 376.0,310.6 536.0,312.4" fill="none" stroke="#3987e5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="56.0,308.8 136.0,303.5 216.0,283.1 376.0,179.3 536.0,120.8" fill="none" stroke="#d95926" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="56.0" cy="310.9" r="4" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<circle cx="136.0" cy="309.5" r="4" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<circle cx="216.0" cy="309.7" r="4" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<circle cx="376.0" cy="310.6" r="4" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<circle cx="536.0" cy="312.4" r="4" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<circle cx="56.0" cy="308.8" r="4" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<circle cx="136.0" cy="303.5" r="4" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<circle cx="216.0" cy="283.1" r="4" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<circle cx="376.0" cy="179.3" r="4" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<circle cx="536.0" cy="120.8" r="4" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<text x="546.0" y="316.4" font-size="12"><tspan font-weight="600" fill="#f0efec">counter row</tspan><tspan fill="#c3c2b7"> 185</tspan></text>
+<text x="546.0" y="124.8" font-size="12"><tspan font-weight="600" fill="#f0efec">xid8 prototype</tspan><tspan fill="#c3c2b7"> 3,232</tspan></text>
+</svg>

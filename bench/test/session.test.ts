@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { checkArchiveRoom, moveToArchive, sameContent } from '../src/archive.ts'
 import { anchor, experiment, floor } from '../src/experiments.ts'
 import type { SessionRoots } from '../src/paths.ts'
-import { keepingTheRecord, newSession, type SessionRecord, sessionHistory } from '../src/session.ts'
+import { keepingTheRecord, newSession, type SessionRecord, sessionHistory, stoodSessions } from '../src/session.ts'
 import { cellName, closingProblems, nextSessionNumber, openingProblems, shuffled } from '../src/session-rules.ts'
 import { parseLeftoverProcesses } from '../src/stopped.ts'
 
@@ -78,8 +78,11 @@ describe('a session', () => {
 
   it("numbers itself from results, raw and the archive together, and reads the anchor and each cell's and ladder step's clock from the first session that stood", async () => {
     const at = await someRoots()
-    const stood = (p50Ms: number, clock: number) =>
+    const stood = (session: number, p50Ms: number, clock: number) =>
       JSON.stringify({
+        experiment: 'smoke',
+        session,
+        stood: true,
         anchors: { opening: { outcome: { p50Ms } } },
         cells: [
           { name: 'depth-8-denied-no-caches-no-index', clock },
@@ -93,8 +96,8 @@ describe('a session', () => {
           },
         ],
       })
-    await aFile(join(at.results, 'smoke', '2026-11-19', 'session-3.json'), stood(0.71, 168))
-    await aFile(join(at.results, 'smoke', '2026-11-20', 'session-5.json'), stood(0.9, 150))
+    await aFile(join(at.results, 'smoke', '2026-11-19', 'session-3.json'), stood(3, 0.71, 168))
+    await aFile(join(at.results, 'smoke', '2026-11-20', 'session-5.json'), stood(5, 0.9, 150))
     await aFile(join(at.raw, 'smoke', '2026-11-20', 'session-6', 'session.json'), '{}')
     await aFile(join(at.archive, 'smoke', '2026-11-19', 'session-4', 'session.json.gz'), '')
 
@@ -103,6 +106,25 @@ describe('a session', () => {
       firstStood: { anchorP50Ms: 0.71, clocks: { 'depth-8-denied-no-caches-no-index': 168, 'depth-1-allowed-no-caches-no-index-at-800': 171 } },
     })
     expect(await sessionHistory('unknown', at)).toEqual({ next: 1, firstStood: undefined })
+  })
+
+  it('reads the sessions that stood in the order of their numbers, and refuses a file that holds no session that stood', async () => {
+    const at = await someRoots()
+    const stood = (session: number) => JSON.stringify({ experiment: 'e7s', session, stood: true, anchors: {}, cells: [] })
+    await aFile(join(at.results, 'e7s', '2026-11-29', 'session-10.json'), stood(10))
+    await aFile(join(at.results, 'e7s', '2026-11-28', 'session-2.json'), stood(2))
+
+    const sessions = await stoodSessions('e7s', at)
+    expect(sessions.map(({ file, record }) => [file, record.session])).toEqual([
+      [join('e7s', '2026-11-28', 'session-2.json'), 2],
+      [join('e7s', '2026-11-29', 'session-10.json'), 10],
+    ])
+
+    await aFile(
+      join(at.results, 'e7s', '2026-11-30', 'session-11.json'),
+      JSON.stringify({ experiment: 'e7s', session: 11, stood: false, anchors: {}, cells: [] }),
+    )
+    await expect(stoodSessions('e7s', at)).rejects.toThrow(/session-11\.json does not hold a session that stood/)
   })
 
   it('keeps a record and archives its raws when it stops on an error, with the error as the reason it was sent back', async () => {

@@ -26,7 +26,8 @@
     "bench:explain": "node --conditions=source --experimental-transform-types --no-warnings bench/src/run-explain.ts",
     "bench:k6-inits": "node --conditions=source --experimental-transform-types --no-warnings bench/src/k6-inits.ts",
     "bench:cache-bytes": "node --conditions=source --expose-gc --experimental-transform-types --no-warnings bench/src/cache-bytes.ts",
-    "bench:spicedb-smoke": "node --conditions=source --experimental-transform-types --no-warnings bench/src/spicedb-smoke.ts"
+    "bench:spicedb-smoke": "node --conditions=source --experimental-transform-types --no-warnings bench/src/spicedb-smoke.ts",
+    "bench:charts": "node --conditions=source --experimental-transform-types --no-warnings bench/src/charts.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
