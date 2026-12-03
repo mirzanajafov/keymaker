@@ -11,7 +11,7 @@ What's in the repo:
 - **The service**, in TypeScript (NestJS on Fastify) with Postgres 18, with six calls: Check, Write, Read, Expand, LookupResources and Watch.
 - **The proof.** A harness runs concurrent clients against the service's real modules and compares every answer with a separate, deliberately plain evaluator. It comes with 16 bugs I planted on purpose to show the harness catches them.
 - **Benchmarks** on my laptop, including SpiceDB on the same machine with the same schema file and the same load.
-- **A small shared-documents demo** where a visitor shares and revokes, sees the walk behind every answer, and replays the new enemy race with the protection on and off. It isn't deployed yet.
+- **A small shared-documents demo** where a visitor shares and revokes, sees the walk behind every answer, and replays the new enemy race with the protection on and off. It runs at [keymaker.najafov.dev](https://keymaker.najafov.dev).
 
 ## How it works
 
@@ -302,11 +302,10 @@ tools/             ci.sh and the comment check
 
 ## Not done, and what I'd do next
 
-There's one region and one Postgres primary, so no replicas, no distributed cache and no dispatch between processes. There are no caveats or attributes, no wildcards, no schema changes through the API, and no LookupSubjects or bulk check. The worlds are generated, every number comes from one laptop, and the demo isn't live yet.
+There's one region and one Postgres primary, so no replicas, no distributed cache and no dispatch between processes. There are no caveats or attributes, no wildcards, no schema changes through the API, and no LookupSubjects or bulk check. The worlds are generated, and every number comes from one laptop.
 
 Next, roughly in order:
 
-- Put the demo online.
 - Try named prepared statements, since planning takes 0.13 to 0.25 ms a statement.
 - Give `org` a bigger pool or fewer queries a check, to move its 200-a-second ceiling.
 - Put a single writer in front of the counter row if writes ever need it.
