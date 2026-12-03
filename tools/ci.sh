@@ -5,7 +5,6 @@ cd "$(dirname "$0")/.."
 
 lab=ci
 . tools/lab.sh
-k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
 commit=$(git rev-parse HEAD)
 lab_containers="$run-checks $run-k6 $run-keymaker $run-web $run-edge"
 lab_images="keymaker:$run keymaker-web:$run"
@@ -15,8 +14,7 @@ git -c core.autocrlf=false archive --format=tar "$commit" | docker run -i --rm -
   -e TEST_DATABASE_ADMIN_URL="$admin_url" \
   "$node_image" sh -c 'mkdir /work && tar -x -C /work && cd /work && sh tools/checks.sh /k6-inits'
 
-docker run --rm --init --label keymaker-ci --name "$run-k6" -v "$run:/k6-inits" --entrypoint sh "$k6_image" /k6-inits/inspect.sh
-echo "every k6 script starts with the settings its runner passes"
+sh tools/inspect-k6-inits.sh "$run" /k6-inits "$run-k6"
 
 git -c core.autocrlf=false archive --format=tar "$commit" |
   timeout 900 docker build --quiet --label keymaker-ci --tag keymaker:"$run" --file apps/keymaker/Dockerfile - > /dev/null

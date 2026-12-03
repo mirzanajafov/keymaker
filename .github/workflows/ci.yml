@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   versions:
@@ -18,10 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: read
-        name: Read the Node and Postgres versions the images use
+        name: Read the Node and Postgres images that ci.sh uses
         run: |
-          echo "node=$(sed -n 's/^FROM node:\([0-9.]*\).*/\1/p' apps/keymaker/Dockerfile | head -1)" >> "$GITHUB_OUTPUT"
-          echo "postgres=$(docker compose config --images | grep '^postgres:')" >> "$GITHUB_OUTPUT"
+          set -eu
+          . tools/images.sh
+          echo "node=$node_version" >> "$GITHUB_OUTPUT"
+          echo "postgres=$postgres_image" >> "$GITHUB_OUTPUT"
 
   checks:
     needs: versions
@@ -49,9 +51,20 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ needs.versions.outputs.node }}
+          cache: pnpm
       - name: Comments, formatting, types, lint, unit, database and harness tests, build
-        run: sh tools/checks.sh "$RUNNER_TEMP/k6-inits"
-      - name: Every k6 script starts with the settings its runner passes
+        env:
+          HARNESS_RECORDS: ${{ runner.temp }}/harness-records
         run: |
-          k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
-          docker run --rm -v "$RUNNER_TEMP/k6-inits:$RUNNER_TEMP/k6-inits" --entrypoint sh "$k6_image" "$RUNNER_TEMP/k6-inits/inspect.sh"
+          mkdir -p "$HARNESS_RECORDS"
+          sh tools/checks.sh "$RUNNER_TEMP/k6-inits"
+      - name: Every k6 script starts with the settings its runner passes
+        run: sh tools/inspect-k6-inits.sh "$RUNNER_TEMP/k6-inits" "$RUNNER_TEMP/k6-inits" keymaker-k6
+      - name: Keep the harness's records of a failed clean run
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: harness-records-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/harness-records
+          if-no-files-found: ignore
+          retention-days: 7
