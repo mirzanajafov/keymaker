@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      node: ${{ steps.read.outputs.node }}
+      postgres: ${{ steps.read.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        name: Read the Node and Postgres versions the images use
+        run: |
+          echo "node=$(sed -n 's/^FROM node:\([0-9.]*\).*/\1/p' apps/keymaker/Dockerfile | head -1)" >> "$GITHUB_OUTPUT"
+          echo "postgres=$(docker compose config --images | grep '^postgres:')" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: ${{ needs.versions.outputs.postgres }}
+        env:
+          POSTGRES_USER: keymaker
+          POSTGRES_PASSWORD: keymaker
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -h 127.0.0.1 -U keymaker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://keymaker:keymaker@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ needs.versions.outputs.node }}
+      - name: Comments, formatting, types, lint, unit, database and harness tests, build
+        run: sh tools/checks.sh "$RUNNER_TEMP/k6-inits"
+      - name: Every k6 script starts with the settings its runner passes
+        run: |
+          k6_image=$(docker compose -f bench/docker-compose.lab.yml config --images | grep '^grafana/k6:')
+          docker run --rm -v "$RUNNER_TEMP/k6-inits:$RUNNER_TEMP/k6-inits" --entrypoint sh "$k6_image" "$RUNNER_TEMP/k6-inits/inspect.sh"
