@@ -9,7 +9,7 @@ import { type ChurnLoad, type ClientResult, type EmptyTarget, type HotCell, type
 import { fieldsOf } from './json.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Lab, withCleanup } from './lab.ts'
-import { isMissing, rawPath, type SessionRoots } from './paths.ts'
+import { isMissing, rawPath, sessionFile, type SessionRoots } from './paths.ts'
 import { idleWindow, type QuietRun, type Sampling, type SessionStart, waitUntilQuiet } from './sampling.ts'
 import { climb, type ClimbOutcome, type StepReading, stepReading } from './ladder.ts'
 import { type HotResult, hotUntilQuiet } from './hot.ts'
@@ -77,8 +77,6 @@ export interface SessionHistory {
   firstStood: FirstStood | undefined
 }
 
-const resultFile = /session-(\d+)\.json$/
-
 async function listed(dir: string): Promise<string[]> {
   try {
     return await readdir(dir, { recursive: true })
@@ -117,7 +115,7 @@ export async function sessionHistory(experimentName: string, at: SessionRoots): 
   ])
   const stood = results
     .flatMap((entry) => {
-      const number = resultFile.exec(entry)?.[1]
+      const number = sessionFile.exec(entry)?.[1]
       return number === undefined ? [] : [{ entry, number: Number(number) }]
     })
     .sort((first, second) => first.number - second.number)
