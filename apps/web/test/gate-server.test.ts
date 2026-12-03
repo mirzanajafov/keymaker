@@ -49,15 +49,25 @@ async function requestsTheUpstreamReceives(headers: OutgoingHttpHeaders): Promis
 function nextStatusLine(socket: Socket): Promise<string> {
   return new Promise((resolve, reject) => {
     let received = ''
+    const stop = () => {
+      socket.off('data', read).off('end', ended).off('close', ended).off('error', failed)
+    }
     const read = (data: string) => {
       received += data
       const line = /HTTP\/1\.1 [^\r]*(?=\r\n)/.exec(received)
       if (line === null) return
-      socket.off('data', read)
+      stop()
       resolve(line[0])
     }
-    socket.on('data', read)
-    socket.once('error', reject)
+    const ended = () => {
+      stop()
+      reject(new Error(`the connection ended before a status line, after ${JSON.stringify(received)}`))
+    }
+    const failed = (error: Error) => {
+      stop()
+      reject(error)
+    }
+    socket.on('data', read).once('end', ended).once('close', ended).once('error', failed)
   })
 }
 
@@ -149,17 +159,14 @@ describe("the gate's forwarding", () => {
 
   it('answers 400 to a path with a TAB, which the upstream request would refuse, and keeps serving', async () => {
     const gate = new URL(await aGate('local', echoingHeaders))
-    const statusLine = await new Promise<string>((resolve, reject) => {
-      const socket = connect(Number(gate.port), gate.hostname, () => socket.write('GET /a\tb HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'))
-      socket.setEncoding('utf8')
-      socket.once('data', (data: string) => {
-        resolve(data.split('\r\n')[0] ?? '')
-        socket.destroy()
-      })
-      socket.on('error', reject)
+    const visitor = connect(Number(gate.port), gate.hostname)
+    onTestFinished(() => {
+      visitor.destroy()
     })
+    visitor.setEncoding('utf8')
+    visitor.write('GET /a\tb HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
 
-    expect(statusLine).toBe('HTTP/1.1 400 Bad Request')
+    expect(await nextStatusLine(visitor)).toBe('HTTP/1.1 400 Bad Request')
     expect((await fetch(gate)).status).toBe(200)
   })
 
