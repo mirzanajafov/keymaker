@@ -24,6 +24,7 @@ export function findComments(path: string, text: string): string[] {
   const name = basename(path)
   if (lintedByEslint.test(name)) return []
   if (path.startsWith(generatedDataFolder) && dataWithoutCommentSyntax.test(name)) return []
+  if (name === 'LICENSE') return []
   if (name.endsWith('.json')) return jsonComments(text)
   if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))

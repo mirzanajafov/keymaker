@@ -40,6 +40,7 @@ describe('the comment check', () => {
     ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 }\n'],
     ['bench/results/e8/2026-11-30/long-run-samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
     ['bench/results/e8/2026-11-30/long-run-memory.events', 'low 0\noom_kill 0\n'],
+    ['LICENSE', 'MIT License\n\nCopyright (c) 2026 Mirza Najafov\n'],
   ])('passes %s without comments: %s', (path, text) => {
     expect(findComments(path, text)).toEqual([])
   })
