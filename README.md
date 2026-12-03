@@ -17,9 +17,9 @@ What's in the repo:
 
 ### Why TypeScript and HTTP
 
-I wrote the service in TypeScript with NestJS. My portfolio already has two Go projects, the demo is a Next.js app, and one language means one toolchain and API types shared between the two. The cost is one event loop per process. A check waiting on Postgres costs nothing while it waits, but CPU work like cache bookkeeping or intersecting large group sets holds up every other request, and it shows at p99. More cores means more processes, each with its own cache and index. NestJS itself costs about 0.16 to 0.19 ms of CPU a request on top of plain Fastify, a quarter to a third of an empty endpoint's CPU. Go would have used every core in one process, and the comparison with SpiceDB would have been closer to like for like.
+I wrote the service in TypeScript with NestJS. My portfolio already has two Go projects, the demo is a Next.js app, and one language means one toolchain and API types shared between the two. The cost is one event loop per process. A check waiting on Postgres costs nothing while it waits, but CPU work like cache bookkeeping or intersecting large group sets holds up every other request. I expected that to show at p99, but I haven't separated it out. On `org` the event loop's delay was 0.99 ms at p99, and what capped both systems at 200 a second was the connection pool. More cores means more processes, each with its own cache and index. NestJS itself costs about 0.16 to 0.19 ms of CPU a request on top of plain Fastify, a quarter to a third of an empty endpoint's CPU. Go would have used every core in one process, and the comparison with SpiceDB would have been closer to like for like.
 
-The API is HTTP with JSON, not gRPC. It works with curl, the demo and the load generator need no generated code, and Watch works as a long poll. The cost is more bytes and more parsing than protobuf. For SpiceDB, its HTTP gateway read 0.3 ms slower at p50 than its gRPC API in my benchmarks.
+The API is HTTP with JSON, not gRPC. It works with curl, the demo and the load generator need no generated code, and Watch works as a long poll. The cost is more bytes and more parsing than protobuf. For SpiceDB, its HTTP gateway read 0.3 ms slower at p50 than its gRPC API on the small uncached worlds, and on `org` it cost nothing measurable.
 
 ### The model
 
@@ -90,7 +90,7 @@ The harness runs 8 clients that call the service's modules in the same process, 
 
 The reference evaluator is written apart from the engine and as plainly as I could. It iterates to a fixed point, layer by layer, and an ESLint rule stops it from importing anything but the schema parser. A run with a zero in any coverage counter doesn't count, so a clean run has to have gone through the cache joins, the index, GC, the refused snapshots and the rest.
 
-Then I broke it on purpose. Each planted bug is a switch in the engine, off by default. The table gives the operations the harness needed before its first catch, median and worst over 20 seeds, with the seconds after them. Operations are the main number, since seconds move with the laptop's load.
+Then I broke it on purpose. Each planted bug is a switch in the engine, off by default. The table gives the operations the harness needed before its first catch, median and worst over 20 seeds, with the seconds after them. The seconds are their own median and worst, so the worst operations and the worst seconds can come from different seeds. Operations are the main number, since seconds move with the laptop's load.
 
 | bug | what it breaks | median | worst |
 |---|---|---|---|
@@ -115,11 +115,11 @@ That's the final spread, at commit `461bbd2`: 16 bugs over 20 fresh seeds each, 
 
 With every bug off, a four-hour run at `c2fa144`, with 2 more clients going through the HTTP API, did 8,166,161 operations without a violation. That was 7,157,598 checks, 505,096 writes, 145,673 reads, 115,197 lookups, 108,366 expands, 80,552 watches and 53,679 refused exact snapshots.
 
-The first four-hour run died at 233 minutes on V8's heap limit. A separate one-hour run took heap snapshots, and the first one showed 201,221 `AbortSignal`s held in a set inside Node. `AbortSignal.any()` over an `AbortSignal.timeout` keeps every signal it derives, about 160 bytes an operation in that snapshot. Projected from that one snapshot, that's about 1.2 GB over the four-hour run, which matches the crash. Deadlines now come from a plain controller, and a lint rule bans `AbortSignal.timeout`. In an offline test of 300,000 checks on a world with much deeper walks, the old code ended at 1,544.8 MiB and the fix at 14.5 MiB.
+The first four-hour run died at 233 minutes on V8's heap limit. A separate one-hour run took heap snapshots, and the first one showed 201,221 `AbortSignal`s held in a set inside Node. `AbortSignal.any()` over an `AbortSignal.timeout` keeps every signal it derives, about 160 bytes an operation in that snapshot. Projected from that one snapshot, that's about 1.2 GB over the four-hour run, which matches the crash. Deadlines now come from a plain controller, and a lint rule bans `AbortSignal.timeout`. In an offline test of 300,000 checks on a world whose checks nest far more `any()` calls than the four-hour run's, 22.6 a check with the caches off, the old code ended at 1,544.8 MiB and the fix at 14.5 MiB.
 
 ## How fast is it?
 
-Everything below ran on my laptop, an i7-1270P with 32 GB and Docker Desktop on WSL2, never on a server. Load comes from k6 at a constant arrival rate, and a run with dropped requests is thrown out. Latency cells run at 50 checks a second. Each experiment ran in three interleaved sessions, and the tables give the medians. The memory figures and the single unqueued denial below come from one run each, and I say so where they appear. The session records and summaries are committed under `bench/results/`. The raw samples are too big for git and stay on my disk.
+Everything below ran on my laptop, an i7-1270P with 32 GB and Docker Desktop on WSL2, never on a server. Load comes from k6 at a constant arrival rate, and a run with dropped requests is thrown out. Latency cells run at 50 checks a second. Each experiment ran in three interleaved sessions, and the tables give the medians. A row compares with the rows of its own table, from the same sessions. The same cell can read differently in another experiment's sessions, as the depth-32 walk does below at 15.0, 16.0 and 17.9 ms. The memory figures and the single unqueued denial below come from one run each, and I say so where they appear. The session records and summaries are committed under `bench/results/`. The raw samples are too big for git and stay on my disk.
 
 **Depth.** A chain of nested groups, walk only, p50 / p99 in ms:
 
@@ -161,11 +161,11 @@ At one write a second, a 1 s window reads like fully consistent, and only 5 and 
 
 Sharing in-flight work pays off when one person opens many documents in the same folder. In a cell where one user opens a folder's 200 documents at once, deduplication cut the queries a check 6.2 times and p50 from 593 ms to 112. When 2,000 different users open one document, it saved only 11% of the queries, since different users can share only the tuple reads.
 
-A check that carries a fresh zookie pays 1.60 ms more at p50 when 1% of checks do it, and 2.17 ms more at 10%, since its tuple lists aren't cached yet.
+A check that carries a fresh zookie pays about 1.6 ms more at p50 when 1% of checks do it, and 2.17 ms more at 10%, since its tuple lists aren't cached yet.
 
-**Memory.** I'd estimated about 200 bytes per cache entry. One measurement said 368 per answer, 360 per empty tuple list and 202 per subject in one, so the default caps hold about 149 MB, not 60. For the demo's 256 MB container I ran the service once under that limit with both caches overfilled. It peaked at 228 MiB at the defaults and 104 MiB with both caps at 20,000, so production runs with 20,000.
+**Memory.** I'd estimated about 200 bytes per cache entry. One measurement said 368 per answer, 360 per empty tuple list and 202 per subject in one, so the default caps hold about 149 MB, not 60. For the demo's 256 MB container I ran the service under that limit once at each setting, with both caches overfilled. It peaked at 228 MiB at the defaults and 104 MiB with both caps at 20,000, so production runs with 20,000.
 
-**SpiceDB.** I ran v1.57.1 on the same laptop, with the same schema file and load, once with settings matched to mine and once with its own defaults. p50 / p99 in ms:
+**SpiceDB.** I ran v1.57.1 on the same laptop, with the same schema file and load and with settings matched to mine. On `org` I also ran it with its own defaults. The table shows the matched settings, p50 / p99 in ms. Its rows are uncached except the two `org` ones, where both systems had their caches on and mine used the index:
 
 | world | Keymaker, walk | Keymaker, index | SpiceDB |
 |---|---|---|---|
@@ -173,12 +173,12 @@ A check that carries a fresh zookie pays 1.60 ms more at p50 when 1% of checks d
 | depth-32, allowed | 17.9 / 30.1 | 3.70 / 5.48 | 20.1 / 27.4 |
 | width-1000, denied | 12.2 / 17.1 | 3.56 / 5.37 | 7.40 / 11.0 |
 | members-100000, allowed | 4.95 / 7.02 | 3.85 / 5.84 | 11.8 / 15.2 |
-| `org`, 1 s window | 6.85 / 20.1 | | 5.75 / 12.7 |
-| `org`, hot document | 600 / 685 | | 996 / 1,285 |
+| `org`, 1 s window | | 6.85 / 20.1 | 5.75 / 12.7 |
+| `org`, hot document | | 600 / 685 | 996 / 1,285 |
 
 Over the 12 uncached rows I measured, SpiceDB's p50 beat my walk in 8 and my index in 4. It answers first on shallow worlds, and it held at least 3,200 checks a second on depth-1 against my 400. Depth costs its walk about what it costs mine, and from depth-8 on the index beats both. It also beat SpiceDB on the 100,000-member group, where SpiceDB was the slowest arm. On `org` SpiceDB was faster in every plain cell, by 0.7 to 2.2 ms at p50. It spent about four times my server's CPU a check and about three times the Postgres CPU there, and both systems topped out at 200 a second, so the extra CPU didn't buy more throughput. Mine was faster on both hot cells, but there SpiceDB was waiting on its read pool, which I'd matched to my 10 connections: 99.9% of its acquires waited on the hot document and 97% on the hot folder.
 
-Part of every row is runtime: Go on all 12 cores against one Node event loop. That's not noise to subtract. It's the trade I made when I picked TypeScript, and the cost shows up in these rows. Before running anything I wrote down that I wouldn't be surprised if SpiceDB was faster on every row. It wasn't. It won the shallow and the `org` cells, and the index won wherever groups are deep or wide.
+Part of every row is runtime: Go on all 12 cores against one Node event loop. That's not noise to subtract. It's the trade I made when I picked TypeScript, though these runs don't separate its share from the rest. Before running anything I wrote down that I wouldn't be surprised if SpiceDB was faster on every row. It wasn't. It won the shallow worlds and the plain `org` cells, and the index won wherever groups are deep or wide.
 
 ## The demo
 
@@ -188,7 +188,7 @@ A visitor can act as any of the four people and see what's shared with them. Ope
 
 The race page plays the new enemy problem. One lane checks with the version's zookie and is denied. The other checks at the snapshot just before the revoke, the way a cache 2 seconds behind would, and shows the secret.
 
-It's a Next.js app in front of the service, and the browser never talks to the service, which sits on a private network behind a service token. Each sandbox is capped at 30 groups, 100 nestings and 20 versions a document. It lives 2 hours idle or 24 at most. Opens, writes, plays and page loads are rate limited. I checked every page and state in a real browser at phone and desktop width in both themes. All 132 screenshots passed the automatic overflow, contrast and console checks, and looking at each one by eye still found eleven things to fix, from notices flush under their buttons to a 404 page with no way back.
+It's a Next.js app in front of the service, and the browser never talks to the service, which sits on a private network behind a service token. Each sandbox is capped at 30 groups, 100 nestings and 20 versions a document. It lives 2 hours idle or 24 at most. Opens, writes, plays and page loads are rate limited. I checked every page and state in a real browser at phone and desktop width in both themes. All 132 screenshots passed the automatic overflow, contrast and console checks, and looking at each one by eye confirmed the five things I already knew about and found six more, from notices flush under their buttons to a 404 page with no way back.
 
 What the demo can't show:
 
@@ -230,12 +230,12 @@ The service needs `DATABASE_URL` and a `SERVICE_TOKEN` of at least 32 characters
 
 - `PORT` (3160)
 - `DATABASE_POOL_SIZE` (10)
-- `GROUP_MODE` (`index`, `walk` or `cte`)
+- `GROUP_MODE` (`index`, `walk` or `cte`, `index` by default)
 - `CHECK_CACHES` and `CHECK_DEDUP` (`on` or `off`)
-- `ANSWER_CACHE_ENTRIES` and `SHARED_READ_CACHE_SUBJECTS`
+- `ANSWER_CACHE_ENTRIES` (100,000) and `SHARED_READ_CACHE_SUBJECTS` (200,000), both 20,000 in production
 - `QUANTUM_MS` (the window, 1,000)
 - `GC_WINDOW_MS` (an hour) and `GC_SWEEP_MS` (a minute)
-- `INDEX_FULL_READ_TIMEOUT_MS`
+- `INDEX_FULL_READ_TIMEOUT_MS` (a minute)
 - `SCHEMA_FILE`
 
 The benchmarks run through `pnpm bench:once` for one cell and `pnpm bench:session` for a whole experiment.
