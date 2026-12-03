@@ -11,7 +11,7 @@ What's in the repo:
 - **The service**, in TypeScript (NestJS on Fastify) with Postgres 18, with six calls: Check, Write, Read, Expand, LookupResources and Watch.
 - **The proof.** A harness runs concurrent clients against the service's real modules and compares every answer with a separate, deliberately plain evaluator. It comes with 16 bugs I planted on purpose to show the harness catches them.
 - **Benchmarks** on my laptop, including SpiceDB on the same machine with the same schema file and the same load.
-- **A small shared-documents demo** where a visitor shares and revokes, sees the walk behind every answer, and replays the new enemy race with the protection on and off. It isn't deployed yet.
+- **A small shared-documents demo** where a visitor shares and revokes, sees the walk behind every answer, and replays the new enemy race with the protection on and off. It runs at [keymaker.najafov.dev](https://keymaker.najafov.dev).
 
 ## How it works
 
@@ -144,6 +144,11 @@ That's two queries a level and about 0.34 ms of p50 a level. I'd predicted about
 | 64 × 1 | 185 | 3,232 |
 | 64 × 100 | 97.5 | 940 |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/writes-dark.svg">
+  <img alt="Writes a second against 1 to 64 concurrent writers: the counter row stays between 185 and 231, and the xid8 prototype climbs from 241 to 3,232" src="bench/charts/writes-light.svg">
+</picture>
+
 The counter row is flat at about 210 to 230 a second from 1 to 16 writers and pays one WAL flush a write. At 64 writers it falls 20 to 28% below its best, and up to 0.161% of a run's writes time out at the 5 s deadline. The prototype reaches 13 times its single writer. These writers are closed-loop: each waits for its last write before sending the next. So their latency is service time, not what a client writing on a schedule would see. With that caveat, at 64 writers of 100 tuples the prototype's p99 was 126 ms against the counter's 3,059 ms.
 
 I'd predicted "a few hundred to a thousand" for the counter row, and it came in at the bottom of that and below. That's the price of plain integer revisions. I think it's the right trade where checks outnumber writes by orders of magnitude, but it's a hard ceiling. The prototype measures only the write path. It has no checks, caches or zookies, so it shows the ceiling and nothing else.
@@ -176,6 +181,11 @@ A check that carries a fresh zookie pays about 1.6 ms more at p50 when 1% of che
 | `org`, 1 s window | | 6.85 / 20.1 | 5.75 / 12.7 |
 | `org`, hot document | | 600 / 685 | 996 / 1,285 |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/depth-dark.svg">
+  <img alt="Uncached check p50 against groups in the chain at depths 1, 8 and 32: my walk rises from 3.96 to 17.9 ms, my index stays at 3.65 to 3.70 ms, and SpiceDB rises from 2.32 to 20.1 ms" src="bench/charts/depth-light.svg">
+</picture>
+
 Over the 12 uncached rows I measured, SpiceDB's p50 beat my walk in 8 and my index in 4. It answers first on shallow worlds, and it held at least 3,200 checks a second on depth-1 against my 400. Depth costs its walk about what it costs mine, and from depth-8 on the index beats both. It also beat SpiceDB on the 100,000-member group, where SpiceDB was the slowest arm. On `org` SpiceDB was faster in every plain cell, by 0.7 to 2.2 ms at p50. It spent about four times my server's CPU a check and about three times the Postgres CPU there, and both systems topped out at 200 a second, so the extra CPU didn't buy more throughput. Mine was faster on both hot cells, but there SpiceDB was waiting on its read pool, which I'd matched to my 10 connections: 99.9% of its acquires waited on the hot document and 97% on the hot folder.
 
 Part of every row is runtime: Go on all 12 cores against one Node event loop. That's not noise to subtract. It's the trade I made when I picked TypeScript, though these runs don't separate its share from the rest. Before running anything I wrote down that I wouldn't be surprised if SpiceDB was faster on every row. It wasn't. It won the shallow worlds and the plain `org` cells, and the index won wherever groups are deep or wide.
@@ -186,7 +196,17 @@ The demo is a small company in a sandbox per visitor: Alice, Bob, Charlie and Da
 
 A visitor can act as any of the four people and see what's shared with them. Opening a document shows the walk behind the answer, with each step, where it came from and how long it took. Editors can share and revoke, with "who can view, and why" spelled out from Expand. Anyone can make groups, and cycles are allowed.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/walk-dark.png">
+  <img alt="The walk that let Bob view the roadmap document, each step with where its answer came from and how long it took, down to the group index answering for eng" src="docs/screenshots/walk-light.png">
+</picture>
+
 The race page plays the new enemy problem. One lane checks with the version's zookie and is denied. The other checks at the snapshot just before the revoke, the way a cache 2 seconds behind would, and shows the secret.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/race-dark.png">
+  <img alt="The race page after a play: with the protection on, the check at the version's zookie answers after the revoke and denies Bob, and with it off, the check at the revision just before the revoke shows him the secret" src="docs/screenshots/race-light.png">
+</picture>
 
 It's a Next.js app in front of the service, and the browser never talks to the service, which sits on a private network behind a service token. Each sandbox is capped at 30 groups, 100 nestings and 20 versions a document. It lives 2 hours idle or 24 at most. Opens, writes, plays and page loads are rate limited. I checked every page and state in a real browser at phone and desktop width in both themes. All 132 screenshots passed the automatic overflow, contrast and console checks, and looking at each one by eye confirmed the five things I already knew about and found six more, from notices flush under their buttons to a 404 page with no way back.
 
@@ -282,11 +302,10 @@ tools/             ci.sh and the comment check
 
 ## Not done, and what I'd do next
 
-There's one region and one Postgres primary, so no replicas, no distributed cache and no dispatch between processes. There are no caveats or attributes, no wildcards, no schema changes through the API, and no LookupSubjects or bulk check. The worlds are generated, every number comes from one laptop, and the demo isn't live yet.
+There's one region and one Postgres primary, so no replicas, no distributed cache and no dispatch between processes. There are no caveats or attributes, no wildcards, no schema changes through the API, and no LookupSubjects or bulk check. The worlds are generated, and every number comes from one laptop.
 
 Next, roughly in order:
 
-- Put the demo online.
 - Try named prepared statements, since planning takes 0.13 to 0.25 ms a statement.
 - Give `org` a bigger pool or fewer queries a check, to move its 200-a-second ceiling.
 - Put a single writer in front of the counter row if writes ever need it.
