@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      node: ${{ steps.read.outputs.node }}
+      postgres: ${{ steps.read.outputs.postgres }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: read
+        name: Read the Node and Postgres images that ci.sh uses
+        run: |
+          set -eu
+          . tools/images.sh
+          echo "node=$node_version" >> "$GITHUB_OUTPUT"
+          echo "postgres=$postgres_image" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: ${{ needs.versions.outputs.postgres }}
+        env:
+          POSTGRES_USER: keymaker
+          POSTGRES_PASSWORD: keymaker
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -h 127.0.0.1 -U keymaker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://keymaker:keymaker@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ needs.versions.outputs.node }}
+          cache: pnpm
+      - name: Comments, formatting, types, lint, unit, database and harness tests, build
+        env:
+          HARNESS_RECORDS: ${{ runner.temp }}/harness-records
+        run: |
+          mkdir -p "$HARNESS_RECORDS"
+          sh tools/checks.sh "$RUNNER_TEMP/k6-inits"
+      - name: Every k6 script starts with the settings its runner passes
+        run: sh tools/inspect-k6-inits.sh "$RUNNER_TEMP/k6-inits" "$RUNNER_TEMP/k6-inits" keymaker-k6
+      - name: Keep the harness's records of a failed clean run
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: harness-records-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/harness-records
+          if-no-files-found: ignore
+          retention-days: 7

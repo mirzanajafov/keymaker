@@ -1,5 +1,4 @@
-postgres_image=$(docker compose config --images | grep '^postgres:')
-node_image=$(sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' apps/keymaker/Dockerfile | head -1)
+. tools/images.sh
 run="keymaker-$lab-$(date +%s)-$$"
 admin_url="postgresql://keymaker:keymaker@$run-postgres:5432/postgres"
 lab_containers=''
