@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { admissionOf, EdgeProxy, forwardedHeaders } from '../gate/admission.ts'
+import { admissionOf, EdgeProxy, type EdgeProxyOptions, forwardedHeaders } from '../gate/admission.ts'
 import { visitorHeader } from '../gate/visitor-header.ts'
 
 const caddy = new Set(['172.21.0.4'])
@@ -16,7 +16,7 @@ function resolving(...answers: (string[] | Error)[]): () => Promise<string[]> {
   }
 }
 
-function anEdge(options: ConstructorParameters<typeof EdgeProxy>[1]): EdgeProxy {
+function anEdge(options: EdgeProxyOptions): EdgeProxy {
   const unexpected = (line: string) => {
     throw new Error(`the edge proxy logged when the test expected silence: ${line}`)
   }
@@ -79,7 +79,8 @@ describe("the gate in front of the demo's pages", () => {
 
   it('keeps the addresses it last resolved through transient lookup errors for 30 s, and then forgets them', async () => {
     let clock = 0
-    const edge = anEdge({ resolve: resolving(['::ffff:172.21.0.4'], slow), now: () => clock, log: () => undefined })
+    const logged: string[] = []
+    const edge = anEdge({ resolve: resolving(['::ffff:172.21.0.4'], slow), now: () => clock, log: (line) => logged.push(line) })
     await edge.lookUp()
     clock = 30_000
     await edge.lookUp()
@@ -90,6 +91,7 @@ describe("the gate in front of the demo's pages", () => {
     await edge.lookUp()
 
     expect(await edge.admit('172.21.0.4')).toBe('refused')
+    expect(logged).toEqual(['the edge proxy edge-caddy did not resolve: EAI_AGAIN'])
   })
 
   it("forgets the addresses at once when the proxy's name is gone, so a container that takes its old address is refused", async () => {

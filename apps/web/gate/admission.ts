@@ -45,7 +45,7 @@ const resolved = async (host: string) => (await lookup(host, { all: true })).map
 const keepThroughTransientFailuresMs = 30_000
 const onDemandLookupEveryMs = 1000
 
-interface EdgeProxyOptions {
+export interface EdgeProxyOptions {
   resolve?: (host: string) => Promise<string[]>
   now?: () => number
   log?: (line: string) => void

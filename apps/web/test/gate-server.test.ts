@@ -46,8 +46,23 @@ async function requestsTheUpstreamReceives(headers: OutgoingHttpHeaders): Promis
   return received
 }
 
+function aVisitor(gate: string): Socket {
+  const { hostname, port } = new URL(gate)
+  const visitor = connect(Number(port), hostname)
+  visitor.on('error', () => undefined)
+  onTestFinished(() => {
+    visitor.destroy()
+  })
+  visitor.setEncoding('utf8')
+  return visitor
+}
+
 function nextStatusLine(socket: Socket): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (socket.readableEnded || socket.destroyed) {
+      reject(new Error('the connection had already ended before the wait for a status line'))
+      return
+    }
     let received = ''
     const stop = () => {
       socket.off('data', read).off('end', ended).off('close', ended).off('error', failed)
@@ -72,13 +87,8 @@ function nextStatusLine(socket: Socket): Promise<string> {
 }
 
 async function answersToAHalfSentBodyAndTheNextRequest(gate: string): Promise<string[]> {
-  const { hostname, port } = new URL(gate)
   const half = Buffer.alloc(512 * 1024)
-  const visitor = connect(Number(port), hostname)
-  onTestFinished(() => {
-    visitor.destroy()
-  })
-  visitor.setEncoding('utf8')
+  const visitor = aVisitor(gate)
   visitor.write(`POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${String(2 * half.length)}\r\n\r\n`)
   visitor.write(half)
   const first = await nextStatusLine(visitor)
@@ -158,12 +168,8 @@ describe("the gate's forwarding", () => {
   })
 
   it('answers 400 to a path with a TAB, which the upstream request would refuse, and keeps serving', async () => {
-    const gate = new URL(await aGate('local', echoingHeaders))
-    const visitor = connect(Number(gate.port), gate.hostname)
-    onTestFinished(() => {
-      visitor.destroy()
-    })
-    visitor.setEncoding('utf8')
+    const gate = await aGate('local', echoingHeaders)
+    const visitor = aVisitor(gate)
     visitor.write('GET /a\tb HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
 
     expect(await nextStatusLine(visitor)).toBe('HTTP/1.1 400 Bad Request')
