@@ -18,7 +18,7 @@ function filesToCheck(): string[] {
   return listed.split('\0').filter((file) => file !== '' && existsSync(file))
 }
 
-const found = filesToCheck().flatMap((file) => findComments(file, readFileSync(file, 'utf8')).map((problem) => `${file}: ${problem}`))
+const found = filesToCheck().flatMap((file) => findComments(file, readFileSync(file)).map((problem) => `${file}: ${problem}`))
 
 if (found.length > 0) {
   console.error(['Comments found:', ...found].join('\n'))

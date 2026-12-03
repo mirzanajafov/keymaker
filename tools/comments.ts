@@ -9,6 +9,8 @@ interface CommentRule {
 const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
 const generatedDataFolder = 'bench/results/'
 const dataWithoutCommentSyntax = /\.(log|events)$/
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const pngTextChunkTypes = new Set(['tEXt', 'zTXt', 'iTXt'])
 
 const rules: CommentRule[] = [
   { name: /\.sql$/, comment: /--|\/\*/ },
@@ -20,10 +22,12 @@ const rules: CommentRule[] = [
   { name: /\.ya?ml$|\.awk$|Dockerfile|^\.env|^\.(gitignore|dockerignore|prettierignore|gitattributes)$/, comment: /#/ },
 ]
 
-export function findComments(path: string, text: string): string[] {
+export function findComments(path: string, content: Buffer): string[] {
   const name = basename(path)
   if (lintedByEslint.test(name)) return []
   if (path.startsWith(generatedDataFolder) && dataWithoutCommentSyntax.test(name)) return []
+  if (name.endsWith('.png')) return pngTextChunks(content)
+  const text = content.toString('utf8')
   if (name.endsWith('.json')) return jsonComments(text)
   if (name.endsWith('.jsonl')) return jsonLinesComments(text)
   const rule = rules.find((candidate) => candidate.name.test(name))
@@ -32,6 +36,16 @@ export function findComments(path: string, text: string): string[] {
     const isShebang = rule.shebang && number === 1 && /^#![^#]*$/.test(line)
     return !isShebang && rule.comment.test(line) ? [line.trim()] : []
   })
+}
+
+function pngTextChunks(png: Buffer): string[] {
+  if (!png.subarray(0, pngSignature.length).equals(pngSignature)) return ['not a PNG file']
+  const found: string[] = []
+  for (let at = pngSignature.length; at + 8 <= png.length; at += 12 + png.readUInt32BE(at)) {
+    const type = png.toString('latin1', at + 4, at + 8)
+    if (pngTextChunkTypes.has(type)) found.push(`a text chunk (${type}), which can hold a comment`)
+  }
+  return found
 }
 
 function jsonLinesComments(text: string): string[] {
