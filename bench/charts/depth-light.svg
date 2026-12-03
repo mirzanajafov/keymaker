@@ -14,8 +14,6 @@
 <line x1="56" y1="104.0" x2="536" y2="104.0" stroke="#e1e0d9" stroke-width="1"/><text x="48" y="108.0" font-size="12" text-anchor="end" style="font-variant-numeric: tabular-nums" fill="#52514e">25</text>
 <text x="56.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">1</text>
 <text x="164.4" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">8</text>
-<text x="288.3" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">16</text>
-<text x="412.1" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">24</text>
 <text x="536.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">32</text>
 <text x="296.0" y="368" font-size="12" text-anchor="middle" fill="#52514e">groups in the chain</text>
 <polyline points="56.0,289.1 164.4,257.4 536.0,166.4" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>

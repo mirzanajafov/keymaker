@@ -16,9 +16,7 @@
 <text x="56.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">1</text>
 <text x="136.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">2</text>
 <text x="216.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">4</text>
-<text x="296.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">8</text>
 <text x="376.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">16</text>
-<text x="456.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">32</text>
 <text x="536.0" y="344" font-size="12" text-anchor="middle" style="font-variant-numeric: tabular-nums" fill="#52514e">64</text>
 <text x="296.0" y="368" font-size="12" text-anchor="middle" fill="#52514e">writers, on a log scale</text>
 <polyline points="56.0,310.9 136.0,309.5 216.0,309.7 376.0,310.6 536.0,312.4" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>

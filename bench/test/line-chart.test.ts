@@ -27,11 +27,22 @@ describe('the line chart', () => {
     expect(svg).toContain('>index</tspan><tspan fill="#52514e"> 3.70 ms</tspan>')
   })
 
-  it('runs the y axis from zero to the first whole step above the data', () => {
+  it('runs the y axis from zero to the first whole step at or above the highest point', () => {
     const svg = lineChart(aChart(aSeries('walk', 20.1)), light)
     expect(svg).toMatch(/>0<\/text>/)
     expect(svg).toMatch(/>25<\/text>/)
     expect(svg).not.toMatch(/>30<\/text>/)
+
+    const exact = lineChart(aChart(aSeries('walk', 20)), light)
+    expect(exact).toMatch(/>20<\/text>/)
+    expect(exact).not.toMatch(/>25<\/text>/)
+  })
+
+  it('escapes the text it writes into the SVG', () => {
+    const svg = lineChart({ ...aChart(aSeries('walk & index', 10)), title: 'p50 < 20 ms' }, light)
+    expect(svg).toContain('<title>p50 &lt; 20 ms</title>')
+    expect(svg).toContain('>walk &amp; index</tspan>')
+    expect(svg).not.toContain('walk & index')
   })
 
   it('refuses end labels that would overlap', () => {

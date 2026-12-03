@@ -91,20 +91,43 @@ export function localDate(time = new Date()): string {
   return `${String(time.getFullYear())}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`
 }
 
-function firstStoodOf(text: string): FirstStood {
-  const parsed: unknown = JSON.parse(text)
-  const { anchors, cells } = fieldsOf(parsed)
-  const { p50Ms } = fieldsOf(fieldsOf(fieldsOf(anchors).opening).outcome)
-  if (typeof p50Ms !== 'number' || !Array.isArray(cells)) throw new Error(`a session that stood has no opening anchor p50 or no cells: ${text.slice(0, 200)}`)
-  const runs = cells.flatMap((cell: unknown): unknown[] => {
-    const { steps } = fieldsOf(cell)
-    return Array.isArray(steps) ? steps : [cell]
-  })
-  const clocks = runs.flatMap((run) => {
-    const { name, clock } = fieldsOf(run)
-    return typeof name === 'string' && typeof clock === 'number' ? [[name, clock] as const] : []
-  })
-  return { anchorP50Ms: p50Ms, clocks: Object.fromEntries(clocks) }
+export interface StoodSession {
+  file: string
+  record: SessionRecord
+}
+
+function stoodIn(entries: readonly string[]): string[] {
+  return entries
+    .flatMap((entry) => {
+      const number = sessionFile.exec(entry)?.[1]
+      return number === undefined ? [] : [{ entry, number: Number(number) }]
+    })
+    .sort((first, second) => first.number - second.number)
+    .map(({ entry }) => entry)
+}
+
+function isStoodSession(value: unknown): value is SessionRecord {
+  const { experiment, session, stood, anchors, cells } = fieldsOf(value)
+  return typeof experiment === 'string' && typeof session === 'number' && stood === true && typeof anchors === 'object' && Array.isArray(cells)
+}
+
+async function stoodSessionIn(path: string): Promise<SessionRecord> {
+  const parsed: unknown = JSON.parse(await readFile(path, 'utf8'))
+  if (!isStoodSession(parsed)) throw new Error(`${path} does not hold a session that stood`)
+  return parsed
+}
+
+export async function stoodSessions(experimentName: string, at: Pick<SessionRoots, 'results'>): Promise<StoodSession[]> {
+  const dir = join(at.results, experimentName)
+  return Promise.all(stoodIn(await listed(dir)).map(async (entry) => ({ file: join(experimentName, entry), record: await stoodSessionIn(join(dir, entry)) })))
+}
+
+function firstStoodOf(record: SessionRecord): FirstStood {
+  const opening = record.anchors.opening?.outcome
+  if (opening === undefined || 'failure' in opening) throw new Error(`session ${String(record.session)} of ${record.experiment} has no opening p50`)
+  const runs = record.cells.flatMap((cell) => ('steps' in cell ? cell.steps : [cell]))
+  const clocks = runs.flatMap(({ name, clock }) => (clock === undefined ? [] : [[name, clock] as const]))
+  return { anchorP50Ms: opening.p50Ms, clocks: Object.fromEntries(clocks) }
 }
 
 export async function sessionHistory(experimentName: string, at: SessionRoots): Promise<SessionHistory> {
@@ -113,16 +136,10 @@ export async function sessionHistory(experimentName: string, at: SessionRoots): 
     listed(join(at.raw, experimentName)),
     listed(join(at.archive, experimentName)),
   ])
-  const stood = results
-    .flatMap((entry) => {
-      const number = sessionFile.exec(entry)?.[1]
-      return number === undefined ? [] : [{ entry, number: Number(number) }]
-    })
-    .sort((first, second) => first.number - second.number)
-  const first = stood[0]
+  const first = stoodIn(results)[0]
   return {
     next: nextSessionNumber([...results, ...raw, ...archived].map((entry) => basename(entry))),
-    firstStood: first === undefined ? undefined : firstStoodOf(await readFile(join(at.results, experimentName, first.entry), 'utf8')),
+    firstStood: first === undefined ? undefined : firstStoodOf(await stoodSessionIn(join(at.results, experimentName, first))),
   }
 }
 
