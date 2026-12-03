@@ -22,6 +22,9 @@ export default async function FrontPage() {
           In a sandbox of your own you share and revoke documents in a small company, see the walk behind every answer, and replay the race that an app loses
           when it skips the consistency token.
         </p>
+        <p>
+          The code, the proof and the benchmarks are on <a href="https://github.com/mirzanajafov/keymaker">GitHub</a>.
+        </p>
         {ended && (
           <p className="notice">
             Your last sandbox has ended. It went quiet for {String(idleLimitSeconds / 3600)} hours, reached {String(lifeLimitSeconds / 3600)} hours, or made
