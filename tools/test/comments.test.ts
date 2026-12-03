@@ -40,7 +40,6 @@ describe('the comment check', () => {
     ['samples.jsonl', '{ "minute": 1 }\n{ "minute": 2 }\n'],
     ['bench/results/e8/2026-11-30/long-run-samples.log', '2026-11-30T18:23:00Z driver_memory=408.4MiB'],
     ['bench/results/e8/2026-11-30/long-run-memory.events', 'low 0\noom_kill 0\n'],
-    ['LICENSE', 'MIT License\n\nCopyright (c) 2026 Mirza Najafov\n'],
   ])('passes %s without comments: %s', (path, text) => {
     expect(findComments(path, text)).toEqual([])
   })
@@ -61,6 +60,11 @@ describe('the comment check', () => {
     expect(findComments('bench/results/e8/2026-11-30/long-run-samples.log', 'driver_memory=408.4MiB # not a comment')).toEqual([])
     expect(findComments('apps/keymaker/server.log', 'driver_memory=408.4MiB')).toEqual(['no comment rule for this file type'])
     expect(findComments('memory.events', 'low 0')).toEqual(['no comment rule for this file type'])
+  })
+
+  it('takes the license as plain text only at the root', () => {
+    expect(findComments('LICENSE', 'MIT License\n\nCopyright (c) 2026 Mirza Najafov\n')).toEqual([])
+    expect(findComments('apps/web/LICENSE', 'MIT License')).toEqual(['no comment rule for this file type'])
   })
 
   it('treats every # in a file where # starts comments as one, even inside quotes', () => {
