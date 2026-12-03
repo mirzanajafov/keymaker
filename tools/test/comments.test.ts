@@ -64,6 +64,11 @@ describe('the comment check', () => {
     expect(commentsIn('memory.events', 'low 0')).toEqual(['no comment rule for this file type'])
   })
 
+  it('takes the license as plain text only at the root', () => {
+    expect(commentsIn('LICENSE', 'MIT License\n\nCopyright (c) 2026 Mirza Najafov\n')).toEqual([])
+    expect(commentsIn('apps/web/LICENSE', 'MIT License')).toEqual(['no comment rule for this file type'])
+  })
+
   it('treats every # in a file where # starts comments as one, even inside quotes', () => {
     expect(commentsIn('docker-compose.yml', 'color: "#fff"')).not.toEqual([])
   })

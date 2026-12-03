@@ -9,6 +9,7 @@ interface CommentRule {
 const lintedByEslint = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
 const generatedDataFolder = 'bench/results/'
 const dataWithoutCommentSyntax = /\.(log|events)$/
+const license = 'LICENSE'
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const pngImageChunkTypes = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'pHYs', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'bKGD'])
 
@@ -26,6 +27,7 @@ export function findComments(path: string, content: Buffer): string[] {
   const name = basename(path)
   if (lintedByEslint.test(name)) return []
   if (path.startsWith(generatedDataFolder) && dataWithoutCommentSyntax.test(name)) return []
+  if (path === license) return []
   if (name.endsWith('.png')) return pngProblems(content)
   const text = content.toString('utf8')
   if (name.endsWith('.json')) return jsonComments(text)
